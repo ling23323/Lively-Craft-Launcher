@@ -9,9 +9,15 @@ namespace LivelyCraft.ViewModels;
 /// <summary>服务器列表中的一行。</summary>
 public sealed class ServerRow : PageVmBase
 {
-    public ServerRow(ServerEntry entry) => Entry = entry;
+    public ServerRow(ServerEntry entry, IReadOnlyList<Instance>? instances = null)
+    {
+        Entry = entry;
+        InstanceOptions = instances ?? Array.Empty<Instance>();
+    }
 
     public ServerEntry Entry { get; }
+
+    public IReadOnlyList<Instance> InstanceOptions { get; }
 
     public string Name => string.IsNullOrWhiteSpace(Entry.Name) ? PageUi.AddressText(Entry) : Entry.Name;
 
@@ -348,7 +354,7 @@ public sealed class ServersViewModel : PageVmBase
         Servers.Clear();
         foreach (var server in _store.Servers.OrderBy(s => s.Name, StringComparer.OrdinalIgnoreCase))
         {
-            Servers.Add(new ServerRow(server));
+            Servers.Add(new ServerRow(server, _store.Instances));
         }
         ApplyFilter();
         Notify(nameof(JoinTargetText));
@@ -470,17 +476,26 @@ public sealed class ServersViewModel : PageVmBase
             Address = host,
             Port = port,
             Status = "unknown",
+            InstanceId = _store.ActiveInstance?.Id,
             AddedAt = DateTimeOffset.Now.ToUnixTimeMilliseconds(),
         };
-        _store.Servers.Add(server);
-        _store.Save();
+        try
+        {
+            _store.Servers.Add(server);
+            _store.Save();
 
-        NewName = "";
-        NewAddress = "";
-        AddError = "";
-        StatusText = $"已添加「{name}」。";
-        Reload();
-        RefreshAddedAsync(Servers.FirstOrDefault(r => r.Entry == server));
+            NewName = "";
+            NewAddress = "";
+            AddError = "";
+            StatusText = $"已添加「{name}」。";
+            Reload();
+            RefreshAddedAsync(Servers.FirstOrDefault(r => r.Entry == server));
+        }
+        catch (Exception ex)
+        {
+            AppServices.Log("添加服务器失败：" + ex.ToString());
+            AddError = "添加服务器失败：" + ex.Message;
+        }
     }
 
     /// <summary>添加后刷新状态：异步 ping 失败不再变成未观察异常。</summary>
@@ -498,7 +513,15 @@ public sealed class ServersViewModel : PageVmBase
         }
     }
 
-    public void Delete(ServerRow row)
+    public void SaveServerVersion(ServerRow row)
+    {
+        _store.Save();
+        StatusText = string.IsNullOrWhiteSpace(row.Entry.InstanceId)
+            ? "已改为使用启动器当前版本。"
+            : $"已设置「{row.Name}」使用的启动版本。";
+    }
+
+        public void Delete(ServerRow row)
     {
         if (!Views.MessageDialog.Confirm(null, "删除服务器", $"确定删除服务器「{row.Name}」吗？", "删除", "取消")) return;
         _store.Servers.Remove(row.Entry);
@@ -596,7 +619,7 @@ public sealed class ServersViewModel : PageVmBase
     public async Task JoinAsync(ServerRow row)
     {
         if (IsBusy || _accountPrompting) return;
-        var instance = _store.ActiveInstance;
+        var instance = _store.Instances.FirstOrDefault(i => i.Id == row.Entry.InstanceId) ?? _store.ActiveInstance;
         if (instance is null)
         {
             ErrorText = "还没有游戏版本，请先在版本页创建并安装一个版本。";

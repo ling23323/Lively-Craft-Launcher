@@ -24,7 +24,7 @@ public sealed class TunnelService
     {
         ("frp", "FRP", "-c \"{address}\" --local_port {port}"),
         ("voxlink", "VoxLink", "\"{address}\" --port {port} --room {code}"),
-        ("terracotta", "陶瓦", "\"{address}\" --port {port} --room {code}"),
+        ("terracotta", "陶瓦", ""),
     };
 
     public bool Start(string exePath, string arguments, string workingDir = "")
@@ -35,13 +35,24 @@ public sealed class TunnelService
             throw new FileNotFoundException("找不到隧道程序，请先选择可执行文件。" + exePath);
         }
 
-        var psi = new ProcessStartInfo(exePath, arguments)
+        var fileName = exePath;
+        var startArgs = arguments;
+        var workingDirectory = Path.GetDirectoryName(exePath)!;
+        if (exePath.EndsWith(".jar", StringComparison.OrdinalIgnoreCase))
+        {
+            var configured = AppServices.Store.Settings.JavaPath;
+            fileName = !string.IsNullOrWhiteSpace(configured) && File.Exists(configured) ? configured : "javaw";
+            startArgs = $"-jar \"{exePath}\" {arguments}";
+            workingDirectory = Path.GetDirectoryName(exePath)!;
+        }
+
+        var psi = new ProcessStartInfo(fileName, startArgs)
         {
             UseShellExecute = false,
             CreateNoWindow = true,
             RedirectStandardOutput = true,
             RedirectStandardError = true,
-            WorkingDirectory = string.IsNullOrWhiteSpace(workingDir) ? Path.GetDirectoryName(exePath)! : workingDir,
+            WorkingDirectory = string.IsNullOrWhiteSpace(workingDir) ? workingDirectory : workingDir,
         };
         var process = new Process { StartInfo = psi, EnableRaisingEvents = true };
         process.OutputDataReceived += (_, e) => Append(e.Data);

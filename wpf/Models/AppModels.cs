@@ -303,6 +303,8 @@ public sealed class StoreData
     public List<Instance> Instances { get; set; } = new();
     public List<Account> Accounts { get; set; } = new();
     public List<ServerEntry> Servers { get; set; } = new();
+    /// <summary>收藏的存档路径。</summary>
+    public List<string> FavoriteSavePaths { get; set; } = new();
     public PlayStats Stats { get; set; } = new();
     public string? ActiveInstanceId { get; set; }
     public string? ActiveAccountId { get; set; }

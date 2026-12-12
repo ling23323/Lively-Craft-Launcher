@@ -221,6 +221,7 @@
                         <ColumnDefinition Width="Auto" />
                         <ColumnDefinition Width="Auto" />
                         <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="Auto" />
                     </Grid.ColumnDefinitions>
                     <TextBlock Grid.Column="0" Text="名称" Style="{StaticResource CaptionText}"
                                VerticalAlignment="Center" Margin="0,0,8,0" />
@@ -239,6 +240,8 @@
                             Visibility="{Binding ShowImportModPack, Converter={StaticResource BoolToVisibility}}" />
                     <Button Grid.Column="4" Content="重置条件" Style="{StaticResource SecondaryButton}" Height="38" Width="96"
                             Margin="8,0,0,0" Click="Reset_Click" />
+                    <Button Grid.Column="5" Content="刷新" Style="{StaticResource SecondaryButton}" Height="38" Width="72"
+                            Margin="8,0,0,0" Click="Refresh_Click" />
                 </Grid>
 
                 <!-- 版本 / 来源 / 类型 -->

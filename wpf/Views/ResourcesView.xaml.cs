@@ -29,6 +29,8 @@ public partial class ResourcesView : UserControl
     /// <summary>Shell 复用页面时刷新目标版本列表（新建 / 删除版本后保持一致）。</summary>
     public void RefreshData() => _vm.ReloadInstances();
 
+        private void Refresh_Click(object sender, RoutedEventArgs e) => Search_Click(sender, e);
+
     private async void Search_Click(object sender, RoutedEventArgs e) => await _vm.SearchAsync();
 
     private async void Reset_Click(object sender, RoutedEventArgs e) => await _vm.ResetAsync();

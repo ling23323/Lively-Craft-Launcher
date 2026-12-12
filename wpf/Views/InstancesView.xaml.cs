@@ -183,6 +183,9 @@ public partial class InstancesView : UserControl
         if (_vm.Selected is not null) OpenDetailPage();
     }
 
+    private void OpenMultiPlan_Click(object sender, RoutedEventArgs e)
+        => (Window.GetWindow(this) as MainWindow)?.NavigateTo("multi");
+
     private void OpenDetailPage_Click(object sender, RoutedEventArgs e) => OpenDetailPage();
 
         private void OpenDetailPage()

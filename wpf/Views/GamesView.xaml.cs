@@ -1,6 +1,7 @@
 using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.Diagnostics;
+using System.Net.Http;
 using System.IO;
 using System.IO.Compression;
 using System.Net;
@@ -73,6 +74,10 @@ public partial class GamesView : UserControl
             _ => "单人存档、联机与多开。",
         };
 
+        if (sub == "join" && string.IsNullOrWhiteSpace(TunnelExe.Text))
+        {
+            TunnelStatus.Text = "首次跨网络联机需先点「下载陶瓦模块」，启动器会自动下载并配置。";
+        }
         if (sub == "server")
         {
             // 先补历史日志；订阅放在 Loaded / Unloaded 里，页面被 Shell 缓存复用后回来仍能继续刷新。
@@ -176,6 +181,22 @@ public partial class GamesView : UserControl
     /// 扫描所有版本（以及游戏根目录）的 saves 文件夹：有效存档 = 含 level.dat 的目录，
     /// 同一完整路径只显示一次；勾选「显示已隐藏」时才会加入被隐藏的存档。
     /// </summary>
+    private void ToggleSaveFavorite_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not FrameworkElement { Tag: SaveItem item }) return;
+        var paths = _store.Data.FavoriteSavePaths ??= new();
+        item.IsFavorite = !item.IsFavorite;
+        if (item.IsFavorite)
+        {
+            if (!paths.Contains(item.Path)) paths.Add(item.Path);
+        }
+        else
+        {
+            paths.Remove(item.Path);
+        }
+        _store.Save();
+    }
+
     private void LoadSaves()
     {
         _saves.Clear();
@@ -241,6 +262,7 @@ public partial class GamesView : UserControl
                     Instance = instance,
                     InstanceName = label,
                     IsHidden = isHidden,
+                    IsFavorite = (_store.Data.FavoriteSavePaths ??= new()).Contains(fullPath),
                     Time = info.LastWriteTime,
                     TimeText = info.LastWriteTime.ToString("yyyy-MM-dd HH:mm"),
                     Initial = name.Length > 0 ? name[..1].ToUpperInvariant() : "?",
@@ -1129,6 +1151,66 @@ public partial class GamesView : UserControl
         UpdateTunnelComponentUi();
     }
 
+    private async void DownloadTerracotta_Click(object sender, RoutedEventArgs e)
+    {
+        const string api = "https://api.github.com/repos/burningtnt/Terracotta/releases/latest";
+        try
+        {
+            var dir = System.IO.Path.Combine(Paths.Root, "terracotta");
+            Directory.CreateDirectory(dir);
+            var exe = Directory.EnumerateFiles(dir, "*.exe", SearchOption.AllDirectories).FirstOrDefault();
+            if (exe is null)
+            {
+                TunnelStatus.Text = "正在获取陶瓦模块下载信息…";
+                using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(120) };
+                http.DefaultRequestHeaders.UserAgent.ParseAdd("LivelyCraftLauncher");
+                var json = await http.GetStringAsync(api);
+                using var doc = System.Text.Json.JsonDocument.Parse(json);
+                string? url = null;
+                foreach (var asset in doc.RootElement.GetProperty("assets").EnumerateArray())
+                {
+                    var name = asset.GetProperty("name").GetString() ?? "";
+                    if (name.Contains("windows-x86_64", StringComparison.OrdinalIgnoreCase)
+                        && name.EndsWith(".tar.gz", StringComparison.OrdinalIgnoreCase))
+                    {
+                        url = asset.GetProperty("browser_download_url").GetString();
+                        break;
+                    }
+                }
+                if (url is null) throw new InvalidOperationException("最新 Release 中没有找到 Windows x64 包。");
+                TunnelStatus.Text = "正在下载陶瓦模块（约 8 MB）…";
+                var bytes = await http.GetByteArrayAsync(url);
+                var archive = System.IO.Path.Combine(dir, "terracotta.tar.gz");
+                await File.WriteAllBytesAsync(archive, bytes);
+                TunnelStatus.Text = "正在解压陶瓦模块…";
+                using var gzip = new System.IO.Compression.GZipStream(File.OpenRead(archive), System.IO.Compression.CompressionMode.Decompress);
+                System.Formats.Tar.TarReader? reader = new(gzip);
+                System.Formats.Tar.TarEntry? entry;
+                while ((entry = reader.GetNextEntry()) is not null)
+                {
+                    if (entry.EntryType is System.Formats.Tar.TarEntryType.Directory) continue;
+                    var target = System.IO.Path.Combine(dir, entry.Name);
+                    var parent = System.IO.Path.GetDirectoryName(target);
+                    if (!string.IsNullOrEmpty(parent)) Directory.CreateDirectory(parent);
+                    entry.ExtractToFile(target, overwrite: true);
+                }
+                File.Delete(archive);
+                exe = Directory.EnumerateFiles(dir, "*.exe", SearchOption.AllDirectories).FirstOrDefault();
+                if (exe is null) throw new InvalidOperationException("压缩包中没有找到陶瓦可执行文件。");
+            }            TunnelExe.Text = exe;
+            var item = TunnelMethod.Items.OfType<ComboBoxItem>().FirstOrDefault(i => i.Tag as string == "terracotta");
+            if (item is not null) TunnelMethod.SelectedItem = item;
+            var template = TunnelService.Presets.FirstOrDefault(p => p.Key == "terracotta").Template;
+            if (string.IsNullOrWhiteSpace(TunnelArgs.Text) && !string.IsNullOrWhiteSpace(template)) TunnelArgs.Text = template;
+            UpdateTunnelComponentUi();
+            TunnelStatus.Text = "陶瓦模块已就绪：" + exe;
+        }
+        catch (Exception ex)
+        {
+            TunnelStatus.Text = "自动下载失败：" + ex.Message + "（可在 GitHub Releases 手动下载）";
+        }
+    }
+
     private void StartTunnel_Click(object sender, RoutedEventArgs e)
     {
         try
@@ -1423,8 +1505,9 @@ private void AddMultiRow(Account? account, Instance? instance)
     var accountLabel = new TextBlock { Text = "账户", VerticalAlignment = VerticalAlignment.Center, Opacity = 0.7 };
     var accountBox = new ComboBox
     {
+        Style = (Style)FindResource("GlassComboBox"),
         ItemsSource = _accountItems,
-        DisplayMemberPath = nameof(AccountItem.Name),
+        DisplayMemberPath = nameof(AccountItem.DisplayName),
         Height = 32,
         Margin = new Thickness(0, 0, 8, 0),
         VerticalAlignment = VerticalAlignment.Center,
@@ -1435,6 +1518,7 @@ private void AddMultiRow(Account? account, Instance? instance)
     var launchLabel = new TextBlock { Text = "启动", VerticalAlignment = VerticalAlignment.Center, Opacity = 0.7 };
     var instanceBox = new ComboBox
     {
+        Style = (Style)FindResource("GlassComboBox"),
         ItemsSource = _store.Instances,
         DisplayMemberPath = nameof(Instance.Name),
         Height = 32,
@@ -1711,6 +1795,23 @@ private async void MultiLaunch_Click(object sender, RoutedEventArgs e)
         public Instance? Instance { get; init; }
 
         /// <summary>是否已被隐藏。切换后整表重载，因此用只读计算属性提供按钮文案即可。</summary>
+        private bool _isFavorite;
+        public bool IsFavorite
+        {
+            get => _isFavorite;
+            set
+            {
+                if (_isFavorite == value) return;
+                _isFavorite = value;
+                PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(IsFavorite)));
+                PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(FavoriteGlyph)));
+                PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(FavoriteLabel)));
+            }
+        }
+
+        public string FavoriteGlyph => IsFavorite ? "★" : "☆";
+        public string FavoriteLabel => IsFavorite ? "取消收藏" : "收藏存档";
+
         public bool IsHidden { get; init; }
 
         public string HideActionText => IsHidden ? "取消隐藏" : "隐藏";
@@ -1737,6 +1838,8 @@ private async void MultiLaunch_Click(object sender, RoutedEventArgs e)
         public string Name { get; init; } = "";
         public string TypeText { get; init; } = "";
         public string Initial { get; init; } = "";
+        /// <summary>同名账户用「名字 · 类型」区分，避免多开时选错。</summary>
+        public string DisplayName => string.IsNullOrWhiteSpace(TypeText) ? Name : $"{Name} · {TypeText}";
 
         /// <summary>账户头像（Account.AvatarPath），没有时卡片只显示首字块。</summary>
         public ImageSource? Avatar => PageImages.Load(Account.AvatarPath);

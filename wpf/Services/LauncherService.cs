@@ -185,7 +185,7 @@ public sealed class LauncherService
             token.ThrowIfCancellationRequested();
             bridged.Report(new InstallProgress { Stage = "checking", Detail = "准备版本目录", Percent = 1 });
             PrepareInstanceDir(instanceDir);
-            EnsureLanguage(instanceDir);
+            EnsureLanguage(instanceDir, _store.Settings.SyncGameLanguage);
             bridged.Report(new InstallProgress { Stage = "checking", Detail = "解析版本与加载器", Percent = 2 });
 
             var versionId = await _installer.PrepareLoaderAsync(
@@ -1421,15 +1421,30 @@ public sealed class LauncherService
     }
 
     /// <summary>已有 options.txt 但没有 lang 时，按系统语言补一行。</summary>
-    private static void EnsureLanguage(string instanceDir)
+    private static void EnsureLanguage(string instanceDir, bool syncSystemLanguage)
     {
         try
         {
             var file = Path.Combine(instanceDir, "options.txt");
             if (!File.Exists(file)) return;
-            var lines = File.ReadAllLines(file);
-            if (lines.Any(l => l.StartsWith("lang:", StringComparison.OrdinalIgnoreCase))) return;
-            File.AppendAllText(file, Environment.NewLine + "lang:" + LocaleService.MinecraftLanguage() + Environment.NewLine);
+            var lines = File.ReadAllLines(file).ToList();
+            var desired = "lang:" + LocaleService.MinecraftLanguage();
+            var index = lines.FindIndex(l => l.StartsWith("lang:", StringComparison.OrdinalIgnoreCase));
+            if (!syncSystemLanguage)
+            {
+                if (index < 0) File.AppendAllText(file, Environment.NewLine + desired + Environment.NewLine);
+                return;
+            }
+            if (index >= 0)
+            {
+                if (string.Equals(lines[index], desired, StringComparison.OrdinalIgnoreCase)) return;
+                lines[index] = desired;
+            }
+            else
+            {
+                lines.Add(desired);
+            }
+            File.WriteAllLines(file, lines);
         }
         catch
         {

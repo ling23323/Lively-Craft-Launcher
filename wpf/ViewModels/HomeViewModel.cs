@@ -672,7 +672,24 @@ public sealed class HomeViewModel : INotifyPropertyChanged
             Views.MessageDialog.Show(null, "需要重新登录", result.Error ?? "登录已过期，请重新登录。");
             return;
         }
-        // 不是 Java / 登录问题：弹出 PCL2 风格的启动失败报告（可能原因 + 建议 + 日志末尾），不再只弹一行错误。
+        // 不是 Java / 登录问题：先自动尝试检查并修复版本文件，修复无果再报告。
+        try
+        {
+            Status = "检测到启动异常，正在自动检查并修复版本文件…";
+            var repaired = await AppServices.Launcher.InstallVersionAsync(instance, null, CancellationToken.None);
+            if (repaired)
+            {
+                Status = "已修复版本文件，请重新启动游戏。";
+                Views.MessageDialog.Show(null, "已尝试修复", "启动异常后已自动校验并修复版本文件，请重新点击启动。若再次失败，请查看日志或导出报告。");
+                return;
+            }
+        }
+        catch (Exception ex)
+        {
+            AppServices.Log("启动异常自动修复失败：" + ex.Message);
+        }
+        Status = result.Error ?? "启动失败";
+        // 修复无果：弹出 PCL2 风格的启动失败报告（可能原因 + 建议 + 日志末尾），不再只弹一行错误。
         Views.LaunchErrorView.Show(
             AppServices.Crash.AnalyzeLaunchFailure(instance, result, AppServices.Launcher.RecentLogLines));
     }

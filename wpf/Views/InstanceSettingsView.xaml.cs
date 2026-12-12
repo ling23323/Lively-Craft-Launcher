@@ -316,7 +316,7 @@ public partial class InstanceSettingsView : UserControl
     }
 
     private void Back_Click(object sender, RoutedEventArgs e)
-        => (Window.GetWindow(this) as MainWindow)?.NavigateTo("instances");
+        => (Window.GetWindow(this) as MainWindow)?.NavigateTo("back");
 
     /* ==================== 概览 / 快捷方式 ==================== */
 

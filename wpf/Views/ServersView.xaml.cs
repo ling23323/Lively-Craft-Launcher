@@ -37,6 +37,11 @@ public partial class ServersView : UserControl
 
     private async void Refresh_Click(object sender, RoutedEventArgs e) => await _vm.RefreshAllAsync();
 
+    private void ServerVersion_Changed(object sender, System.Windows.Controls.SelectionChangedEventArgs e)
+    {
+        if (sender is FrameworkElement { DataContext: ServerRow row }) _vm.SaveServerVersion(row);
+    }
+
     private void Add_Click(object sender, RoutedEventArgs e) => _vm.Add();
 
     /// <summary>页头「添加服务器」：退出编辑态并把焦点放回表单（非编辑时保留已输入内容）。</summary>

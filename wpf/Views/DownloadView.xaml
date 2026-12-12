@@ -344,17 +344,28 @@
                         <!-- 第二步：已选版本 + 加载器 + 版本名称 + 开始安装 -->
                         <StackPanel Visibility="{Binding HasSelection, Converter={StaticResource BoolToVisibility}}">
                             <Button Content="×" Style="{StaticResource GhostButton}" Height="28"
-                                    Padding="8,0" HorizontalAlignment="Left" Margin="0,14,0,0"
+                                    Padding="8,0" HorizontalAlignment="Right" Margin="0,14,0,0"
                                     Click="ClearSelection_Click" ToolTip="回到版本列表" />
-                            <TextBlock Text="{Binding SelectedTitle}" FontSize="22" FontWeight="Bold" Margin="0,6,0,0"
-                                       Foreground="{DynamicResource TextBrush}" TextTrimming="CharacterEllipsis" />
-                            <StackPanel Orientation="Horizontal" Margin="0,4,0,0">
-                                <TextBlock Text="{Binding SelectedMeta}" Style="{StaticResource MutedText}" />
-                                <Border Style="{StaticResource GreenBadge}" Margin="8,0,0,0" VerticalAlignment="Center"
-                                        Visibility="{Binding IsInstalled, Converter={StaticResource BoolToVisibility}}">
-                                    <TextBlock Text="已安装" />
-                                </Border>
-                            </StackPanel>
+                            <Grid Margin="0,6,0,0">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <StackPanel>
+                                    <TextBlock Text="{Binding SelectedTitle}" FontSize="22" FontWeight="Bold"
+                                               Foreground="{DynamicResource TextBrush}" TextTrimming="CharacterEllipsis" />
+                                    <StackPanel Orientation="Horizontal" Margin="0,4,0,0">
+                                        <TextBlock Text="{Binding SelectedMeta}" Style="{StaticResource MutedText}" />
+                                        <Border Style="{StaticResource GreenBadge}" Margin="8,0,0,0" VerticalAlignment="Center"
+                                                Visibility="{Binding IsInstalled, Converter={StaticResource BoolToVisibility}}">
+                                            <TextBlock Text="已安装" />
+                                        </Border>
+                                    </StackPanel>
+                                </StackPanel>
+                                <Button Grid.Column="1" Content="{Binding InstallButtonText}" Style="{StaticResource PrimaryButton}"
+                                        Width="104" Height="34" Margin="12,0,0,0" VerticalAlignment="Center"
+                                        Click="Install_Click" IsEnabled="{Binding CanInstall}" />
+                            </Grid>
 
                             <Border Height="1" Background="{DynamicResource LineBrush}" Margin="0,14,0,0" />
 
@@ -388,9 +399,6 @@
                                        TextWrapping="Wrap" Margin="0,6,0,0" Foreground="{DynamicResource RedBrush}"
                                        Visibility="{Binding HasNameConflict, Converter={StaticResource BoolToVisibility}}" />
 
-                            <Button Content="{Binding InstallButtonText}" Style="{StaticResource PrimaryButton}"
-                                    Height="40" Margin="0,18,0,0" Click="Install_Click"
-                                    IsEnabled="{Binding CanInstall}" />
                             <TextBlock Text="{Binding InstallHint}" Style="{StaticResource CaptionText}"
                                        Margin="0,8,0,0" TextWrapping="Wrap" />
 

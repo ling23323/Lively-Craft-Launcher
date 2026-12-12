@@ -249,6 +249,11 @@ public partial class MainWindow : Window
         public void NavigateTo(string key)
     {
         // 皮肤页不在顶部导航里（合成页面）：LCL_START_PAGE=skin 与外部路由都走 OpenSkin。
+        if (string.Equals(key, "back", StringComparison.OrdinalIgnoreCase))
+        {
+            _vm.ReturnFromInstanceSettings();
+            return;
+        }
         if (string.Equals(key, "skin", StringComparison.OrdinalIgnoreCase))
         {
             _vm.OpenSkin();

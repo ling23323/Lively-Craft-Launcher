@@ -57,6 +57,8 @@ public sealed class ShellViewModel : INotifyPropertyChanged
     private NavEntry? _current;
     private SubItem? _currentSub;
     private string _currentPageKey = "";
+    private NavEntry? _returnEntry;
+    private SubItem? _returnSub;
 
     /// <summary>主页 / 版本页打开的「版本设置」页面：不在顶部导航里，页面内部有自己的左侧菜单。</summary>
     public void OpenInstanceSettings(string? instanceId = null)
@@ -76,6 +78,11 @@ public sealed class ShellViewModel : INotifyPropertyChanged
             _store.Save();
         }
 
+        if (!string.Equals(Current?.Key, "instance-settings", StringComparison.Ordinal))
+        {
+            _returnEntry = Current;
+            _returnSub = CurrentSub;
+        }
         var entry = new NavEntry { Key = "instance-settings", Label = "版本设置" };
         Navigate(entry);
     }
@@ -84,7 +91,22 @@ public sealed class ShellViewModel : INotifyPropertyChanged
     /// 「工具」页面组：不在顶部导航里（主页 / 快捷入口通过 <see cref="OpenTools"/> 打开），
     /// 页面内部有自己的左侧菜单，所以这里不挂 Subs（否则主窗口会再画一条子菜单）。
     /// </summary>
-    private readonly NavEntry _toolsEntry = new()
+    /// <summary>从版本设置返回打开它之前的页面（主页 / 游戏 / 下载等）。</summary>
+    public void ReturnFromInstanceSettings()
+    {
+        if (_returnEntry is not null)
+        {
+            var entry = _returnEntry;
+            var sub = _returnSub;
+            _returnEntry = null;
+            _returnSub = null;
+            Navigate(entry, sub);
+            return;
+        }
+        Navigate(NavItems.First(n => n.Key == "instances"));
+    }
+
+        private readonly NavEntry _toolsEntry = new()
     {
         Key = "tools",
         Label = "工具",
@@ -148,7 +170,6 @@ public sealed class ShellViewModel : INotifyPropertyChanged
                     new SubItem { Key = "favorite", Label = "收藏" },
                     new SubItem { Key = "saves", Label = "单人存档", PageOverride = "games" },
                     new SubItem { Key = "servers", Label = "服务器列表", PageOverride = "games" },
-                    new SubItem { Key = "multi", Label = "多开", PageOverride = "games" },
                     new SubItem { Key = "server", Label = "开服", PageOverride = "games" },
                 },
             });

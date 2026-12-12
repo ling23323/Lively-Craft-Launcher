@@ -152,8 +152,8 @@
             </StackPanel>
             <StackPanel Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
                 <Button Content="添加服务器" Style="{StaticResource PrimaryButton}" Height="36" Padding="14,0"
-                        Click="FocusAddForm_Click"
-                        ToolTip="在右侧表单填写名称与地址"
+                        Click="Add_Click"
+                        ToolTip="填写右侧表单后点这里添加"
                         Visibility="{Binding IsServerPage, Converter={StaticResource BoolToVisibility}}" />
                 <Button Content="导入 servers.dat" Style="{StaticResource SecondaryButton}" Height="36" Padding="12,0"
                         Margin="8,0,0,0" Click="ImportServersDat_Click"
@@ -325,6 +325,13 @@
                                         </StackPanel>
 
                                         <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
+                                            <ComboBox Width="150" Height="30" Style="{StaticResource GlassComboBox}"
+                                                      Margin="0,0,6,0" FontSize="11.5"
+                                                      ItemsSource="{Binding InstanceOptions}"
+                                                      DisplayMemberPath="Name" SelectedValuePath="Id"
+                                                      SelectedValue="{Binding Entry.InstanceId, Mode=TwoWay}"
+                                                      ToolTip="选择进入该服务器时使用的版本"
+                                                      SelectionChanged="ServerVersion_Changed" />
                                             <Button Content="进入" Style="{StaticResource PrimaryButton}" Height="30" Width="60"
                                                     Padding="0" FontSize="12.5" Click="Join_Click"
                                                     ToolTip="用当前版本与账户直接连接" />
@@ -400,11 +407,6 @@
                                        Foreground="{DynamicResource RedBrush}"
                                        Margin="0,8,0,0" TextWrapping="Wrap"
                                        Visibility="{Binding HasAddError, Converter={StaticResource BoolToVisibility}}" />
-
-                            <!-- 添加模式 -->
-                            <Button Content="添加服务器" Style="{StaticResource PrimaryButton}" Height="36" Margin="0,12,0,0"
-                                    Click="Add_Click"
-                                    Visibility="{Binding IsEditing, Converter={StaticResource NotBoolToVisibility}}" />
 
                             <!-- 编辑模式 -->
                             <Grid Margin="0,12,0,0"

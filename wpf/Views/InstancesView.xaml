@@ -257,7 +257,10 @@
                 </Border>
                 <Button Content="打开详情" Style="{StaticResource GhostButton}" Height="36" Width="96"
                         Margin="0,0,8,0" Click="OpenDetailPage_Click" ToolTip="打开所选版本的详情页" />
-                <Button Content="新建版本" Style="{StaticResource PrimaryButton}" Height="36" Width="112"
+                <Button Content="启动方案" Style="{StaticResource SecondaryButton}" Height="36" Width="104"
+                                Margin="8,0,0,0" Click="OpenMultiPlan_Click"
+                                ToolTip="打开多开启动方案：为每行选择账户与版本" />
+                            <Button Content="新建版本" Style="{StaticResource PrimaryButton}" Height="36" Width="112"
                         Click="New_Click" Visibility="{Binding ShowCreateButton, Converter={StaticResource BoolToVisibility}}" />
             </StackPanel>
         </Grid>

@@ -71,7 +71,10 @@
                                                 </StackPanel>
                                             </StackPanel>
                                             <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
-                                                <Button Content="进入" Style="{StaticResource SecondaryButton}"
+                                                <Button Content="{Binding FavoriteGlyph}" Style="{StaticResource GhostButton}" Width="30" Padding="0"
+                                                        Tag="{Binding}" Click="ToggleSaveFavorite_Click"
+                                                        ToolTip="{Binding FavoriteLabel}" />
+                                                <Button Content="进入" Style="{StaticResource SecondaryButton}" Margin="4,0,0,0"
                                                         Tag="{Binding}" Click="EnterSave_Click" />
                                                 <Button Content="备份" Style="{StaticResource GhostButton}" Margin="6,0,0,0"
                                                         Tag="{Binding}" Click="BackupSave_Click" />
@@ -269,7 +272,7 @@
                         <Border Style="{StaticResource Card}" Padding="20" Margin="0,12,0,0">
                             <StackPanel>
                                 <TextBlock Text="联机组件设置" Style="{StaticResource H2Text}" />
-                                <TextBlock Text="选择方式和程序后点「启动隧道」；参数模板支持 {port} / {address} / {code} 三个占位符。"
+                                <TextBlock Text="首次跨网络联机请先点「下载陶瓦模块」；选择方式和程序后点「启动隧道」，参数模板支持 {port} / {address} / {code}。"
                                            Style="{StaticResource MutedText}" Margin="0,8,0,0" TextWrapping="Wrap" />
                                 <TextBlock Text="联机方式" Style="{StaticResource CaptionText}" Margin="0,14,0,4" />
                                 <ComboBox x:Name="TunnelMethod" Style="{StaticResource GlassComboBox}" Margin="0,0,0,6"
@@ -293,7 +296,10 @@
                                 <TextBox x:Name="TunnelArgs" Style="{StaticResource GlassTextBox}"
                                          Text="-c &quot;{address}&quot; --local_port {port}" />
                                 <StackPanel Orientation="Horizontal" Margin="0,10,0,0">
-                                    <Button Content="启动隧道" Style="{StaticResource SecondaryButton}" Click="StartTunnel_Click" />
+                                    <Button Content="下载陶瓦模块" Style="{StaticResource SecondaryButton}" Height="30" Padding="10,0"
+                            Click="DownloadTerracotta_Click" ToolTip="首次联机需要陶瓦（Terracotta）：打开官方 Releases 下载" />
+                        <Button Content="启动隧道" Style="{StaticResource SecondaryButton}" Height="30" Padding="10,0"
+                                Margin="6,0,0,0" Click="StartTunnel_Click" />
                                     <Button Content="停止" Style="{StaticResource GhostButton}" Margin="6,0,0,0" Click="StopTunnel_Click" />
                                 </StackPanel>
                                 <TextBlock x:Name="TunnelStatus" Style="{StaticResource CaptionText}" Margin="0,8,0,0" TextWrapping="Wrap" />
