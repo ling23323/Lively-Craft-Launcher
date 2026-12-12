@@ -15,6 +15,96 @@ public partial class HomeView : UserControl
         InitializeComponent();
         _vm = new HomeViewModel(store);
         DataContext = _vm;
+        Loaded += (_, _) => EnableModuleDrag();
+    }
+
+    private global::System.Windows.UIElement? _dragModule;
+    private global::System.Windows.Point _dragStart;
+
+    /// <summary>按住 Alt 拖动首页卡片可调整模块顺序（本次运行内生效）。</summary>
+    /// <summary>把保存的模块顺序应用到主页（只重排带 Tag 的卡片）。</summary>
+    private void ApplySavedLayout()
+    {
+        var order = _vm.HomeModuleOrder;
+        if (order.Count == 0) return;
+        var tagged = HomeModules.Children.OfType<global::System.Windows.FrameworkElement>()
+            .Where(e => e.Tag is string).ToList();
+        var ordered = new List<global::System.Windows.UIElement>();
+        foreach (var key in order)
+        {
+            var match = tagged.FirstOrDefault(e => string.Equals(e.Tag as string, key, StringComparison.Ordinal));
+            if (match is not null) ordered.Add(match);
+        }
+        foreach (var element in tagged)
+        {
+            if (!ordered.Contains(element)) ordered.Add(element);
+        }
+        // 仅移动带 Tag 的卡片，保留其它卡片（标题、空态）的相对位置。
+        var slots = HomeModules.Children.Cast<global::System.Windows.UIElement>()
+            .Select((child, index) => (child, index))
+            .Where(x => x.child is global::System.Windows.FrameworkElement { Tag: string })
+            .Select(x => x.index).ToList();
+        for (var i = 0; i < slots.Count && i < ordered.Count; i++)
+        {
+            var slot = slots[i];
+            var target = ordered[i];
+            var current = HomeModules.Children.IndexOf(target);
+            if (current == slot) continue;
+            HomeModules.Children.RemoveAt(current);
+            HomeModules.Children.Insert(slot, target);
+        }
+    }
+
+    private void SaveModuleOrder()
+    {
+        var keys = HomeModules.Children.OfType<global::System.Windows.FrameworkElement>()
+            .Where(e => e.Tag is string)
+            .Select(e => (string)e.Tag)
+            .ToList();
+        _vm.SaveHomeModuleOrder(keys);
+    }
+
+        private void EnableModuleDrag()
+    {
+        if (HomeModules is null) return;
+        ApplySavedLayout();
+        foreach (global::System.Windows.UIElement child in HomeModules.Children)
+        {
+            if (child is not global::System.Windows.FrameworkElement element) continue;
+            element.AllowDrop = true;
+            element.PreviewMouseLeftButtonDown += (_, e) =>
+            {
+                if (global::System.Windows.Input.Keyboard.Modifiers != global::System.Windows.Input.ModifierKeys.Alt) return;
+                _dragModule = element;
+                _dragStart = e.GetPosition(this);
+            };
+            element.PreviewMouseMove += (_, e) =>
+            {
+                if (_dragModule is null || global::System.Windows.Input.Keyboard.Modifiers != global::System.Windows.Input.ModifierKeys.Alt) return;
+                if (e.LeftButton != global::System.Windows.Input.MouseButtonState.Pressed) return;
+                var now = e.GetPosition(this);
+                if (Math.Abs(now.Y - _dragStart.Y) < 12 && Math.Abs(now.X - _dragStart.X) < 12) return;
+                global::System.Windows.DragDrop.DoDragDrop(element, element, global::System.Windows.DragDropEffects.Move);
+                _dragModule = null;
+            };
+            element.DragOver += (_, e) =>
+            {
+                if (_dragModule is not null) e.Effects = global::System.Windows.DragDropEffects.Move;
+                e.Handled = true;
+            };
+            element.Drop += (_, e) =>
+            {
+                if (_dragModule is null || ReferenceEquals(_dragModule, element)) return;
+                var from = HomeModules.Children.IndexOf(_dragModule);
+                var to = HomeModules.Children.IndexOf(element);
+                if (from < 0 || to < 0) return;
+                HomeModules.Children.RemoveAt(from);
+                HomeModules.Children.Insert(to, _dragModule);
+                _dragModule = null;
+                SaveModuleOrder();
+                e.Handled = true;
+            };
+        }
     }
 
     public void Refresh() => _vm.Refresh();
@@ -25,7 +115,10 @@ public partial class HomeView : UserControl
     private async void Launch_Click(object sender, RoutedEventArgs e)
     {
         await _vm.LaunchAsync();
+        _vm.RefreshGameState();
     }
+
+    private void StopGame_Click(object sender, RoutedEventArgs e) => _vm.StopGame();
 
     private async void Recent_Click(object sender, MouseButtonEventArgs e)
     {

@@ -190,6 +190,7 @@
                             <ColumnDefinition Width="*" />
                             <ColumnDefinition Width="Auto" />
                             <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="Auto" />
                         </Grid.ColumnDefinitions>
                         <Grid VerticalAlignment="Center">
                             <TextBox Style="{StaticResource GlassTextBox}"
@@ -203,6 +204,8 @@
                                 IsEnabled="{Binding CanRetry}" />
                         <Button Grid.Column="2" Content="资源来源" Style="{StaticResource GhostButton}"
                                 Height="34" Margin="8,0,0,0" Click="OpenResourceSources_Click" />
+                        <Button Grid.Column="3" Content="下载自定义文件" Style="{StaticResource GhostButton}"
+                                Height="34" Margin="8,0,0,0" Click="OpenCustomDownload_Click" />
 
                     </Grid>
 
@@ -350,6 +353,7 @@
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="*" />
                                     <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="Auto" />
                                 </Grid.ColumnDefinitions>
                                 <StackPanel>
                                     <TextBlock Text="{Binding SelectedTitle}" FontSize="22" FontWeight="Bold"
@@ -362,8 +366,14 @@
                                         </Border>
                                     </StackPanel>
                                 </StackPanel>
-                                <Button Grid.Column="1" Content="{Binding InstallButtonText}" Style="{StaticResource PrimaryButton}"
-                                        Width="104" Height="34" Margin="12,0,0,0" VerticalAlignment="Center"
+                                <StackPanel Grid.Column="1" Width="190" Margin="12,0,0,0" VerticalAlignment="Center">
+                                    <TextBlock Text="版本名称" Style="{StaticResource CaptionText}" />
+                                    <TextBox Style="{StaticResource GlassTextBox}" Height="30" Margin="0,3,0,0"
+                                             IsEnabled="{Binding CanEdit}"
+                                             Text="{Binding InstanceName, UpdateSourceTrigger=PropertyChanged}" />
+                                </StackPanel>
+                                <Button Grid.Column="2" Content="{Binding InstallButtonText}" Style="{StaticResource PrimaryButton}"
+                                        Width="104" Height="34" Margin="10,0,0,0" VerticalAlignment="Center"
                                         Click="Install_Click" IsEnabled="{Binding CanInstall}" />
                             </Grid>
 
@@ -392,9 +402,8 @@
                                     </DataTemplate>
                                 </ItemsControl.ItemTemplate>
                             </ItemsControl>
-                            <TextBlock Text="版本名称" Style="{StaticResource CaptionText}" Margin="0,14,0,0" />
-                            <TextBox Style="{StaticResource GlassTextBox}" Margin="0,6,0,0" IsEnabled="{Binding CanEdit}"
-                                     Text="{Binding InstanceName, UpdateSourceTrigger=PropertyChanged}" />
+                            <TextBlock Text="{Binding LoaderLabel, StringFormat=已选择加载器：{0}}" Style="{StaticResource CaptionText}"
+                                       Foreground="{DynamicResource AccentTextBrush}" Margin="0,2,0,0" />
                             <TextBlock Text="{Binding NameHint}" Style="{StaticResource CaptionText}"
                                        TextWrapping="Wrap" Margin="0,6,0,0" Foreground="{DynamicResource RedBrush}"
                                        Visibility="{Binding HasNameConflict, Converter={StaticResource BoolToVisibility}}" />

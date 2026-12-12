@@ -12,7 +12,7 @@
     <ApplicationIcon>Assets\app.ico</ApplicationIcon>
     <Version>0.89.0</Version>
     <PackageLicenseExpression>GPL-3.0-only</PackageLicenseExpression>
-    <Copyright>Lively Craft Launcher · GPL-3.0 · 非 Minecraft 官方产品</Copyright>
+    <Copyright>Lively Craft Launcher</Copyright>
     <Product>Lively Craft Launcher</Product>
     <Company>Lively Craft</Company>
     <EnableWindowsTargeting>true</EnableWindowsTargeting>
@@ -28,5 +28,8 @@
     <!-- 仅托盘使用 WinForms：移除隐式全局 using，避免 DragEventArgs / KeyEventArgs 与 WPF 类型冲突 -->
     <Using Remove="System.Windows.Forms" />
     <Using Remove="System.Drawing" />
+  </ItemGroup>
+  <ItemGroup>
+    <Resource Include="Assets\app.png" />
   </ItemGroup>
 </Project>

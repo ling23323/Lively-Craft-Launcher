@@ -974,6 +974,11 @@ public partial class GamesView : UserControl
 
         private void UpdateTunnelComponentUi()
     {
+        if (TunnelToggleButton is not null)
+        {
+            TunnelToggleButton.Content = AppServices.Tunnel.IsRunning ? "停止隧道" : "启动隧道";
+        }
+
         if (ComponentOkBadge is null || ComponentMissingBadge is null || ComponentSummary is null || TunnelExe is null) return;
         var exe = TunnelExe.Text.Trim();
         var configured = exe.Length > 0 && File.Exists(exe);
@@ -1244,6 +1249,19 @@ public partial class GamesView : UserControl
         {
             TunnelStatus.Text = "自动下载失败：" + ex.Message + "（可在 GitHub Releases 手动下载）";
         }
+    }
+
+    private void ToggleTunnel_Click(object sender, RoutedEventArgs e)
+    {
+        if (AppServices.Tunnel.IsRunning)
+        {
+            AppServices.Tunnel.Stop();
+            TunnelStatus.Text = "隧道已停止。";
+            UpdateTunnelComponentUi();
+            return;
+        }
+        StartTunnel_Click(sender, e);
+        UpdateTunnelComponentUi();
     }
 
     private void StartTunnel_Click(object sender, RoutedEventArgs e)

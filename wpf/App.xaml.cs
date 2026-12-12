@@ -41,6 +41,17 @@ public partial class App : Application
         };
 
         AppServices.Initialize();
+        try
+        {
+            // 首次运行自动创建默认 .minecraft（与 LCL 同级）及 versions 目录。
+            var defaultGameDir = LivelyCraft.Services.Paths.GameDir(AppServices.Store.Settings.GameDir);
+            Directory.CreateDirectory(defaultGameDir);
+            Directory.CreateDirectory(Path.Combine(defaultGameDir, "versions"));
+        }
+        catch (Exception ex)
+        {
+            AppServices.Log("创建默认游戏目录失败：" + ex.Message);
+        }
         // 有已下载的更新：拉起替换脚本后退出本进程。
         if (UpdateService.TryApplyPendingUpdate())
         {

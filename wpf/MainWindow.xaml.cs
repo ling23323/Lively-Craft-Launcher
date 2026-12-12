@@ -338,7 +338,7 @@ public partial class MainWindow : Window
         Title = string.IsNullOrWhiteSpace(custom)
             ? "Lively Craft Launcher"
             : $"Lively Craft Launcher · {custom}";
-        VersionStatus.Text = $"{AppServices.LauncherName} v{AppServices.Version}";
+        VersionStatus.Text = $"v{AppServices.Version}";
         _vm.RefreshActive();
         UpdateJavaStatus();
     }

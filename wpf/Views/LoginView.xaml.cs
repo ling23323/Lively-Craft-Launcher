@@ -27,15 +27,13 @@ public partial class LoginView : UserControl
         // 账户选择器直接打开对应页签（旧实现总是停在微软页签，深色主题下几乎看不出有两个页签）
         if (startTab > 0)
         {
-            MsPanel.Visibility = Visibility.Collapsed;
-            YggPanel.Visibility = Visibility.Visible;
-            HeaderTitle.Text = "第三方账户登录";
-            HeaderSubtitle.Text = "使用 LittleSkin 等 Yggdrasil 服务登录，需要该服务器的账号。";
+            YggTab.IsChecked = true;
+            SwitchPanel(thirdParty: true);
         }
         else
         {
-            HeaderTitle.Text = "微软正版登录";
-            HeaderSubtitle.Text = "点击「获取设备码」后会打开浏览器，在网页里输入设备码即可完成登录。";
+            MsTab.IsChecked = true;
+            SwitchPanel(thirdParty: false);
         }
 
         // 模态卡片关闭 / 返回上一步时取消进行中的设备码轮询，避免后台任务泄漏。
@@ -45,12 +43,33 @@ public partial class LoginView : UserControl
     /// <summary>登录成功后得到的账户；取消时为 null。调用方负责写入配置并设为当前账户。</summary>
     public event Action<Account?>? Completed;
 
-    /// <summary>拖拽登录：直接切到第三方面板并预填认证服务器。</summary>
+    private void MsTab_Checked(object sender, RoutedEventArgs e)
+    {
+        if (MsPanel is null) return;
+        SwitchPanel(thirdParty: false);
+    }
+
+    private void YggTab_Checked(object sender, RoutedEventArgs e)
+    {
+        if (YggPanel is null) return;
+        SwitchPanel(thirdParty: true);
+    }
+
+    private void SwitchPanel(bool thirdParty)
+    {
+        MsPanel.Visibility = thirdParty ? Visibility.Collapsed : Visibility.Visible;
+        YggPanel.Visibility = thirdParty ? Visibility.Visible : Visibility.Collapsed;
+        HeaderTitle.Text = thirdParty ? "第三方账户登录" : "微软正版登录";
+        HeaderSubtitle.Text = thirdParty
+            ? "使用 LittleSkin 等 Yggdrasil 服务登录，需要该服务器的账号。"
+            : "点击「获取设备码」后会打开浏览器，在网页里输入设备码即可完成登录。";
+    }
+
+        /// <summary>拖拽登录：直接切到第三方面板并预填认证服务器。</summary>
     public void SetThirdPartyServer(string server)
     {
-        MsPanel.Visibility = Visibility.Collapsed;
-        YggPanel.Visibility = Visibility.Visible;
-        HeaderTitle.Text = "第三方账户登录";
+        YggTab.IsChecked = true;
+        SwitchPanel(thirdParty: true);
         HeaderSubtitle.Text = "已从拖入内容识别认证服务器，输入用户名和密码即可登录。";
         if (!string.IsNullOrWhiteSpace(server)) ApiBox.Text = server.Trim();
     }

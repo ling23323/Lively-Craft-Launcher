@@ -1177,33 +1177,6 @@
                                     <ColumnDefinition Width="200" />
                                     <ColumnDefinition Width="*" />
                                 </Grid.ColumnDefinitions>
-                                <TextBlock Text="服务器列表" Style="{StaticResource BodyText}" Foreground="{DynamicResource TextBrush}" VerticalAlignment="Center" />
-                                <ToggleButton Grid.Column="1" Style="{StaticResource Switch}" HorizontalAlignment="Left"
-                                              IsChecked="{Binding ShowHomeServers, Mode=TwoWay}" />
-                            </Grid>
-                            <Grid Margin="0,10,0,0">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="200" />
-                                    <ColumnDefinition Width="*" />
-                                </Grid.ColumnDefinitions>
-                                <TextBlock Text="联机" Style="{StaticResource BodyText}" Foreground="{DynamicResource TextBrush}" VerticalAlignment="Center" />
-                                <ToggleButton Grid.Column="1" Style="{StaticResource Switch}" HorizontalAlignment="Left"
-                                              IsChecked="{Binding ShowHomeJoin, Mode=TwoWay}" />
-                            </Grid>
-                            <Grid Margin="0,10,0,0">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="200" />
-                                    <ColumnDefinition Width="*" />
-                                </Grid.ColumnDefinitions>
-                                <TextBlock Text="多开" Style="{StaticResource BodyText}" Foreground="{DynamicResource TextBrush}" VerticalAlignment="Center" />
-                                <ToggleButton Grid.Column="1" Style="{StaticResource Switch}" HorizontalAlignment="Left"
-                                              IsChecked="{Binding ShowHomeMulti, Mode=TwoWay}" />
-                            </Grid>
-                            <Grid Margin="0,10,0,0">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="200" />
-                                    <ColumnDefinition Width="*" />
-                                </Grid.ColumnDefinitions>
                                 <TextBlock Text="开服" Style="{StaticResource BodyText}" Foreground="{DynamicResource TextBrush}" VerticalAlignment="Center" />
                                 <ToggleButton Grid.Column="1" Style="{StaticResource Switch}" HorizontalAlignment="Left"
                                               IsChecked="{Binding ShowHomeServer, Mode=TwoWay}" />
@@ -1215,7 +1188,7 @@
                     <Border Style="{StaticResource Card}" Padding="20" Margin="0,14,0,0">
                         <StackPanel>
                             <TextBlock Text="主页布局" Style="{StaticResource H2Text}" />
-                            <TextBlock Text="自定义主页的问候语、整体布局与显示的模块；改动立即保存，回到主页即可看到效果。"
+                            <TextBlock Text="自定义主页的问候语与显示的模块；改动立即保存，回到主页即可看到效果。"
                                        Style="{StaticResource MutedText}" Margin="0,4,0,0" TextWrapping="Wrap" />
 
                             <!-- 问候语：显示为「问候语，账户名」，清空则主页不显示问候 -->
@@ -1235,33 +1208,6 @@
                                              Text="{Binding HomeGreeting, UpdateSourceTrigger=LostFocus}" />
                                     <TextBlock Style="{StaticResource CaptionText}" Margin="0,6,0,0" TextWrapping="Wrap"
                                                Text="{Binding HomeGreetingPreview}" />
-                                </StackPanel>
-                            </Grid>
-
-                            <!-- 布局：标准双栏 / 紧凑单栏 -->
-                            <Grid Margin="0,14,0,0">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="200" />
-                                    <ColumnDefinition Width="*" />
-                                </Grid.ColumnDefinitions>
-                                <StackPanel>
-                                    <TextBlock Text="布局" Style="{StaticResource BodyText}" Foreground="{DynamicResource TextBrush}" />
-                                    <TextBlock Text="标准是左右双栏；紧凑隐藏右侧卡片、左栏加宽，启动卡片移到左栏底部"
-                                               Style="{StaticResource CaptionText}" Margin="0,3,0,0" TextWrapping="Wrap" />
-                                </StackPanel>
-                                <StackPanel Grid.Column="1">
-                                    <Border Style="{StaticResource SegmentGroup}" HorizontalAlignment="Left">
-                                        <StackPanel Orientation="Horizontal">
-                                            <RadioButton Content="标准" Style="{StaticResource SegmentButton}" GroupName="HomeLayout"
-                                                         Height="28" Padding="14,0"
-                                                         IsChecked="{Binding HomeLayoutStandard, Mode=TwoWay}" />
-                                            <RadioButton Content="紧凑" Style="{StaticResource SegmentButton}" GroupName="HomeLayout"
-                                                         Height="28" Padding="14,0" Margin="4,0,0,0"
-                                                         IsChecked="{Binding HomeLayoutCompact, Mode=TwoWay}" />
-                                        </StackPanel>
-                                    </Border>
-                                    <TextBlock Style="{StaticResource CaptionText}" Margin="0,8,0,0"
-                                               Text="{Binding HomeLayoutLabel, StringFormat=当前布局：{0}}" />
                                 </StackPanel>
                             </Grid>
 
@@ -1357,11 +1303,11 @@
                             </Grid>
 
                             <StackPanel Orientation="Horizontal" Margin="0,16,0,0">
-                                <Button Content="恢复默认布局" Style="{StaticResource SecondaryButton}" Height="34" Padding="14,0"
+                                <Button Content="恢复默认主页" Style="{StaticResource SecondaryButton}" Height="34" Padding="14,0"
                                         Click="ResetHomeLayout_Click" />
                                 <TextBlock Style="{StaticResource CaptionText}" VerticalAlignment="Center" Margin="10,0,0,0"
                                            TextWrapping="Wrap"
-                                           Text="恢复为：问候语「你好」、标准双栏布局、全部模块显示。" />
+                                           Text="恢复为：问候语「你好」、全部模块显示。" />
                             </StackPanel>
                         </StackPanel>
                     </Border>

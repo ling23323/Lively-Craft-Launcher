@@ -118,6 +118,7 @@ public sealed class ConfigViewModel : PageVmBase
             ApplyTarget();
             Load();
             HasFile = File.Exists(_optionsFile);
+            OnPropertyChanged(nameof(IsGlobalTarget));
         }
     }
 
@@ -134,6 +135,21 @@ public sealed class ConfigViewModel : PageVmBase
     public string TargetHint => _selectedTarget?.Instance is { } instance
         ? $"正在编辑「{instance.Name}」的 options.txt（保存后该版本单独生效）。"
         : "正在编辑游戏根目录（全局默认）的 options.txt（对所有未单独配置的版本生效）。";
+
+    public bool IsGlobalTarget => _selectedTarget?.Instance is null;
+
+    /// <summary>全局配置是否同时写入各版本；默认关闭，手动开启后才同步。</summary>
+    public bool SyncToVersions
+    {
+        get => _store.Settings.SyncGlobalGameConfig;
+        set
+        {
+            if (_store.Settings.SyncGlobalGameConfig == value) return;
+            _store.Settings.SyncGlobalGameConfig = value;
+            _store.Save();
+            OnPropertyChanged(nameof(SyncToVersions));
+        }
+    }
 
     public string OptionsPath => _optionsFile;
 
@@ -701,6 +717,18 @@ public sealed class ConfigViewModel : PageVmBase
             HasFile = true;
             IsDirty = false;
             StatusText = $"已保存到「{InstanceName}」的 options.txt，重启游戏后生效。";
+            if (IsGlobalTarget && SyncToVersions)
+            {
+                var synced = 0;
+                foreach (var instance in _store.Instances)
+                {
+                    var dir = PageUi.InstanceDir(_store, instance);
+                    if (string.IsNullOrWhiteSpace(dir)) continue;
+                    try { MergeOptions(Path.Combine(dir, "options.txt"), updates); synced++; }
+                    catch (Exception ex) { AppServices.Log($"同步全局配置到「{instance.Name}」失败：{ex.Message}"); }
+                }
+                if (synced > 0) StatusText += $" 已同步到 {synced} 个版本。";
+            }
         }
         catch (Exception ex)
         {
@@ -709,7 +737,30 @@ public sealed class ConfigViewModel : PageVmBase
         }
     }
 
-    /// <summary>options.txt 里是否已经有该选项行（用于判断是否需要写回默认值）。</summary>
+    /// <summary>把全局配置的键值合并进指定版本的 options.txt，保留该版本其它设置。</summary>
+    private static void MergeOptions(string file, IReadOnlyDictionary<string, string> updates)
+    {
+        var lines = File.Exists(file) ? File.ReadAllLines(file).ToList() : new List<string>();
+        var written = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        for (var i = 0; i < lines.Count; i++)
+        {
+            var index = lines[i].IndexOf(':');
+            if (index <= 0) continue;
+            var key = lines[i][..index].Trim();
+            if (!updates.TryGetValue(key, out var value)) continue;
+            lines[i] = $"{key}:{value}";
+            written.Add(key);
+        }
+        foreach (var pair in updates)
+        {
+            if (!written.Contains(pair.Key)) lines.Add($"{pair.Key}:{pair.Value}");
+        }
+        var directory = Path.GetDirectoryName(file);
+        if (!string.IsNullOrWhiteSpace(directory)) Directory.CreateDirectory(directory);
+        File.WriteAllLines(file, lines);
+    }
+
+        /// <summary>options.txt 里是否已经有该选项行（用于判断是否需要写回默认值）。</summary>
     private bool HasOptionLine(string key)
     {
         foreach (var line in _lines)

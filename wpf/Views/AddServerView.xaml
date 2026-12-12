@@ -1,0 +1,25 @@
+<UserControl x:Class="LivelyCraft.Views.AddServerView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             Background="Transparent">
+    <StackPanel MinWidth="460">
+        <TextBlock Text="添加服务器" Style="{StaticResource H1Text}" FontSize="22" />
+        <TextBlock Text="支持 host 或 host:port，默认端口 25565。" Style="{StaticResource MutedText}"
+                   Margin="0,6,0,0" TextWrapping="Wrap" />
+
+        <TextBlock Text="名称（可留空）" Style="{StaticResource CaptionText}" Margin="0,16,0,4" />
+        <TextBox x:Name="NameBox" Style="{StaticResource GlassTextBox}" />
+
+        <TextBlock Text="地址" Style="{StaticResource CaptionText}" Margin="0,12,0,4" />
+        <TextBox x:Name="AddressBox" Style="{StaticResource GlassTextBox}" />
+
+        <TextBlock x:Name="ErrorText" Style="{StaticResource CaptionText}" Foreground="{DynamicResource RedBrush}"
+                   Margin="0,8,0,0" TextWrapping="Wrap" Visibility="Collapsed" />
+
+        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,18,0,0">
+            <Button Content="取消" Style="{StaticResource GhostButton}" Height="34" Click="Cancel_Click" />
+            <Button Content="添加" Style="{StaticResource PrimaryButton}" Width="96" Height="34" Margin="8,0,0,0"
+                    Click="Add_Click" />
+        </StackPanel>
+    </StackPanel>
+</UserControl>

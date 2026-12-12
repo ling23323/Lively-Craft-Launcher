@@ -156,6 +156,20 @@
                                            Margin="0,4,0,0" TextTrimming="CharacterEllipsis" ToolTip="{Binding OptionsPath}" />
                             </StackPanel>
                         </Grid>
+                        <Grid Margin="0,12,0,0"
+                              Visibility="{Binding IsGlobalTarget, Converter={StaticResource BoolToVisibility}}">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="200" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <StackPanel>
+                                <TextBlock Text="同步到所有版本" Style="{StaticResource BodyText}" Foreground="{DynamicResource TextBrush}" />
+                                <TextBlock Text="默认关闭：只改全局默认配置；开启后保存时同时写入各版本 options.txt"
+                                           Style="{StaticResource CaptionText}" Margin="0,3,0,0" TextWrapping="Wrap" />
+                            </StackPanel>
+                            <ToggleButton Grid.Column="1" Style="{StaticResource Switch}" HorizontalAlignment="Left"
+                                          VerticalAlignment="Center" IsChecked="{Binding SyncToVersions, Mode=TwoWay}" />
+                        </Grid>
                     </StackPanel>
                 </Border>
 

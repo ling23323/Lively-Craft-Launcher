@@ -244,13 +244,31 @@ public sealed class LauncherService
         bool allowMultiple = false)
     {
         if (instance is null) return Fail("版本不存在。");
-        // 同一版本默认不允许重复启动；多开入口显式传入 allowMultiple。
-        if (!allowMultiple && IsInstanceRunning(instance.Id))
-            return Fail($"版本「{instance.Name}」已经在运行。若确实要同时多开，请从「游戏 → 多开」启动。");
+        // 允许同一版本重复启动：同一账户或不同账户都可以同时运行。
 
         if (account is null) return Fail("账户不存在。");
         if (string.IsNullOrWhiteSpace(instance.Version)) return Fail("版本没有指定游戏版本，请先在版本设置里选择版本。");
         if (!Paths.IsSafeVersionId(instance.Version)) return Fail("版本的版本号不合法，请重新选择版本。");
+
+        // 启动前校验：版本 JSON 完全缺失时直接给出可操作提示，交由版本页「检查并修复」补全。
+        try
+        {
+            var gameDir = Paths.GameDir(_store.Settings.GameDir);
+            var instanceDir = ResolveInstanceDir(instance, gameDir);
+            var versionDir = Path.Combine(gameDir, "versions", instance.Version);
+            var hasVersionJson = File.Exists(Path.Combine(versionDir, instance.Version + ".json"))
+                                 || (Directory.Exists(instanceDir)
+                                     && Directory.EnumerateFiles(instanceDir, "*.json", SearchOption.TopDirectoryOnly).Any());
+            if (!hasVersionJson)
+            {
+                progress?.Report(new LaunchProgress { Stage = "failed", Detail = "缺少版本文件，请在版本页点「检查并修复」。" });
+                return Fail("版本文件缺失（找不到版本 JSON），请在版本页点「检查并修复」补全。");
+            }
+        }
+        catch (Exception ex)
+        {
+            AppServices.Log("启动前文件校验失败：" + ex.Message);
+        }
 
         // 安装/修复与启动准备都会写同一批版本文件：安装进行中时先拒绝启动，避免并发写坏文件。
         if (IsInstalling)
@@ -492,6 +510,47 @@ public sealed class LauncherService
         var required = JavaService.RequiredMajor(instance.Version, json.JavaVersion?.MajorVersion);
         var preferredJava = FirstNonEmpty(instance.JavaPath, settings.JavaPath);
         var java = _java.Prefer(required, string.IsNullOrWhiteSpace(preferredJava) ? null : preferredJava);
+        // 没有 Java 或版本不匹配时自动下载对应 Adoptium JDK，避免要求用户手动安装。
+        if (java is null || java.Major < required || (required <= 11 && java.Major >= 17))
+        {
+            try
+            {
+                progress?.Report(new LaunchProgress
+                {
+                    Stage = "downloading",
+                    Detail = $"未找到合适的 Java {required}，正在自动下载…",
+                    Percent = 5,
+                });
+                var installedJava = await AppServices.JavaInstaller
+                    .InstallAsync(required, new InlineProgress<string>(text => progress?.Report(new LaunchProgress
+                    {
+                        Stage = "downloading",
+                        Detail = text,
+                        Percent = 8,
+                    })), ct)
+                    .ConfigureAwait(false);
+                java = _java.Prefer(required, installedJava.Path) ?? installedJava;
+                AppServices.Log($"启动前自动安装 Java {required}：{installedJava.Path}");
+            }
+            catch (OperationCanceledException)
+            {
+                throw;
+            }
+            catch (Exception ex)
+            {
+                AppServices.Log("自动安装 Java 失败：" + ex.Message);
+                return new LaunchPreparation
+                {
+                    Failure = new LaunchResult
+                    {
+                        Ok = false,
+                        Error = $"自动下载 Java {required} 失败：{ex.Message}\n可在「设置 → 启动」手动安装，或检查网络后重试。",
+                        NeedsJava = true,
+                        RequiredJava = required,
+                    },
+                };
+            }
+        }
         if (java is null)
         {
             return new LaunchPreparation

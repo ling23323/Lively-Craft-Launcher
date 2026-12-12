@@ -42,6 +42,9 @@
                     </ComboBox>
                     <Button Content="启动游戏" Style="{StaticResource PrimaryButton}" Height="40" Margin="0,12,0,0"
                             FontSize="13.5" Click="Launch_Click" IsEnabled="{Binding CanLaunch}" />
+                    <Button Content="停止游戏" Style="{StaticResource SecondaryButton}" Height="32" Margin="0,8,0,0"
+                            Click="StopGame_Click"
+                            Visibility="{Binding IsGameRunning, Converter={StaticResource BoolToVisibility}}" />
                 </StackPanel>
             </Border>
         </DataTemplate>
@@ -50,12 +53,12 @@
     <Grid>
         <!-- 左侧主栏：问候语 + 当前版本 + 最近存档 / 最近服务器（整列可滚动，窗口较矮时不会挤到状态栏）。
              标准布局：左对齐、最宽 640；紧凑布局：拉伸到最宽 960（设置 → 外观 → 主页布局）。 -->
-        <ScrollViewer Margin="28,26,0,26" MaxWidth="{Binding HomeContentMaxWidth}"
+        <ScrollViewer Margin="24,24,0,24" MaxWidth="{Binding HomeContentMaxWidth}"
                       HorizontalAlignment="{Binding HomeContentAlignment}"
                       VerticalAlignment="Stretch" Padding="0,0,12,0"
                       VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
                       Focusable="False">
-            <StackPanel>
+            <StackPanel x:Name="HomeModules">
                 <!-- 顶部标题区：紧凑布局左栏更宽，这里右侧留出账户卡片的位置，避免问候语被右上角账户卡片压住 -->
                 <StackPanel>
                     <StackPanel.Style>
@@ -89,7 +92,7 @@
                 </Border>
 
                 <!-- 当前版本：名称 / 状态 + 「版本设置」；游戏入口在卡片底部的快捷入口行 -->
-                <Border Style="{StaticResource Card}" Margin="0,22,0,0" Padding="18,16"
+                <Border Style="{StaticResource Card}" Margin="0,22,0,0" Padding="18,16" Tag="current"
                         Visibility="{Binding ShowCurrentInstance, Converter={StaticResource BoolToVisibility}}">
                     <StackPanel>
                         <!-- 卡片头：左侧标题 + 右侧「版本设置」（跳转到当前版本的设置页） -->
@@ -131,10 +134,6 @@
                                     Height="28" Padding="10,0" FontSize="11.5" Margin="0,0,6,6"
                                     Click="OpenGameEntry_Click"
                                     Visibility="{Binding ShowJoinEntry, Converter={StaticResource BoolToVisibility}}" />
-                            <Button Content="多开" Tag="multi" Style="{StaticResource GhostButton}"
-                                    Height="28" Padding="10,0" FontSize="11.5" Margin="0,0,6,6"
-                                    Click="OpenGameEntry_Click"
-                                    Visibility="{Binding ShowMultiEntry, Converter={StaticResource BoolToVisibility}}" />
                             <Button Content="开服" Tag="server" Style="{StaticResource GhostButton}"
                                     Height="28" Padding="10,0" FontSize="11.5" Margin="0,0,6,6"
                                     Click="OpenGameEntry_Click"
@@ -145,7 +144,7 @@
 
                 <!-- 最近打开的单人游戏 + 最近服务器：两张卡片并排，整行点击直接启动。
                      两张都被隐藏时整行隐藏；只显示一张时那张自动占满整行（见下面 Style 触发器）。 -->
-                <Grid Margin="0,14,0,0"
+                <Grid Margin="0,14,0,0" Tag="recent"
                       Visibility="{Binding ShowRecentRow, Converter={StaticResource BoolToVisibility}}">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="*" />

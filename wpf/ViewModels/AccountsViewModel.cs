@@ -69,7 +69,8 @@ public sealed class AccountsViewModel : PageVmBase
             AppServices.Log("创建皮肤目录失败：" + ex.Message);
         }
         ReloadAccounts();
-        ReloadSkins();
+        // 账户页不展示皮肤库：仅皮肤页（sub=skins）才扫描皮肤目录。
+        if (string.Equals(sub, "skins", StringComparison.OrdinalIgnoreCase)) ReloadSkins();
     }
 
     public string SkinsDirectory { get; }
@@ -466,18 +467,25 @@ public sealed class AccountsViewModel : PageVmBase
 /// <summary>图片加载（头像 / 皮肤缩略图 / 远程图标）。</summary>
 internal static class PageImages
 {
+    // 头像/皮肤缩略图缓存：账户列表反复刷新时避免重复解码同一文件。
+    private static readonly Dictionary<string, (DateTime Stamp, ImageSource Image)> Cache = new(StringComparer.OrdinalIgnoreCase);
+
     public static ImageSource? Load(string? path)
     {
         if (string.IsNullOrWhiteSpace(path)) return null;
         try
         {
             if (!File.Exists(path)) return null;
+            var stamp = File.GetLastWriteTimeUtc(path);
+            if (Cache.TryGetValue(path, out var cached) && cached.Stamp == stamp) return cached.Image;
             var bitmap = new BitmapImage();
             bitmap.BeginInit();
             bitmap.CacheOption = BitmapCacheOption.OnLoad;
             bitmap.UriSource = new Uri(path, UriKind.Absolute);
             bitmap.EndInit();
             bitmap.Freeze();
+            if (Cache.Count > 256) Cache.Clear();
+            Cache[path] = (stamp, bitmap);
             return bitmap;
         }
         catch

@@ -41,7 +41,8 @@
     <!-- ======== 液态玻璃卡片 ======== -->
     <Style x:Key="Card" TargetType="Border">
         <Setter Property="Background" Value="{DynamicResource PanelStrongBrush}" />
-        <Setter Property="BorderThickness" Value="0" />
+        <Setter Property="BorderBrush" Value="{DynamicResource GlassBorderBrush}" />
+        <Setter Property="BorderThickness" Value="1" />
         <Setter Property="CornerRadius" Value="16" />
         <Setter Property="SnapsToDevicePixels" Value="True" />
     </Style>
@@ -151,6 +152,16 @@
     </Style>
 
     <!-- 内容区小分段按钮（模组 / 资源包 / 光影）：只做视觉切换，不参与顶部导航分组 -->
+    <!-- 分段控件外框：登录页 / 设置页共用（设置页有同名局部样式，优先局部） -->
+    <Style x:Key="SegmentGroup" TargetType="Border">
+        <Setter Property="Background" Value="{DynamicResource GlassBrush}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource LineBrush}" />
+        <Setter Property="BorderThickness" Value="1" />
+        <Setter Property="CornerRadius" Value="10" />
+        <Setter Property="Padding" Value="3" />
+        <Setter Property="SnapsToDevicePixels" Value="True" />
+    </Style>
+
     <Style x:Key="SegmentButton" TargetType="RadioButton">
         <Setter Property="Foreground" Value="{DynamicResource MutedBrush}" />
         <Setter Property="FontSize" Value="12.5" />

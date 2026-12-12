@@ -143,7 +143,6 @@ public sealed class ShellViewModel : INotifyPropertyChanged
             new SubItem { Key = "saves", Label = "单人存档" },
             new SubItem { Key = "servers", Label = "服务器列表" },
             new SubItem { Key = "join", Label = "联机" },
-            new SubItem { Key = "multi", Label = "多开" },
             new SubItem { Key = "server", Label = "开服" },
         },
     };

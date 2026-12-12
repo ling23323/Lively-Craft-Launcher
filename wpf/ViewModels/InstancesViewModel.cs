@@ -2103,14 +2103,12 @@ public sealed class InstancesViewModel : PageVmBase
 
             if (root is null)
             {
-                ErrorText = profiles
-                    ? "这个文件夹里有 profiles.json / launcher_profiles.json，但没有 versions 文件夹，无法扫描版本。请选择 .minecraft 所在目录。"
-                    : "这个文件夹下没有 versions 目录，也没有 .minecraft 子目录，无法作为游戏目录。";
-                ShowNotice(ErrorText, warning: true);
-                return;
+                // 允许任意已存在文件夹作为游戏目录；缺 versions 时自动补全，创建版本时写入这里。
+                root = Path.GetFullPath(folder);
+                Directory.CreateDirectory(Path.Combine(root, "versions"));
             }
 
-            var full = Path.GetFullPath(root);
+                        var full = Path.GetFullPath(root);
             ApplyGameDir(full); // 加入游戏目录列表并设为当前目录
             IsCreating = false;
 

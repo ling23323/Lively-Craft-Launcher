@@ -39,13 +39,24 @@ public static class Paths
     public static string LogsDir => Path.Combine(Root, "logs");
     public static string AssetDir => Path.Combine(Root, "assets");
 
-    public static string GameDir(string configured) =>
-        string.IsNullOrWhiteSpace(configured)
-            ? Path.Combine(Root, ".minecraft")
-            : Environment.ExpandEnvironmentVariables(configured);
+    public static string GameDir(string configured)
+    {
+        if (!string.IsNullOrWhiteSpace(configured))
+        {
+            var expanded = Environment.ExpandEnvironmentVariables(configured);
+            // 旧版默认目录是 LCL\.minecraft；便携模式改为与 LCL 同级，自动迁移旧默认值。
+            if (IsPortable && string.Equals(Path.GetFullPath(expanded), Path.GetFullPath(Path.Combine(Root, ".minecraft")), StringComparison.OrdinalIgnoreCase))
+            {
+                return Path.Combine(AppContext.BaseDirectory, ".minecraft");
+            }
+            return expanded;
+        }
+        // 便携模式下默认 .minecraft 与 LCL 同级（exe 所在目录），便于用户直接替换现有客户端。
+        return IsPortable ? Path.Combine(AppContext.BaseDirectory, ".minecraft") : Path.Combine(Root, ".minecraft");
+    }
 
     /// <summary>默认游戏目录：数据目录下的 .minecraft。</summary>
-    public static string DefaultGameDir() => Path.Combine(Root, ".minecraft");
+    public static string DefaultGameDir() => GameDir("");
 
     /// <summary>主目录的规范化绝对路径（展开环境变量 + 补全绝对路径）；路径非法时原样返回。</summary>
     public static string NormalizeGameDir(string? configured)

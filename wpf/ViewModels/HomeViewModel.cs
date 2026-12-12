@@ -60,6 +60,28 @@ public sealed class HomeViewModel : INotifyPropertyChanged
         ReloadLaunchTargets();
         ReloadRecentSaves();
         ReloadRecentServers();
+        AppServices.Launcher.Exited += _ =>
+        {
+            var app = Application.Current;
+            if (app?.Dispatcher is { } dispatcher && !dispatcher.CheckAccess())
+            {
+                dispatcher.BeginInvoke(new Action(RefreshGameState));
+            }
+            else
+            {
+                RefreshGameState();
+            }
+        };
+    }
+
+    public bool IsGameRunning => AppServices.Launcher.IsRunning;
+
+    public void RefreshGameState() => OnPropertyChanged(nameof(IsGameRunning));
+
+    public void StopGame()
+    {
+        AppServices.Launcher.Kill();
+        RefreshGameState();
     }
 
     /// <summary>「启动游戏」卡片里可选的版本 / 版本列表。</summary>
@@ -274,7 +296,6 @@ public sealed class HomeViewModel : INotifyPropertyChanged
         OnPropertyChanged(nameof(ShowSavesEntry));
         OnPropertyChanged(nameof(ShowServersEntry));
         OnPropertyChanged(nameof(ShowJoinEntry));
-        OnPropertyChanged(nameof(ShowMultiEntry));
         OnPropertyChanged(nameof(ShowServerEntry));
         OnPropertyChanged(nameof(HasAnyGameEntry));
         NotifyHomeLayout();
@@ -397,13 +418,22 @@ public sealed class HomeViewModel : INotifyPropertyChanged
     public bool ShowSavesEntry => _store.Settings.ShowHomeSaves;
     public bool ShowServersEntry => _store.Settings.ShowHomeServers;
     public bool ShowJoinEntry => _store.Settings.ShowHomeJoin;
-    public bool ShowMultiEntry => _store.Settings.ShowHomeMulti;
     public bool ShowServerEntry => _store.Settings.ShowHomeServer;
-    public bool HasAnyGameEntry => ShowSavesEntry || ShowServersEntry || ShowJoinEntry || ShowMultiEntry || ShowServerEntry;
+    public bool HasAnyGameEntry => ShowSavesEntry || ShowServersEntry || ShowJoinEntry || ShowServerEntry;
 
     // ---------- 主页布局（设置 → 外观 → 主页布局） ----------
     /// <summary>紧凑单栏布局：隐藏右侧「最近版本 / 启动游戏」，左栏加宽，启动卡片移到左栏底部。</summary>
     public bool IsCompactLayout => string.Equals(_store.Settings.HomeLayout, "compact", StringComparison.OrdinalIgnoreCase);
+
+    public IReadOnlyList<string> HomeModuleOrder => _store.Settings.HomeModuleOrder;
+
+    public void SaveHomeModuleOrder(IEnumerable<string> keys)
+    {
+        _store.Settings.HomeModuleOrder = keys.Where(k => !string.IsNullOrWhiteSpace(k)).ToList();
+        _store.Save();
+    }
+
+    
 
     /// <summary>左栏最大宽度：标准 640 / 紧凑 960（改布局后由 Refresh 通知）。</summary>
     public double HomeContentMaxWidth => IsCompactLayout ? 960 : 640;

@@ -62,7 +62,15 @@
             <TextBlock x:Name="HeaderTitle" Text="登录账户" Style="{StaticResource H1Text}" FontSize="22" />
             <TextBlock x:Name="HeaderSubtitle" Text="点击「获取设备码」后会打开浏览器，在网页里输入设备码即可完成登录。"
                        Style="{StaticResource MutedText}" Margin="0,6,0,0" TextWrapping="Wrap" />
-        </StackPanel>
+                    <Border Style="{StaticResource SegmentGroup}" HorizontalAlignment="Left" Margin="0,12,0,0">
+                <StackPanel Orientation="Horizontal">
+                    <RadioButton x:Name="MsTab" Content="微软正版" Style="{StaticResource SegmentButton}"
+                                 GroupName="LoginMethod" Height="28" Padding="14,0" Checked="MsTab_Checked" />
+                    <RadioButton x:Name="YggTab" Content="第三方账户" Style="{StaticResource SegmentButton}"
+                                 GroupName="LoginMethod" Height="28" Padding="14,0" Margin="4,0,0,0"
+                                 Checked="YggTab_Checked" />
+                </StackPanel>
+            </Border></StackPanel>
 
         <Grid x:Name="LoginPanels" Grid.Row="1" Margin="0,16,0,0">
             <!-- 微软：设备码流程 -->

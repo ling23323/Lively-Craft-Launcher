@@ -427,6 +427,7 @@ public sealed class ServersViewModel : PageVmBase
     // ---------- 添加 / 删除 ----------
     public void Add()
     {
+        _store.Data.Servers ??= new();
         var address = (NewAddress ?? "").Trim();
         if (address.Length == 0)
         {

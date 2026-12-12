@@ -48,9 +48,17 @@ public partial class DownloadView : UserControl
         if (sender is FrameworkElement { Tag: LoaderOption option }) _vm.SelectedLoader = option;
     }
 
-        private async void Install_Click(object sender, RoutedEventArgs e)
+        private void OpenCustomDownload_Click(object sender, RoutedEventArgs e)
+        {
+            if (MainWindow.Current is not { } host) return;
+            InAppDialog.TryShowBlocking(host, new CustomDownloadView(), "下载自定义文件", out _);
+        }
+
+                private async void Install_Click(object sender, RoutedEventArgs e)
     {
-        if (!_vm.IsInstalled && MainWindow.Current is { } host)
+        // 原版不需要选加载器：面板里已选原版时直接安装。
+        if (!_vm.IsInstalled && !string.Equals(_vm.LoaderKey, "vanilla", StringComparison.OrdinalIgnoreCase)
+            && MainWindow.Current is { } host)
         {
             var view = new LoaderChoiceView(_vm.LoaderOptions, _vm.SelectedLoader, _vm.SelectedTitle);
             if (!InAppDialog.TryShowBlocking(host, view, "选择加载器", out var result) || result is not true)

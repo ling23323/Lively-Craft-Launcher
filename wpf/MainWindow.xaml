@@ -24,50 +24,28 @@
     <Border x:Name="WindowSurface" CornerRadius="12" Background="{DynamicResource WindowBgBrush}">
         <Grid>
             <Grid.RowDefinitions>
-                <RowDefinition Height="46" />
-                <RowDefinition Height="50" />
+                <RowDefinition Height="48" />
                 <RowDefinition Height="*" />
-                <RowDefinition Height="28" />
+                <RowDefinition Height="24" />
             </Grid.RowDefinitions>
 
             <!-- 自定义背景图（设置 → 外观 → 背景：跟随主题 / 纯色 / 图片） -->
-            <Image x:Name="BackdropImage" Grid.RowSpan="4" Stretch="UniformToFill" Opacity="0.30"
+            <Image x:Name="BackdropImage" Grid.RowSpan="3" Stretch="UniformToFill" Opacity="0.30"
                    IsHitTestVisible="False" Visibility="Collapsed" />
             <!-- 背景蒙层：保证深色 / 浅色主题下文字对比度 -->
-            <Rectangle x:Name="BackdropVeil" Grid.RowSpan="4" Fill="{DynamicResource WindowBgBrush}"
+            <Rectangle x:Name="BackdropVeil" Grid.RowSpan="3" Fill="{DynamicResource WindowBgBrush}"
                        Opacity="0.55" IsHitTestVisible="False" Visibility="Collapsed" />
 
             <!-- 标题栏 -->
+            <!-- 顶部：品牌 + 导航 + 窗口按钮合并为一行，减少上下占用 -->
             <Grid Grid.Row="0" Background="{DynamicResource GlassBrush}" MouseLeftButtonDown="TitleBar_MouseLeftButtonDown">
                 <Border BorderBrush="{DynamicResource LineBrush}" BorderThickness="0,0,0,1" />
                 <Grid Margin="16,0,8,0">
                     <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                        <TextBlock Text="{Binding PageTitle}" FontSize="12.5" FontWeight="Bold"
-                                   Foreground="{DynamicResource TextSecondaryBrush}" VerticalAlignment="Center" />
-                        <TextBlock Text="{Binding Crumb}" FontSize="12" Foreground="{DynamicResource MutedBrush}"
-                                   Margin="10,0,0,0" VerticalAlignment="Center" />
-                    </StackPanel>
-                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
-                        <Button Content="—" Style="{StaticResource GhostButton}" Width="38" Height="32" Click="Minimize_Click" />
-                        <Button x:Name="MaxButton" Content="□" Style="{StaticResource GhostButton}" Width="38" Height="32" Click="Maximize_Click" />
-                        <Button Content="×" Style="{StaticResource GhostButton}" Width="38" Height="32" Click="Close_Click" />
-                    </StackPanel>
-                </Grid>
-            </Grid>
-
-            <!-- 顶部导航 -->
-            <Grid Grid.Row="1" Background="{DynamicResource GlassBrush}">
-                <Border BorderBrush="{DynamicResource LineBrush}" BorderThickness="0,0,0,1" />
-                <Grid Margin="16,0">
-                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                        <Border Width="26" Height="26" CornerRadius="8" Background="{DynamicResource AccentGradientBrush}">
-                            <TextBlock Text="L" Foreground="White" FontSize="14" FontWeight="Bold" HorizontalAlignment="Center" VerticalAlignment="Center" />
-                        </Border>
-                        <TextBlock Text="Lively Craft" FontSize="13.5" FontWeight="Bold" Margin="9,0,0,0"
+                        <Image Width="24" Height="24" Source="/Assets/app.png" Stretch="Uniform" RenderOptions.BitmapScalingMode="HighQuality" />
+                        <TextBlock Text="Lively Craft" FontSize="13" FontWeight="Bold" Margin="8,0,0,0"
                                    Foreground="{DynamicResource TextBrush}" VerticalAlignment="Center" />
-                        <TextBlock Text="LAUNCHER" FontSize="9" Margin="6,0,0,0" Foreground="{DynamicResource FaintBrush}"
-                                   VerticalAlignment="Center" />
-                        <Border Width="1" Height="22" Background="{DynamicResource LineBrush}" Margin="14,0" />
+                        <Border Width="1" Height="20" Background="{DynamicResource LineBrush}" Margin="12,0" />
                         <ItemsControl ItemsSource="{Binding NavItems}">
                             <ItemsControl.ItemsPanel>
                                 <ItemsPanelTemplate>
@@ -84,11 +62,16 @@
                             </ItemsControl.ItemTemplate>
                         </ItemsControl>
                     </StackPanel>
+                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
+                        <Button Content="—" Style="{StaticResource GhostButton}" Width="36" Height="28" Click="Minimize_Click" />
+                        <Button x:Name="MaxButton" Content="□" Style="{StaticResource GhostButton}" Width="36" Height="28" Click="Maximize_Click" />
+                        <Button Content="×" Style="{StaticResource GhostButton}" Width="36" Height="28" Click="Close_Click" />
+                    </StackPanel>
                 </Grid>
             </Grid>
 
-            <!-- 主体 -->
-            <Grid Grid.Row="2">
+                        <!-- 主体 -->
+            <Grid Grid.Row="1">
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="Auto" />
                     <ColumnDefinition Width="*" />
@@ -189,7 +172,7 @@
 
             <!-- 应用内模态层（LCML 风格）：整窗压暗 + 居中玻璃卡片；层级在页面内容之上、toast 之下。
                  内容由 MainWindow.ShowModal(UserControl, title) 注入；Esc / 关闭按钮 / 点击遮罩空白处关闭。 -->
-            <Border x:Name="ModalOverlay" Grid.RowSpan="4" Panel.ZIndex="68"
+            <Border x:Name="ModalOverlay" Grid.RowSpan="3" Panel.ZIndex="68"
                     Background="{DynamicResource ModalDimBrush}" Opacity="0" Visibility="Collapsed"
                     MouseLeftButtonDown="ModalOverlay_MouseLeftButtonDown">
                 <Border x:Name="ModalCard" HorizontalAlignment="Center" VerticalAlignment="Center"
@@ -232,7 +215,7 @@
             </Border>
 
             <!-- 状态栏 -->
-            <Grid Grid.Row="3" Background="{DynamicResource GlassBrush}">
+            <Grid Grid.Row="2" Background="{DynamicResource GlassBrush}">
                 <Border BorderBrush="{DynamicResource LineBrush}" BorderThickness="0,1,0,0" />
                 <Grid Margin="16,0">
                     <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
@@ -241,13 +224,12 @@
                                    Foreground="{DynamicResource FaintBrush}" Margin="16,0,0,0" />
                     </StackPanel>
                     <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
-                        <TextBlock Text="当前：" FontSize="11" Foreground="{DynamicResource FaintBrush}" VerticalAlignment="Center" />
                         <TextBlock Text="{Binding InstanceName}" FontSize="11" Foreground="{DynamicResource MutedBrush}"
                                    ToolTip="当前活动版本" VerticalAlignment="Center" />
                         <TextBlock Text=" · " FontSize="11" Foreground="{DynamicResource FaintBrush}" VerticalAlignment="Center" />
                         <TextBlock Text="{Binding AccountName}" FontSize="11" Foreground="{DynamicResource MutedBrush}"
                                    ToolTip="当前账户" VerticalAlignment="Center" />
-                        <Border Width="1" Height="10" Background="{DynamicResource LineBrush}" Margin="12,0" VerticalAlignment="Center" />
+                        <Border Width="1" Height="10" Background="{DynamicResource LineBrush}" Margin="10,0" VerticalAlignment="Center" />
                         <TextBlock x:Name="VersionStatus" Text="Lively Craft Launcher" FontSize="11"
                                    Foreground="{DynamicResource FaintBrush}" VerticalAlignment="Center" />
                     </StackPanel>
@@ -255,7 +237,7 @@
             </Grid>
 
             <!-- 拖拽导入提示层：整窗蒙层 + 居中玻璃卡片；不参与命中测试，拖放照常工作 -->
-            <Border x:Name="DropOverlay" Grid.RowSpan="4" Panel.ZIndex="99" Visibility="Collapsed"
+            <Border x:Name="DropOverlay" Grid.RowSpan="3" Panel.ZIndex="99" Visibility="Collapsed"
                     IsHitTestVisible="False" Background="{DynamicResource WindowBgBrush}" Opacity="0.72">
                 <Border x:Name="DropOverlayCard" Style="{StaticResource Card}" Padding="28"
                         HorizontalAlignment="Center" VerticalAlignment="Center"

@@ -385,7 +385,7 @@ public static class ThemeService
 
     private static readonly Dictionary<string, (Color Accent, Color Strong, Color Soft, Color Text)> Accents = new(StringComparer.OrdinalIgnoreCase)
     {
-        ["blush"] = (Color.FromArgb(0xFF, 0xF2, 0x8F, 0xB5), Color.FromArgb(0xFF, 0xE0, 0x6E, 0x98), Color.FromArgb(0x16, 0xF2, 0x8F, 0xB5), Color.FromArgb(0xFF, 0xD2, 0x5E, 0x87)),
+        ["blush"] = (Color.FromArgb(0xFF, 0xEB, 0x6F, 0x9A), Color.FromArgb(0xFF, 0xD8, 0x52, 0x83), Color.FromArgb(0x1A, 0xEB, 0x6F, 0x9A), Color.FromArgb(0xFF, 0xC4, 0x41, 0x70)),
         ["pink"] = (Color.FromArgb(0xFF, 0xEF, 0x5F, 0x86), Color.FromArgb(0xFF, 0xDD, 0x3F, 0x6C), Color.FromArgb(0x14, 0xEF, 0x5F, 0x86), Color.FromArgb(0xFF, 0xCF, 0x3D, 0x68)),
         ["blue"] = (Color.FromArgb(0xFF, 0x5B, 0x8D, 0xF6), Color.FromArgb(0xFF, 0x3D, 0x6F, 0xD8), Color.FromArgb(0x14, 0x5B, 0x8D, 0xF6), Color.FromArgb(0xFF, 0x3D, 0x6F, 0xD8)),
         ["green"] = (Color.FromArgb(0xFF, 0x2F, 0x9E, 0x7A), Color.FromArgb(0xFF, 0x1F, 0x86, 0x66), Color.FromArgb(0x14, 0x2F, 0x9E, 0x7A), Color.FromArgb(0xFF, 0x1F, 0x86, 0x66)),
@@ -397,7 +397,7 @@ public static class ThemeService
     /// <summary>外观预设：主题 / 强调色 / 面板色调（原野青绿、暮色暖杏、夜幕靛蓝）。</summary>
     private static readonly Dictionary<string, (string Theme, string Accent, Color Tint)> Presets = new(StringComparer.OrdinalIgnoreCase)
     {
-        ["blush"] = ("light", "blush", Color.FromRgb(0xF2, 0x8F, 0xB5)),
+        ["blush"] = ("light", "blush", Color.FromRgb(0xEB, 0x6F, 0x9A)),
         ["field"] = ("light", "green", Color.FromRgb(0x2F, 0x9E, 0x7A)),
         ["dusk"] = ("light", "orange", Color.FromRgb(0xF0, 0x8A, 0x3C)),
         ["night"] = ("dark", "blue", Color.FromRgb(0x5B, 0x8D, 0xF6)),
@@ -406,7 +406,7 @@ public static class ThemeService
     /// <summary>面板色调：与预设共用 key，手动指定时覆盖预设立场。</summary>
     private static readonly Dictionary<string, Color> PanelTints = new(StringComparer.OrdinalIgnoreCase)
     {
-        ["blush"] = Color.FromRgb(0xF2, 0x8F, 0xB5),
+        ["blush"] = Color.FromRgb(0xEB, 0x6F, 0x9A),
         ["field"] = Color.FromRgb(0x2F, 0x9E, 0x7A),
         ["dusk"] = Color.FromRgb(0xF0, 0x8A, 0x3C),
         ["night"] = Color.FromRgb(0x5B, 0x8D, 0xF6),

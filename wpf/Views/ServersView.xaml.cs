@@ -42,6 +42,19 @@ public partial class ServersView : UserControl
         if (sender is FrameworkElement { DataContext: ServerRow row }) _vm.SaveServerVersion(row);
     }
 
+    private void OpenAddServer_Click(object sender, RoutedEventArgs e)
+    {
+        if (MainWindow.Current is not { } host) return;
+        var view = new AddServerView((name, address) =>
+        {
+            _vm.NewName = name;
+            _vm.NewAddress = address;
+            _vm.Add();
+            return _vm.AddError ?? "";
+        });
+        InAppDialog.TryShowBlocking(host, view, "添加服务器", out _);
+    }
+
     private void Add_Click(object sender, RoutedEventArgs e) => _vm.Add();
 
     /// <summary>页头「添加服务器」：退出编辑态并把焦点放回表单（非编辑时保留已输入内容）。</summary>

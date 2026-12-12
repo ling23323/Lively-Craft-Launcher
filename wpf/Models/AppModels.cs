@@ -162,6 +162,8 @@ public sealed class Settings
     public string HomeGreeting { get; set; } = "你好";
     /// <summary>主页布局：standard（标准双栏）/ compact（紧凑单栏，隐藏右下角卡片）。</summary>
     public string HomeLayout { get; set; } = "standard";
+    /// <summary>主页模块顺序（卡片 Tag 列表）。</summary>
+    public List<string> HomeModuleOrder { get; set; } = new();
     /// <summary>主页是否显示「当前版本」卡片。</summary>
     public bool HomeShowCurrentInstance { get; set; } = true;
     /// <summary>主页是否显示「当前版本」卡片里的游戏快捷入口（单人存档 / 服务器列表等）。</summary>
@@ -186,6 +188,8 @@ public sealed class Settings
     /// <summary>是否已阅读并同意首次启动的用户协议与免责声明。</summary>
     /// <summary>游戏配置保存时是否自动同步系统语言（默认开启）。</summary>
     public bool SyncGameLanguage { get; set; } = true;
+    /// <summary>全局游戏配置是否同步写入各版本（默认关闭）。</summary>
+    public bool SyncGlobalGameConfig { get; set; } = false;
 
     public bool AgreementAccepted { get; set; }
 

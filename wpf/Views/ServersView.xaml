@@ -152,8 +152,8 @@
             </StackPanel>
             <StackPanel Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
                 <Button Content="添加服务器" Style="{StaticResource PrimaryButton}" Height="36" Padding="14,0"
-                        Click="Add_Click"
-                        ToolTip="填写右侧表单后点这里添加"
+                        Click="OpenAddServer_Click"
+                        ToolTip="打开添加服务器窗口"
                         Visibility="{Binding IsServerPage, Converter={StaticResource BoolToVisibility}}" />
                 <Button Content="导入 servers.dat" Style="{StaticResource SecondaryButton}" Height="36" Padding="12,0"
                         Margin="8,0,0,0" Click="ImportServersDat_Click"
@@ -387,7 +387,8 @@
 
                 <!-- 右侧：添加 / 编辑表单 + 联机状态 -->
                 <StackPanel Grid.Column="1">
-                    <Border Style="{StaticResource Card}" Padding="18">
+                    <Border Style="{StaticResource Card}" Padding="18"
+                            Visibility="{Binding IsEditing, Converter={StaticResource BoolToVisibility}}">
                         <StackPanel>
                             <TextBlock Text="{Binding FormTitle}" Style="{StaticResource H2Text}" />
                             <TextBlock Text="{Binding FormSubtitle}" Style="{StaticResource MutedText}"
