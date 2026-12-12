@@ -537,8 +537,6 @@
                             <Grid>
                                 <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                                     <TextBlock Text="皮肤库" Style="{StaticResource EyebrowText}" />
-                                    <TextBlock Text="{Binding SkinCountText}" Style="{StaticResource CaptionText}"
-                                               Margin="10,0,0,0" VerticalAlignment="Center" />
                                 </StackPanel>
                                 <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
                                     <Button Content="＋ 添加皮肤" Style="{StaticResource SecondaryButton}" Height="28"

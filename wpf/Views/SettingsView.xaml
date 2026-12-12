@@ -275,7 +275,7 @@
                     <Border Style="{StaticResource Card}" Padding="20" Margin="0,14,0,0">
                         <StackPanel>
                             <TextBlock Text="启动选项" Style="{StaticResource H2Text}" />
-                            <TextBlock Text="启动游戏时应用的行为，修改后点右下角「保存」写入配置文件。" Style="{StaticResource MutedText}"
+                            <TextBlock Text="启动游戏时应用的行为，修改会立即保存。" Style="{StaticResource MutedText}"
                                        Margin="0,4,0,0" TextWrapping="Wrap" />
 
                             <Grid Margin="0,16,0,0">
@@ -1758,23 +1758,5 @@
                 </StackPanel>
             </StackPanel>
         </ScrollViewer>
-
-        <!-- 「启动」页底部保存栏：页面内固定底部，不随内容滚动；改动先留在内存，点「保存」才写入配置 -->
-        <Border Grid.Row="2" Margin="0,12,0,0" Padding="14,9" CornerRadius="12" SnapsToDevicePixels="True"
-                Background="{DynamicResource GlassStrongBrush}"
-                BorderBrush="{DynamicResource GlassBorderBrush}" BorderThickness="1" Visibility="Collapsed">
-            <Grid>
-                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                    <Border Width="8" Height="8" CornerRadius="4" Margin="0,0,9,0" VerticalAlignment="Center"
-                            Background="{DynamicResource AccentBrush}"
-                            Visibility="{Binding IsDirty, Converter={StaticResource BoolToVisibility}}" />
-                    <TextBlock Text="{Binding FooterStatusText}" Style="{StaticResource BodyText}"
-                               VerticalAlignment="Center" />
-                </StackPanel>
-                <Button Content="保存" Style="{StaticResource PrimaryButton}" Width="96" Height="34"
-                        HorizontalAlignment="Right" Click="SaveStartup_Click"
-                        ToolTip="把当前设置页的修改写入配置文件" />
-            </Grid>
-        </Border>
     </Grid>
 </UserControl>

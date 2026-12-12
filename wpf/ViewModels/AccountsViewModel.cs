@@ -153,7 +153,7 @@ public sealed class AccountsViewModel : PageVmBase
     public string SkinsTabText => $"皮肤 · {Skins.Count}";
 
     /// <summary>页头右侧的整体数量提示。</summary>
-    public string SummaryCountText => $"共 {Accounts.Count} 个账户 · {Skins.Count} 张皮肤";
+    public string SummaryCountText => $"共 {Accounts.Count} 个账户";
 
     /// <summary>当前是否显示「账户」分段（与分段单选框双向绑定）。</summary>
     public bool IsAccountsSection

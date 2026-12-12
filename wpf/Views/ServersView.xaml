@@ -365,8 +365,6 @@
                                 <TextBlock Text="在右侧填写名称与地址，添加后会自动检测在线状态与延迟。"
                                            Style="{StaticResource MutedText}" HorizontalAlignment="Center" Margin="0,6,0,0"
                                            TextWrapping="Wrap" MaxWidth="280" TextAlignment="Center" />
-                                <Button Content="添加服务器" Style="{StaticResource PrimaryButton}" Height="34" Padding="16,0"
-                                        HorizontalAlignment="Center" Margin="0,14,0,0" Click="FocusAddForm_Click" />
                             </StackPanel>
                         </Border>
 

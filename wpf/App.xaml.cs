@@ -16,6 +16,30 @@ public partial class App : Application
     protected override void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
+        DispatcherUnhandledException += (_, e) =>
+        {
+            try
+            {
+                AppServices.Log("UI 未处理异常：" + e.Exception);
+                LivelyCraft.Views.MessageDialog.Show(MainWindow, "启动器遇到问题",
+                    "操作没有完成，错误已写入日志。\n\n" + e.Exception.Message);
+            }
+            catch
+            {
+                // 异常处理本身失败时不再递归。
+            }
+            e.Handled = true;
+        };
+        AppDomain.CurrentDomain.UnhandledException += (_, e) =>
+        {
+            try { AppServices.Log("未处理异常：" + e.ExceptionObject); } catch { }
+        };
+        TaskScheduler.UnobservedTaskException += (_, e) =>
+        {
+            try { AppServices.Log("后台任务异常：" + e.Exception); } catch { }
+            e.SetObserved();
+        };
+
         AppServices.Initialize();
         // 有已下载的更新：拉起替换脚本后退出本进程。
         if (UpdateService.TryApplyPendingUpdate())

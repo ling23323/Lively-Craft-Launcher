@@ -68,7 +68,6 @@ public sealed class ServersViewModel : PageVmBase
     private bool _isRefreshing;
     private bool _isBusy;
     /// <summary>「添加账户」选择器打开期间为 true，防止弹窗时重复点击再开一个对话框。</summary>
-    private bool _accountPrompting;
     private string _newName = "";
     private string _newAddress = "";
     private string _addError = "";
@@ -354,7 +353,7 @@ public sealed class ServersViewModel : PageVmBase
         Servers.Clear();
         foreach (var server in _store.Servers.OrderBy(s => s.Name, StringComparer.OrdinalIgnoreCase))
         {
-            Servers.Add(new ServerRow(server, _store.Instances));
+            Servers.Add(new ServerRow(server, _store.Instances.Where(i => i is not null).ToList()));
         }
         ApplyFilter();
         Notify(nameof(JoinTargetText));
@@ -618,7 +617,7 @@ public sealed class ServersViewModel : PageVmBase
     // ---------- 进入 ----------
     public async Task JoinAsync(ServerRow row)
     {
-        if (IsBusy || _accountPrompting) return;
+        if (IsBusy) return;
         var instance = _store.Instances.FirstOrDefault(i => i.Id == row.Entry.InstanceId) ?? _store.ActiveInstance;
         if (instance is null)
         {
@@ -628,21 +627,10 @@ public sealed class ServersViewModel : PageVmBase
         var account = _store.ActiveAccount;
         if (account is null)
         {
-            // 零账户：先弹出「添加账户」选择器；添加成功后继续联机，取消则中止。
-            _accountPrompting = true;
-            try
-            {
-                account = await Views.AccountPrompt.EnsureAccountAsync(_store, Application.Current?.MainWindow);
-            }
-            finally
-            {
-                _accountPrompting = false;
-            }
-            if (account is null)
-            {
-                ErrorText = "已取消联机：未添加账户。";
-                return;
-            }
+            // 没有账户时不弹模态（避免页面切换/模态重入导致闪退），直接引导到账户页。
+            ErrorText = "还没有登录账户，请先在「账户」页添加账户后再进入服务器。";
+            (System.Windows.Application.Current?.MainWindow as MainWindow)?.NavigateTo("accounts");
+            return;
         }
 
         ErrorText = "";
