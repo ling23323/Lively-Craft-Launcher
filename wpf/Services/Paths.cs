@@ -19,8 +19,11 @@ public static class Paths
     /// <summary>数据根目录（首次访问时按上述规则解析，之后固定）。</summary>
     public static string Root => _root ??= ResolveRoot();
 
-    /// <summary>便携目录：exe 同级的 data 文件夹。</summary>
-    public static string PortableRoot => Path.Combine(AppContext.BaseDirectory, "data");
+    /// <summary>便携目录：exe 同级的 LCL 文件夹。</summary>
+    public static string PortableRoot => Path.Combine(AppContext.BaseDirectory, "LCL");
+
+    /// <summary>旧版的 data 文件夹（首次启动时自动改名为 LCL）。</summary>
+    public static string LegacyPortableRoot => Path.Combine(AppContext.BaseDirectory, "data");
 
     /// <summary>旧版本使用的 %APPDATA%\LivelyCraftLauncher。</summary>
     public static string LegacyRoot => Path.Combine(
@@ -232,8 +235,12 @@ public static class Paths
             }
         }
 
-        // 2. 便携目录：exe 同级 data
+        // 2. 便携目录：exe 同级 LCL（旧版 data 自动迁移）
         var portable = PortableRoot;
+        if (!Directory.Exists(portable) && Directory.Exists(LegacyPortableRoot))
+        {
+            try { Directory.Move(LegacyPortableRoot, portable); } catch { /* 占用时保留旧目录，下面回退 APPDATA */ }
+        }
         if (IsWritable(portable))
         {
             MigrateLegacyConfig(portable);

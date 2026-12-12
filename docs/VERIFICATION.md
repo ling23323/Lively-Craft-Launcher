@@ -921,7 +921,7 @@ powershell -ExecutionPolicy Bypass -File scripts\wpf-shot.ps1 -Out wpf-home.png 
 | 页面运行期间 launcher.log 异常/崩溃 | **0 条** |
 | 损坏 launcher.json 启动 | 正常启动（回退默认配置并补离线账户） |
 | 异常设置值（非法主题 / 强调色 / 下载源 / 负内存 / 非法游戏目录 / 无效背景图） | 首页、实例、设置页均正常启动，无异常 |
-| 便携模式首次运行（无 `LCL_DATA_DIR`） | 在 exe 同级生成 `data/launcher.json`，自动创建离线账户 |
+| 便携模式首次运行（无 `LCL_DATA_DIR`） | 在 exe 同级生成 `LCL/launcher.json`，自动创建离线账户 |
 
 ### 安装器实测
 
@@ -1008,7 +1008,7 @@ powershell -ExecutionPolicy Bypass -File scripts\verify-pages.ps1
 | `dotnet build wpf/LivelyCraft.csproj -c Release` | **0 警告 0 错误** |
 | `dotnet publish -r win-x64 --self-contained false -p:PublishSingleFile=true` | 成功，单文件 **894,233 字节（约 0.87 MB）** |
 | 发布产物版本信息 | FileVersion 0.3.0.0 / ProductVersion 0.3.0 / ProductName Lively Craft Launcher |
-| 便携数据目录 | 首次运行在 exe 同级生成 `data/launcher.json`；不可写时回退 `%APPDATA%` |
+| 便携数据目录 | 首次运行在 exe 同级生成 `LCL/launcher.json`；不可写时回退 `%APPDATA%` |
 
 ## 页面冒烟（25 个页面组合）
 

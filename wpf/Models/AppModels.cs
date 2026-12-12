@@ -63,6 +63,10 @@ public sealed class Settings
     public int MemoryMb { get; set; } = 4096;
     public bool AutoMemory { get; set; } = true;
     public string JavaPath { get; set; } = "";
+    /// <summary>联机隧道程序路径（陶瓦等），保存后下次不再提示下载。</summary>
+    public string TunnelExe { get; set; } = "";
+    public string TunnelArgs { get; set; } = "";
+    public string TunnelMethod { get; set; } = "terracotta";
     /// <summary>JVM 参数预设：默认 / G1（低延迟）/ ZGC（大内存）/ 兼容旧版。</summary>
     public string JvmPreset { get; set; } = "默认";
     public string JvmArgs { get; set; } = "-XX:+UseG1GC -XX:+UnlockExperimentalVMOptions -XX:G1NewSizePercent=20";

@@ -45,6 +45,7 @@ public partial class GamesView : UserControl
         InitializeComponent();
         _store = store;
         _sub = sub;
+        LoadTunnelSettings();
 
         SavesSection.Visibility = sub == "saves" ? Visibility.Visible : Visibility.Collapsed;
         JoinSection.Visibility = sub == "join" ? Visibility.Visible : Visibility.Collapsed;
@@ -949,7 +950,29 @@ public partial class GamesView : UserControl
     }
 
     /// <summary>按 TunnelExe.Text 指向的文件是否存在，刷新「已配置 / 未配置」与诊断页的组件相关行。</summary>
-    private void UpdateTunnelComponentUi()
+    /// <summary>加载已保存/已下载的隧道程序，避免每次进入联机页都提示下载。</summary>
+    private void LoadTunnelSettings()
+    {
+        var exe = _store.Settings.TunnelExe;
+        if (string.IsNullOrWhiteSpace(exe) || !File.Exists(exe))
+        {
+            var dir = System.IO.Path.Combine(Paths.Root, "terracotta");
+            exe = Directory.Exists(dir)
+                ? Directory.EnumerateFiles(dir, "*.exe", SearchOption.AllDirectories).FirstOrDefault() ?? ""
+                : "";
+        }
+        if (!string.IsNullOrWhiteSpace(exe))
+        {
+            TunnelExe.Text = exe;
+            _store.Settings.TunnelExe = exe;
+        }
+        if (!string.IsNullOrWhiteSpace(_store.Settings.TunnelArgs)) TunnelArgs.Text = _store.Settings.TunnelArgs;
+        var method = TunnelMethod.Items.OfType<ComboBoxItem>()
+            .FirstOrDefault(i => (i.Tag as string) == _store.Settings.TunnelMethod);
+        if (method is not null) TunnelMethod.SelectedItem = method;
+    }
+
+        private void UpdateTunnelComponentUi()
     {
         if (ComponentOkBadge is null || ComponentMissingBadge is null || ComponentSummary is null || TunnelExe is null) return;
         var exe = TunnelExe.Text.Trim();
@@ -971,7 +994,13 @@ public partial class GamesView : UserControl
         DiagTunnel.SetResourceReference(TextBlock.ForegroundProperty, AppServices.Tunnel.IsRunning ? "GreenBrush" : "MutedBrush");
     }
 
-    private void TunnelExe_TextChanged(object sender, TextChangedEventArgs e) => UpdateTunnelComponentUi();
+    private void TunnelExe_TextChanged(object sender, TextChangedEventArgs e)
+    {
+        UpdateTunnelComponentUi();
+        _store.Settings.TunnelExe = TunnelExe.Text.Trim();
+        _store.Settings.TunnelArgs = TunnelArgs.Text;
+        _store.Save();
+    }
 
     private void OpenTunnelDownload_Click(object sender, RoutedEventArgs e)
     {
@@ -1142,6 +1171,12 @@ public partial class GamesView : UserControl
         }
         // 诊断页的「联机节点」会显示当前选中的组件名称，切换方式后同步一次。
         UpdateTunnelComponentUi();
+        if (TunnelMethod.SelectedItem is ComboBoxItem { Tag: string savedKey })
+        {
+            _store.Settings.TunnelMethod = savedKey;
+            _store.Settings.TunnelArgs = TunnelArgs.Text;
+            _store.Save();
+        }
     }
 
     private void PickTunnel_Click(object sender, RoutedEventArgs e)
