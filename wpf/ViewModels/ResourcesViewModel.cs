@@ -1,0 +1,1043 @@
+using System.Collections.ObjectModel;
+using System.Globalization;
+using System.IO;
+using System.Windows.Media;
+using LivelyCraft.Models;
+using LivelyCraft.Services;
+
+namespace LivelyCraft.ViewModels;
+
+/// <summary>资源搜索页「类型」下拉中的一项；IsGroupHeader 为 true 时是分组标题（只展示、不可选）。</summary>
+public sealed class SearchCategoryOption
+{
+    public string Label { get; init; } = "全部";
+
+    /// <summary>分组标题项：下拉里的小字标题，点击无效、不参与搜索。</summary>
+    public bool IsGroupHeader { get; init; }
+
+    /// <summary>服务端 categories: facet 使用的 slug（同一数组内为 OR 关系）；为空时退化为前端过滤。</summary>
+    public IReadOnlyList<string> FacetSlugs { get; init; } = Array.Empty<string>();
+
+    /// <summary>前端过滤时匹配的 slug（分类列表不包含时用关键词兜底）。</summary>
+    public IReadOnlyList<string> MatchSlugs { get; init; } = Array.Empty<string>();
+
+    /// <summary>前端兜底关键词（标题 / 描述包含即命中，主要用于 Modrinth 没有对应分类的选项）。</summary>
+    public IReadOnlyList<string> Keywords { get; init; } = Array.Empty<string>();
+
+    public bool HasClientFilter => MatchSlugs.Count > 0 || Keywords.Count > 0;
+
+    /// <summary>是否已映射到 Modrinth 分类（映射到的交给 facets，映射不到的在前端过滤）。</summary>
+    public bool IsMapped => FacetSlugs.Count > 0;
+
+    public override string ToString() => Label;
+}
+
+/// <summary>资源搜索结果中的一项。</summary>
+public sealed class ProjectRow : PageVmBase
+{
+    private bool _isInstalling;
+    private string _statusText = "";
+
+    public ProjectRow(ModrinthProject project, string pageKind)
+    {
+        Project = project;
+        Kind = string.IsNullOrWhiteSpace(project.ProjectType) ? pageKind : project.ProjectType;
+    }
+
+    public ModrinthProject Project { get; }
+
+    /// <summary>该项目实际的 Modrinth 类型（mod / modpack / resourcepack / shader / datapack）。</summary>
+    public string Kind { get; }
+
+    public string Title => string.IsNullOrWhiteSpace(Project.Title) ? Project.Slug : Project.Title;
+
+    public string Description => string.IsNullOrWhiteSpace(Project.Description) ? "暂无描述" : Project.Description;
+
+    public string DownloadsText => PageUi.FormatDownloads(Project.Downloads);
+
+    public ImageSource? Icon => PageImages.LoadRemote(Project.IconUrl);
+
+    public string Initial => Title.Length > 0 ? Title[..1].ToUpperInvariant() : "?";
+
+    public string TypeText => Kind switch
+    {
+        "mod" => "模组",
+        "modpack" => "整合包",
+        "resourcepack" => "资源包",
+        "shader" => "光影",
+        "datapack" => "数据包",
+        _ => "资源",
+    };
+
+    /// <summary>第二行标签：版本。</summary>
+    public string VersionText
+    {
+        get
+        {
+            var versions = Project.GameVersions;
+            if (versions is null || versions.Count == 0) return "版本未知";
+            var latest = versions[^1];
+            return versions.Count == 1 ? latest : $"{latest} 等 {versions.Count} 个版本";
+        }
+    }
+
+    /// <summary>第二行标签：更新时间（date_modified）。</summary>
+    public string UpdatedText => FormatUpdated(Project.UpdatedAt);
+
+    /// <summary>第二行标签：来源图标文字。</summary>
+    public string SourceText => IsCurseForge ? "CurseForge" : "Modrinth";
+
+    /// <summary>第二行标签：来源图标字母。</summary>
+    public string SourceLetter => IsCurseForge ? "C" : "M";
+
+    public bool IsCurseForge => string.Equals(Project.Source, "curseforge", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>图标左上角叠加的风格标签（原版风 / 幻想风 / 写实 …；识别不到时退回类型名）。</summary>
+    public string StyleTag => ResolveStyleTag().Label;
+
+    /// <summary>风格标签配色：accent / blue / green / purple。</summary>
+    public string StyleTagKind => ResolveStyleTag().Kind;
+
+    public bool HasStyleTag => StyleTag.Length > 0;
+
+    private (string Label, string Kind) ResolveStyleTag()
+    {
+        foreach (var category in Project.Categories)
+        {
+            if (StyleTags.TryGetValue(category, out var style)) return style;
+        }
+        return Kind switch
+        {
+            "mod" => ("模组", "accent"),
+            "modpack" => ("整合包", "purple"),
+            "resourcepack" => ("资源包", "green"),
+            "shader" => ("光影", "blue"),
+            "datapack" => ("数据包", "accent"),
+            _ => ("资源", "accent"),
+        };
+    }
+
+    /// <summary>Modrinth 分类 → 左上角风格标签 / 配色。</summary>
+    private static readonly Dictionary<string, (string Label, string Kind)> StyleTags = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["vanilla-like"] = ("原版风", "blue"),
+        ["fantasy"] = ("幻想风", "purple"),
+        ["realistic"] = ("写实风", "green"),
+        ["semi-realistic"] = ("半写实", "green"),
+        ["cartoon"] = ("卡通风", "accent"),
+        ["simplistic"] = ("简约", "blue"),
+        ["themed"] = ("主题风", "purple"),
+        ["cursed"] = ("诅咒", "purple"),
+        ["combat"] = ("战斗", "accent"),
+        ["decoration"] = ("装饰", "green"),
+        ["modded"] = ("模组向", "blue"),
+        ["tweaks"] = ("微调", "blue"),
+        ["utility"] = ("实用", "green"),
+        ["optimization"] = ("优化", "green"),
+        ["technology"] = ("科技", "blue"),
+        ["magic"] = ("魔法", "purple"),
+        ["adventure"] = ("冒险", "accent"),
+        ["colored-lighting"] = ("彩色光照", "purple"),
+        ["pbr"] = ("PBR", "green"),
+        ["reflections"] = ("反射", "blue"),
+        ["path-tracing"] = ("路径追踪", "purple"),
+        ["atmosphere"] = ("氛围", "blue"),
+    };
+
+    private static string FormatUpdated(string? iso)
+    {
+        if (string.IsNullOrWhiteSpace(iso)) return "更新时间未知";
+        if (!DateTimeOffset.TryParse(iso, CultureInfo.InvariantCulture, DateTimeStyles.None, out var time))
+            return "更新时间未知";
+        var days = (DateTimeOffset.Now.Date - time.ToLocalTime().Date).Days;
+        return days switch
+        {
+            <= 0 => "今天更新",
+            1 => "昨天更新",
+            < 30 => $"{days} 天前更新",
+            < 365 => $"{Math.Max(1, days / 30)} 个月前更新",
+            _ => time.ToLocalTime().ToString("yyyy-MM-dd"),
+        };
+    }
+
+    public bool IsInstalling
+    {
+        get => _isInstalling;
+        set
+        {
+            if (!Set(ref _isInstalling, value)) return;
+            Notify(nameof(InstallButtonText), nameof(CanInstall));
+        }
+    }
+
+    public bool CanInstall => !IsInstalling;
+
+    public string InstallButtonText => IsInstalling ? "安装中…" : "安装";
+
+    public string StatusText
+    {
+        get => _statusText;
+        set { if (Set(ref _statusText, value)) Notify(nameof(HasStatus)); }
+    }
+
+    public bool HasStatus => !string.IsNullOrWhiteSpace(StatusText);
+}
+
+/// <summary>资源页（Modrinth 搜索 / 安装）。</summary>
+public sealed class ResourcesViewModel : PageVmBase
+{
+    public const string VersionAllLabel = "全部（也可自行输入）";
+    public const string SourceAll = "全部";
+    public const string SourceCurseForge = "CurseForge";
+    public const string SourceModrinth = "Modrinth";
+
+    private static readonly string[] CommonVersions = { "1.20.1", "1.21.1", "1.21.4", "1.21.11" };
+
+    private readonly Store _store;
+    /// <summary>安装互斥：同一时间只允许一个资源安装，避免并发写同一版本。</summary>
+    private int _installGate;
+    private readonly string _sub;
+
+    private string _query = "";
+    private string _versionFilter = VersionAllLabel;
+    private string _selectedSource = SourceAll;
+    private SearchCategoryOption? _selectedCategory;
+    private bool _isLoading;
+    private bool _hasSearched;
+    private bool _isImportingModPack;
+    private string _errorText = "";
+    private string _statusText = "";
+    private string _categoryHintText = "";
+    private Instance? _selectedInstance;
+    private ProjectRow? _selectedProject;
+
+    public ResourcesViewModel(Store store, string sub)
+    {
+        _store = store;
+        _sub = string.IsNullOrWhiteSpace(sub) ? "mod" : sub;
+        Kind = _sub switch
+        {
+            "modpack" => "modpack",
+            "resourcepack" => "resourcepack",
+            "shader" => "shader",
+            "datapack" => "datapack",
+            "world" => "",
+            _ => "mod",
+        };
+        SourceOptions = new List<string> { SourceAll, SourceCurseForge, SourceModrinth };
+        // 默认来源取「设置 → 下载 → 资源平台」；页面里切换只影响当前页面，
+        // 不写回设置，避免打开资源页就把全局默认值改掉。
+        _selectedSource = NormalizeSource(store.Settings.ResourcePlatform);
+        foreach (var option in BuildCategoryOptions(Kind)) CategoryOptions.Add(option);
+        _selectedCategory = CategoryOptions.FirstOrDefault(option => !option.IsGroupHeader);
+        ReloadInstances();
+        RebuildVersionOptions();
+    }
+
+    public ObservableCollection<ProjectRow> Projects { get; } = new();
+
+    /// <summary>版本筛选下拉：当前版本 + 常用版本，可自行输入。</summary>
+    public ObservableCollection<string> VersionOptions { get; } = new();
+
+    /// <summary>来源下拉：全部 / CurseForge / Modrinth（CurseForge 需要用户自己配置 API Key）。</summary>
+    public IReadOnlyList<string> SourceOptions { get; }
+
+    /// <summary>类型下拉：按当前资源类型生成不同选项；带分组标题（标题项不可选）。</summary>
+    public ObservableCollection<SearchCategoryOption> CategoryOptions { get; } = new();
+
+    /// <summary>Modrinth 的资源类型；world 暂不支持。</summary>
+    public string Kind { get; }
+
+    public bool IsSupported => Kind.Length > 0;
+
+    /// <summary>整合包页在搜索按钮旁额外显示「安装已有整合包」。</summary>
+    public bool ShowImportModPack => Kind == "modpack";
+
+    public string Title => _sub switch
+    {
+        "mod" => "模组",
+        "modpack" => "整合包",
+        "resourcepack" => "资源包",
+        "shader" => "光影",
+        "datapack" => "数据包",
+        "world" => "世界",
+        _ => "资源",
+    };
+
+    public string Subtitle => _sub switch
+    {
+        "mod" => "从 Modrinth / CurseForge 搜索模组，安装到选中版本的 mods 目录。",
+        "modpack" => "从 Modrinth / CurseForge 搜索整合包，安装到选中版本；也可以安装本地已有的 .mrpack / .zip。",
+        "resourcepack" => "从 Modrinth / CurseForge 搜索资源包，安装到选中版本的 resourcepacks 目录。",
+        "shader" => "从 Modrinth / CurseForge 搜索光影，安装到选中版本的 shaderpacks 目录。",
+        "datapack" => "从 Modrinth / CurseForge 搜索数据包，安装到选中版本的 datapacks 目录。",
+        "world" => "世界下载暂未接入，可通过整合包或手动导入存档。",
+        _ => "从 Modrinth / CurseForge 搜索并安装资源。",
+    };
+
+    public string EmptyTitle => !IsSupported
+        ? "暂不支持该类型"
+        : _hasSearched
+            ? "没有找到结果"
+            : "开始搜索";
+
+    public string EmptyHint => !IsSupported
+        ? "Modrinth 没有「世界」分类，可以改用整合包或手动导入存档。"
+        : _hasSearched
+            ? "换一个关键词，或放宽版本 / 类型筛选后重试。"
+            : "输入名称搜索，留空可以查看热门内容。";
+
+    public string SearchPlaceholder => _sub switch
+    {
+        "mod" => "搜索模组，例如 sodium",
+        "modpack" => "搜索整合包，例如 fabulously optimized",
+        "resourcepack" => "搜索资源包，例如 faithful",
+        "shader" => "搜索光影，例如 complementary",
+        "datapack" => "搜索数据包，例如 terralith",
+        _ => "搜索",
+    };
+
+    // ---------- 筛选条件 ----------
+    public string Query
+    {
+        get => _query;
+        set
+        {
+            if (!Set(ref _query, value)) return;
+            OnPropertyChanged(nameof(HasQuery));
+        }
+    }
+
+    public bool HasQuery => !string.IsNullOrWhiteSpace(Query);
+
+    public string VersionFilter
+    {
+        get => _versionFilter;
+        set
+        {
+            if (!Set(ref _versionFilter, value ?? "")) return;
+            OnPropertyChanged(nameof(HasVersionFilter));
+        }
+    }
+
+    /// <summary>是否指定了具体游戏版本（默认项 / 空串视为全部）。</summary>
+    public bool HasVersionFilter => !string.IsNullOrWhiteSpace(EffectiveVersion);
+
+    public string SelectedSource
+    {
+        get => _selectedSource;
+        set
+        {
+            if (!Set(ref _selectedSource, value ?? SourceAll)) return;
+            Notify(nameof(HasSourceHint), nameof(SourceHintText), nameof(CanSearch));
+        }
+    }
+
+    /// <summary>设置里的资源平台（全部 / Modrinth / CurseForge）→ 来源下拉的取值。</summary>
+    private static string NormalizeSource(string? platform) => platform switch
+    {
+        SourceModrinth => SourceModrinth,
+        SourceCurseForge => SourceCurseForge,
+        _ => SourceAll,
+    };
+
+    public SearchCategoryOption? SelectedCategory
+    {
+        get => _selectedCategory;
+        set
+        {
+            // 分组标题只用于展示，不允许被选中。
+            if (value is { IsGroupHeader: true }) return;
+            if (!Set(ref _selectedCategory, value)) return;
+            OnPropertyChanged(nameof(SelectedCategoryLabel));
+        }
+    }
+
+    public string SelectedCategoryLabel => SelectedCategory?.Label ?? "全部";
+
+    /// <summary>来源提示：选 CurseForge 但没配置 API Key 时给出引导。</summary>
+    public bool HasSourceHint => string.Equals(SelectedSource, SourceCurseForge, StringComparison.OrdinalIgnoreCase)
+                                 && !AppServices.CurseForge.HasApiKey;
+
+    public string SourceHintText => AppServices.CurseForge.HasApiKey
+        ? ""
+        : "CurseForge 需要 API Key：请到「设置 → 社区 → CurseForge API Key」填写后重试。";
+
+    /// <summary>类型未映射到 Modrinth 分类时的结果区提示。</summary>
+    public string CategoryHintText
+    {
+        get => _categoryHintText;
+        private set { if (Set(ref _categoryHintText, value)) Notify(nameof(HasCategoryHint)); }
+    }
+
+    public bool HasCategoryHint => !string.IsNullOrWhiteSpace(CategoryHintText);
+
+    /// <summary>「安装已有整合包」按钮文字。</summary>
+    public string ImportModPackButtonText => IsImportingModPack ? "安装中…" : "安装已有整合包";
+
+    public bool IsImportingModPack
+    {
+        get => _isImportingModPack;
+        private set
+        {
+            if (!Set(ref _isImportingModPack, value)) return;
+            Notify(nameof(CanImportModPack), nameof(ImportModPackButtonText));
+        }
+    }
+
+    public bool CanImportModPack => ShowImportModPack && CanInstall && !IsImportingModPack;
+
+    private string? EffectiveVersion
+    {
+        get
+        {
+            var text = (VersionFilter ?? "").Trim();
+            if (text.Length == 0) return null;
+            if (text.StartsWith("全部", StringComparison.Ordinal)) return null;
+            return text;
+        }
+    }
+
+    public bool IsLoading
+    {
+        get => _isLoading;
+        private set
+        {
+            if (!Set(ref _isLoading, value)) return;
+            Notify(nameof(ShowEmpty), nameof(CanSearch));
+        }
+    }
+
+    public bool CanSearch => IsSupported && !IsLoading;
+
+    public bool HasSearched
+    {
+        get => _hasSearched;
+        private set { if (!Set(ref _hasSearched, value)) return; Notify(nameof(ShowEmpty), nameof(EmptyTitle), nameof(EmptyHint)); }
+    }
+
+    public bool ShowEmpty => !IsLoading && !HasError && Projects.Count == 0;
+
+    public string ErrorText
+    {
+        get => _errorText;
+        private set
+        {
+            if (!Set(ref _errorText, value)) return;
+            Notify(nameof(HasError), nameof(ShowEmpty));
+        }
+    }
+
+    public bool HasError => !string.IsNullOrWhiteSpace(ErrorText);
+
+    public string StatusText
+    {
+        get => _statusText;
+        private set { if (Set(ref _statusText, value)) Notify(nameof(HasStatus)); }
+    }
+
+    public bool HasStatus => !string.IsNullOrWhiteSpace(StatusText);
+
+    public ProjectRow? SelectedProject
+    {
+        get => _selectedProject;
+        set => Set(ref _selectedProject, value);
+    }
+
+    // ---------- 目标版本 ----------
+    public ObservableCollection<Instance> InstanceOptions { get; } = new();
+
+    /// <summary>
+    /// 页面顶部「目标版本」下拉的选中项：只作为安装弹窗的默认值 / 查看用，
+    /// 真正装到哪个版本以每次安装前弹窗的选择为准。
+    /// </summary>
+    public Instance? SelectedInstance
+    {
+        get => _selectedInstance;
+        set
+        {
+            if (!Set(ref _selectedInstance, value)) return;
+            Notify(nameof(TargetText), nameof(CanInstall), nameof(CanImportModPack));
+            RebuildVersionOptions();
+        }
+    }
+
+    /// <summary>整合包会创建自己的版本，不需要（也不应）选择安装到哪个已有版本。</summary>
+    public bool ShowInstanceSelector => Kind != "modpack";
+
+        public bool CanInstall => SelectedInstance is not null;
+
+    /// <summary>「目标版本」说明文案：下拉值只是安装弹窗的默认选中项。</summary>
+    public string TargetText => SelectedInstance is { } instance
+        ? $"安装时默认选择「{instance.Name}」（{PageUi.InstanceDir(_store, instance)}）"
+        : "还没有选择默认版本，安装时会弹出窗口选择";
+
+    public void ReloadInstances()
+    {
+        var previousId = _selectedInstance?.Id ?? _store.ActiveInstance?.Id;
+        InstanceOptions.Clear();
+        foreach (var instance in _store.Instances.OrderByDescending(i => i.LastPlayed ?? 0))
+        {
+            InstanceOptions.Add(instance);
+        }
+        _selectedInstance = InstanceOptions.FirstOrDefault(i => i.Id == previousId) ?? InstanceOptions.FirstOrDefault();
+        Notify(nameof(SelectedInstance), nameof(TargetText), nameof(CanInstall), nameof(CanImportModPack));
+        RebuildVersionOptions(); // 切换目标版本后版本筛选里要能看到新版本的版本
+    }
+
+    /// <summary>版本下拉：全部 / 当前版本 / 常用版本，去重后按顺序排列；不影响用户已输入的内容。</summary>
+    private void RebuildVersionOptions()
+    {
+        var candidates = new List<string>();
+        void Add(string? value)
+        {
+            var text = (value ?? "").Trim();
+            if (text.Length == 0) return;
+            if (candidates.Contains(text, StringComparer.OrdinalIgnoreCase)) return;
+            candidates.Add(text);
+        }
+
+        Add(_store.ActiveInstance?.Version);
+        Add(_selectedInstance?.Version);
+        foreach (var version in CommonVersions) Add(version);
+
+        VersionOptions.Clear();
+        VersionOptions.Add(VersionAllLabel);
+        foreach (var version in candidates) VersionOptions.Add(version);
+        // 保留用户已经输入 / 选中的筛选值。
+        OnPropertyChanged(nameof(VersionFilter));
+    }
+
+    // ---------- 类型下拉选项 ----------
+    /// <summary>分组标题：只在下拉里显示为灰色小字，不可选、不参与搜索。</summary>
+    private static SearchCategoryOption GroupTitle(string label)
+        => new() { Label = label, IsGroupHeader = true };
+
+    /// <summary>能映射到 Modrinth categories facet 的选项（同一数组内为 OR 关系）。</summary>
+    private static SearchCategoryOption Mapped(string label, params string[] slugs)
+        => new() { Label = label, FacetSlugs = slugs, MatchSlugs = slugs };
+
+    /// <summary>Modrinth 没有对应分类的选项：抓回结果后在前端按标题 / 描述关键词过滤。</summary>
+    private static SearchCategoryOption ByKeyword(string label, params string[] keywords)
+        => new() { Label = label, Keywords = keywords };
+
+    private static IEnumerable<SearchCategoryOption> BuildCategoryOptions(string kind)
+    {
+        yield return new SearchCategoryOption { Label = "全部" };
+
+        switch (kind)
+        {
+            case "mod":
+            case "datapack":
+                yield return Mapped("游戏机制", "game-mechanics");
+                yield return Mapped("运输", "transportation");
+                yield return Mapped("仓储", "storage");
+                yield return Mapped("魔法", "magic");
+                yield return Mapped("冒险", "adventure");
+                yield return Mapped("装饰", "decoration");
+                yield return Mapped("生物", "mobs");
+                yield return Mapped("实用", "utility");
+                yield return Mapped("装备与工具", "equipment");
+                yield return ByKeyword("创造模式", "creative", "创造");
+                yield return Mapped("性能优化", "optimization");
+                yield return ByKeyword("信息显示", "hud", "waila", "tooltip", "overlay", "info display", "信息");
+                yield return ByKeyword("服务器", "server", "multiplayer", "服务器");
+                yield return Mapped("支持库", "library");
+                if (kind == "datapack")
+                {
+                    yield return Mapped("世界元素", "worldgen");
+                    yield return ByKeyword("Mod 相关", "modded", "mod support", "mod compatibility", "兼容 mod");
+                }
+                break;
+
+            case "modpack":
+                yield return Mapped("任务", "quests");
+                yield return Mapped("科技", "technology");
+                yield return Mapped("魔法", "magic");
+                yield return Mapped("冒险", "adventure");
+                yield return Mapped("水槽包", "kitchen-sink");
+                yield return ByKeyword("探索", "exploration", "explore", "open world", "探索");
+                yield return ByKeyword("小游戏", "minigame", "mini-game", "minigames", "party", "小游戏");
+                yield return ByKeyword("科幻", "sci-fi", "sci fi", "science fiction", "space", "科幻");
+                yield return ByKeyword("空岛", "skyblock", "sky block", "空岛");
+                yield return ByKeyword("原版改良", "vanilla-like", "vanilla plus", "vanilla+", "vanilla enhanced", "原版");
+                yield return ByKeyword("FTB", "ftb", "feed the beast");
+                yield return ByKeyword("基于地图", "map-based", "map based", "adventure map", "地图");
+                yield return Mapped("轻量整合", "lightweight");
+                yield return ByKeyword("大型整合", "extra-large", "extra large", "large pack", "大型");
+                yield return Mapped("多人", "multiplayer");
+                yield return Mapped("硬核", "challenging");
+                yield return Mapped("战斗", "combat");
+                break;
+
+            case "resourcepack":
+                yield return GroupTitle("风格");
+                yield return Mapped("原版风", "vanilla-like");
+                yield return Mapped("写实风", "realistic");
+                yield return ByKeyword("现代风", "modern", "现代");
+                yield return ByKeyword("中世纪", "medieval", "middle ages", "knight", "中世纪");
+                yield return ByKeyword("蒸汽朋克", "steampunk", "steam punk", "蒸汽朋克");
+                yield return Mapped("主题化", "themed");
+                yield return Mapped("简洁", "simplistic");
+                yield return Mapped("装饰", "decoration");
+                yield return Mapped("战斗", "combat");
+                yield return Mapped("实用", "utility");
+                yield return Mapped("改良", "tweaks");
+                yield return Mapped("鬼畜", "cursed");
+                yield return GroupTitle("特性");
+                yield return Mapped("含语言", "locale");
+                yield return Mapped("含 UI", "gui");
+                yield return Mapped("核心着色器", "core-shaders");
+                yield return ByKeyword("动态效果", "animated", "animation", "dynamic", "动态");
+                yield return Mapped("兼容 Mod", "modded");
+                yield return GroupTitle("分辨率");
+                yield return Mapped("8x 或更低", "8x-");
+                yield return Mapped("16x", "16x");
+                yield return Mapped("32x", "32x");
+                yield return Mapped("48x", "48x");
+                yield return Mapped("64x", "64x");
+                yield return Mapped("128x", "128x");
+                yield return Mapped("256x", "256x");
+                yield return Mapped("512x 或更高", "512x+");
+                break;
+
+            case "shader":
+                yield return GroupTitle("风格");
+                yield return Mapped("原版风", "vanilla-like");
+                yield return Mapped("幻想风", "fantasy");
+                yield return Mapped("写实风", "realistic");
+                yield return Mapped("半写实风", "semi-realistic");
+                yield return Mapped("卡通风", "cartoon");
+                yield return GroupTitle("特性");
+                yield return Mapped("彩色光照", "colored-lighting");
+                yield return Mapped("路径追踪", "path-tracing");
+                yield return Mapped("PBR", "pbr");
+                yield return Mapped("反射", "reflections");
+                yield return GroupTitle("性能负荷");
+                yield return Mapped("极低", "potato");
+                yield return Mapped("低", "low");
+                yield return Mapped("中", "medium");
+                yield return Mapped("高", "high");
+                yield return GroupTitle("加载器");
+                yield return Mapped("原版可用", "vanilla");
+                yield return Mapped("Iris", "iris");
+                yield return Mapped("OptiFine", "optifine");
+                break;
+        }
+    }
+
+    // ---------- 搜索 ----------
+    public async Task SearchAsync()
+    {
+        if (!IsSupported || IsLoading) return;
+        IsLoading = true;
+        ErrorText = "";
+        StatusText = "";
+        CategoryHintText = "";
+        try
+        {
+            var category = SelectedCategory is { IsGroupHeader: false } selected ? selected : null;
+            var version = EffectiveVersion;
+            var wantModrinth = !string.Equals(SelectedSource, SourceCurseForge, StringComparison.OrdinalIgnoreCase);
+            var wantCurseForge = !string.Equals(SelectedSource, SourceModrinth, StringComparison.OrdinalIgnoreCase);
+            var cfConfigured = AppServices.CurseForge.HasApiKey;
+            var notes = new List<string>();
+            var list = new List<ModrinthProject>();
+
+            if (wantModrinth)
+            {
+                // 映射到 Modrinth 分类的用 facets；映射不到的抓回结果后按标题 / 描述关键词在前端过滤。
+                var clientFilter = category is { IsMapped: false, HasClientFilter: true };
+                var results = await AppServices.Modrinth.SearchAsync(
+                    Kind, Query ?? "", clientFilter ? 60 : 40, version, category?.FacetSlugs);
+                var modrinth = results ?? new List<ModrinthProject>();
+                if (clientFilter && category is not null)
+                {
+                    modrinth = modrinth.Where(project => MatchesCategory(project, category)).ToList();
+                    notes.Add($"「{category.Label}」未映射到 Modrinth 分类，已按标题 / 描述关键词在前端过滤，结果可能不完整。");
+                }
+                list.AddRange(modrinth);
+            }
+
+            if (wantCurseForge)
+            {
+                if (!cfConfigured)
+                {
+                    if (!wantModrinth)
+                    {
+                        throw new InvalidOperationException(
+                            "CurseForge 需要 API Key：请到「设置 → 社区 → CurseForge API Key」填写后重试。");
+                    }
+                    notes.Add("未配置 CurseForge API Key，本次只显示 Modrinth 结果。");
+                }
+                else
+                {
+                    try
+                    {
+                        var loader = Kind is "resourcepack" or "shader" or "datapack" ? null : EffectiveLoader();
+                        var curseForge = await AppServices.CurseForge.SearchAsync(Kind, Query ?? "", 40, version, loader);
+                        list.AddRange(curseForge);
+                        if (category is not null && curseForge.Count > 0)
+                        {
+                            notes.Add("CurseForge 的分类筛选暂未映射，该来源按关键词 / 版本 / 加载器过滤。");
+                        }
+                    }
+                    catch (Exception ex) when (ex is not OperationCanceledException)
+                    {
+                        if (!wantModrinth) throw;
+                        notes.Add("CurseForge 搜索失败：" + ex.Message);
+                    }
+                }
+            }
+
+            // 两个来源同时展示时按下载量排序，便于比较热度
+            if (wantModrinth && wantCurseForge)
+            {
+                list = list.OrderByDescending(project => project.Downloads).ToList();
+            }
+
+            Projects.Clear();
+            foreach (var project in list)
+            {
+                Projects.Add(new ProjectRow(project, Kind));
+            }
+            SelectedProject = null;
+            HasSearched = true;
+            CategoryHintText = string.Join(" ", notes);
+            StatusText = Projects.Count == 0 ? "" : $"找到 {Projects.Count} 个结果";
+        }
+        catch (Exception ex)
+        {
+            ErrorText = "搜索失败：" + ex.Message;
+            AppServices.Log(ErrorText);
+        }
+        finally
+        {
+            IsLoading = false;
+            Notify(nameof(ShowEmpty), nameof(EmptyTitle), nameof(EmptyHint));
+        }
+    }
+
+    /// <summary>当前用于筛选文件的加载器：优先页面选择的版本，其次启动器当前版本。</summary>
+    private string? EffectiveLoader()
+    {
+        var instance = SelectedInstance ?? _store.ActiveInstance;
+        return instance is null ? null : instance.Loader;
+    }
+
+    /// <summary>重置全部筛选条件并重新搜索。</summary>
+    public async Task ResetAsync()
+    {
+        Query = "";
+        VersionFilter = VersionAllLabel;
+        SelectedSource = SourceAll;
+        SelectedCategory = CategoryOptions.FirstOrDefault(option => !option.IsGroupHeader);
+        await SearchAsync();
+    }
+
+    /// <summary>前端过滤：分类 slug 命中，或标题 / 描述包含兜底关键词。</summary>
+    private static bool MatchesCategory(ModrinthProject project, SearchCategoryOption option)
+    {
+        if (option.MatchSlugs.Count > 0
+            && project.Categories.Any(category => option.MatchSlugs.Any(slug =>
+                string.Equals(slug, category, StringComparison.OrdinalIgnoreCase))))
+        {
+            return true;
+        }
+        if (option.Keywords.Count > 0)
+        {
+            var text = $"{project.Title} {project.Description}".ToLowerInvariant();
+            return option.Keywords.Any(keyword =>
+                text.Contains(keyword.ToLowerInvariant(), StringComparison.Ordinal));
+        }
+        return false;
+    }
+
+    // ---------- 安装 ----------
+
+    /// <summary>
+    /// 弹出「选择安装到哪个版本」窗口：默认选中页面顶部的目标版本。
+    /// 返回用户选中的版本；取消 / 没有版本时返回 null。
+    /// </summary>
+    private Instance? PickInstallInstance()
+        => LivelyCraft.Views.InstancePickerView.Pick(_store, SelectedInstance);
+
+    /// <summary>
+    /// 记录本次安装目标：同步页面顶部「目标版本」下拉并写入 store。
+    /// 只影响本次安装，不改变启动器当前版本（<c>ActiveInstanceId</c> 保持不变）。
+    /// </summary>
+    private void ApplyInstallTarget(Instance instance)
+    {
+        // 页面打开后可能新建过版本：弹窗选中的版本不在下拉里时先按 store 重建下拉。
+        if (!InstanceOptions.Any(option => ReferenceEquals(option, instance))) ReloadInstances();
+        SelectedInstance = InstanceOptions.FirstOrDefault(option => option.Id == instance.Id) ?? instance;
+        _store.Save();
+    }
+
+    /// <summary>用户在弹窗里取消安装：没有版本时给出创建引导，否则提示已取消。</summary>
+    private void SetInstallCancelledStatus()
+    {
+        ErrorText = "";
+        StatusText = _store.Instances.Count == 0
+            ? "还没有版本，请先在「版本」页创建版本后再安装。"
+            : "已取消安装。";
+    }
+
+    /// <summary>安装资源；每次安装都先弹窗让用户确认目标版本。</summary>
+    public async Task InstallAsync(ProjectRow row, Instance? preferredInstance = null)
+    {
+        if (row.IsInstalling) return;
+
+        // 安装动作以弹窗选择为准，页面顶部下拉只作为默认值 / 查看用。
+        var instance = preferredInstance ?? PickInstallInstance();
+        if (instance is null)
+        {
+            SetInstallCancelledStatus();
+            return;
+        }
+        ApplyInstallTarget(instance);
+
+        var installKind = string.IsNullOrWhiteSpace(row.Kind) ? Kind : row.Kind;
+        var directory = PageUi.InstanceDir(_store, instance);
+        // 数据包在 Modrinth 里是 datapack 加载器下的文件：显式按 datapack 过滤版本，
+        // 避免同时发布模组版本的项目被选中 .jar。
+        var loader = installKind switch
+        {
+            "resourcepack" or "shader" => null,
+            "datapack" => "datapack",
+            // 整合包自带加载器（fabric/forge/neoforge/quilt），不能用目标版本的 loader 过滤：
+            // 目标是原版版本时带 vanilla 过滤会一个版本都查不到，看起来像“网络失败”。
+            "modpack" => null,
+            _ => instance.Loader,
+        };
+        // 页面级互斥：两行同时点安装会并发写同一版本的 mods / ModCount。
+        if (Interlocked.CompareExchange(ref _installGate, 1, 0) != 0)
+        {
+            StatusText = "已有安装任务正在进行，请等待它完成。";
+            return;
+        }
+        var installer = row.IsCurseForge;
+        row.IsInstalling = true;
+        var retryInstance = instance;
+        var task = LivelyCraft.Views.DownloadTaskRegistry.Begin(
+            $"安装 {row.Title}", "资源", detail: row.Title,
+            retry: () =>
+            {
+                _ = InstallAsync(row, retryInstance);
+                return null;
+            });
+        row.StatusText = "";
+        StatusText = "";
+        ErrorText = "";
+        // 递归前置安装结果：安装本体前后都据此汇总「已安装 / 已存在 / 不兼容 / 失败」。
+        ModDependencyInstallReport? dependencyReport = null;
+        // 前置解析 / 安装本身抛错时的提示：本体安装会覆盖状态栏，这里单独保留并汇总回去。
+        string? dependencyWarning = null;
+        try
+        {
+            if (installKind == "mod")
+            {
+                try
+                {
+                    // 先用一级依赖做确认弹窗（用户能看懂的前置），确认后再递归解析整棵依赖树。
+                    var deps = installer
+                        ? await AppServices.CurseForge.GetRequiredDependenciesAsync(row.Project.Id, instance.Version, loader)
+                        : await AppServices.Modrinth.GetRequiredDependenciesAsync(row.Project.Id, instance.Version, loader);
+                    if (deps.Count > 0)
+                    {
+                        var choice = LivelyCraft.Views.DependencyWindow.Ask(deps, instance);
+                        if (choice == LivelyCraft.Views.DependencyResult.Cancel)
+                        {
+                            row.IsInstalling = false;
+                            StatusText = "已取消安装。";
+                            return;
+                        }
+                        if (choice == LivelyCraft.Views.DependencyResult.Install)
+                        {
+                            StatusText = $"正在解析「{row.Title}」的全部前置依赖…";
+                            dependencyReport = await ModDependencyInstaller.InstallForProjectAsync(
+                                row.Project.Source,
+                                row.Project.Id,
+                                installKind,
+                                directory,
+                                instance.Version,
+                                loader,
+                                progress: SetStatusFromAnyThread);
+                        }
+                    }
+                }
+                catch (Exception ex) when (ex is not OperationCanceledException)
+                {
+                    // 前置查询 / 安装出错不阻断本体安装，但要明确告诉用户。
+                    AppServices.Log("解析前置依赖失败：" + ex.Message);
+                    dependencyWarning = "前置解析失败，已继续安装本体：" + ex.Message;
+                    StatusText = dependencyWarning;
+                }
+            }
+
+            var ok = installer
+                ? await AppServices.CurseForge.InstallAsync(
+                    row.Project.Id, installKind, directory, instance.Version, loader,
+                    progress: SetStatusFromAnyThread)
+                : installKind == "modpack"
+                    ? await AppServices.Modrinth.InstallLatestModpackAsync(
+                        _store, instance, row.Project.Id, instance.Version, loader,
+                        SetStatusFromAnyThread)
+                    : await AppServices.Modrinth.InstallAsync(
+                        row.Project.Id, installKind, directory, instance.Version, loader);
+            var dependencySummary = "";
+            if (dependencyReport is not null && dependencyReport.HasAny)
+            {
+                dependencySummary = $" 前置：{dependencyReport.CountSummary}。";
+            }
+            if (dependencyWarning is not null)
+            {
+                dependencySummary += " " + dependencyWarning;
+            }
+            if (ok)
+            {
+                row.StatusText = "已安装";
+                LivelyCraft.Views.DownloadTaskRegistry.Complete(task, $"{row.Title} 安装完成");
+                if (installKind == "mod")
+            {
+                // 按 mods 目录实际数量重算，避免安装/替换/删除后计数漂移。
+                var modsDir = System.IO.Path.Combine(PageUi.InstanceDir(_store, instance), "mods");
+                instance.ModCount = System.IO.Directory.Exists(modsDir)
+                    ? System.IO.Directory.GetFiles(modsDir, "*.jar").Length
+                      + System.IO.Directory.GetFiles(modsDir, "*.jar.disabled").Length
+                    : 0;
+            }
+                instance.Status = instance.Status == "ready" ? "ready" : instance.Status;
+                _store.Save();
+                StatusText = $"「{row.Title}」已安装到「{instance.Name}」。{dependencySummary}";
+                if (dependencyReport is not null && dependencyReport.HasProblems)
+                {
+                    ShowDependencySummary(row.Title, dependencyReport);
+                }
+            }
+            else
+            {
+                row.StatusText = "安装失败";
+                LivelyCraft.Views.DownloadTaskRegistry.Fail(task, $"{row.Title} 安装失败");
+                ErrorText = (installer
+                    ? "CurseForge 安装没有完成，请检查 API Key、网络或该文件是否禁止第三方下载。"
+                    : "安装没有完成，请检查网络后重试。") + dependencySummary;
+                if (dependencyReport is not null && dependencyReport.HasProblems)
+                {
+                    ShowDependencySummary(row.Title, dependencyReport);
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            row.StatusText = "安装失败";
+            ErrorText = "安装失败：" + ex.Message;
+            if (dependencyReport is not null && dependencyReport.HasProblems)
+            {
+                ErrorText += $" 前置：{dependencyReport.CountSummary}。";
+                ShowDependencySummary(row.Title, dependencyReport);
+            }
+            AppServices.Log(ErrorText);
+        }
+        finally
+        {
+            row.IsInstalling = false;
+            Interlocked.Exchange(ref _installGate, 0);
+            if (task.IsRunning)
+            {
+                LivelyCraft.Views.DownloadTaskRegistry.Cancel(task, $"{row.Title} 已取消或未完成");
+            }
+        }
+    }
+
+    /// <summary>
+    /// 用现有消息对话框展示递归前置安装明细（已安装 / 已存在 / 不兼容 / 失败 / 提示）。
+    /// 只要有不兼容、失败或可重试提示就弹一次，避免「悄悄漏装前置」。
+    /// </summary>
+    private static void ShowDependencySummary(string title, ModDependencyInstallReport report)
+    {
+        try
+        {
+            LivelyCraft.Views.MessageDialog.Show(
+                null,
+                "前置依赖安装结果",
+                report.BuildSummaryText($"「{title}」的前置依赖处理结果："));
+        }
+        catch (Exception ex)
+        {
+            // 对话框打不开也不能让安装流程失败：完整明细已经写进状态栏 / 日志。
+            AppServices.Log("显示前置依赖结果失败：" + ex.Message);
+        }
+    }
+
+    /// <summary>递归安装的进度回调可能来自后台线程：统一回到 UI 线程再更新状态栏。</summary>
+    private void SetStatusFromAnyThread(string text)
+    {
+        var dispatcher = System.Windows.Application.Current?.Dispatcher;
+        if (dispatcher is not null && !dispatcher.CheckAccess())
+        {
+            dispatcher.BeginInvoke(new Action(() => StatusText = text));
+            return;
+        }
+        StatusText = text;
+    }
+
+    /// <summary>
+    /// 安装本地已有的整合包（.mrpack 或含 modrinth.index.json 的 .zip）到用户选中的版本。
+    /// 仅整合包页可用；安装前同样弹窗确认目标版本，成功 / 失败都用页面状态文案提示。
+    /// </summary>
+    public async Task ImportExistingModPackAsync(string? packPath)
+    {
+        if (!ShowImportModPack || IsImportingModPack) return;
+
+        if (string.IsNullOrWhiteSpace(packPath) || !File.Exists(packPath))
+        {
+            StatusText = "";
+            ErrorText = "找不到整合包文件，请重新选择 .mrpack / .zip。";
+            return;
+        }
+
+        // 整合包最终落到某个版本上，和在线安装一样先让用户确认目标版本。
+        var instance = PickInstallInstance();
+        if (instance is null)
+        {
+            SetInstallCancelledStatus();
+            return;
+        }
+        ApplyInstallTarget(instance);
+
+        var fileName = Path.GetFileName(packPath);
+        IsImportingModPack = true;
+        ErrorText = "";
+        StatusText = $"正在安装整合包「{fileName}」…";
+        try
+        {
+            var result = await ModPackInstaller.InstallAsync(_store, instance, packPath);
+            _store.Save();
+            if (result.Ok)
+            {
+                StatusText = $"整合包「{fileName}」已安装到「{instance.Name}」：成功 {result.Success} 个文件，失败 {result.Failed} 个。";
+            }
+            else
+            {
+                ErrorText = $"整合包「{fileName}」安装未完全成功：成功 {result.Success} 个，失败 {result.Failed} 个。{result.Error}";
+                StatusText = "";
+            }
+        }
+        catch (Exception ex)
+        {
+            ErrorText = "整合包安装失败：" + ex.Message;
+            StatusText = "";
+            AppServices.Log(ErrorText);
+        }
+        finally
+        {
+            IsImportingModPack = false;
+        }
+    }
+
+    public void OpenInstanceFolder()
+    {
+        if (SelectedInstance is { } instance) PageUi.OpenFolder(PageUi.InstanceDir(_store, instance));
+    }
+}

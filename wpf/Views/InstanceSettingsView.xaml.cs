@@ -1,0 +1,1078 @@
+using System.Collections.ObjectModel;
+using System.IO;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Media.Imaging;
+using LivelyCraft.Models;
+using LivelyCraft.Services;
+using LivelyCraft.ViewModels;
+
+namespace LivelyCraft.Views;
+
+/// <summary>
+/// 「版本设置」页面：替代原来的版本设置弹窗，改成页面内的
+/// 左侧菜单（概览 / 设置 / 修改 / Mod 管理 / 截图 / 投影 / 导出）+ 右侧内容，参考 HMCL 的版本设置布局。
+/// 数据上下文复用版本页的 <see cref="InstancesViewModel"/>：内存 / Java / 参数 / 版本隔离、
+/// 模组列表、检查修复直接调它的方法，页面只负责布局、图标与基础信息（名称 / 描述 / 收藏）的保存。
+/// 「截图」「投影」两个分区从工具页移到这里：只看本地目录，不依赖 ViewModel。
+/// </summary>
+public partial class InstanceSettingsView : UserControl
+{
+    private const string SectionOverview = "overview";
+    private const string SectionSettings = "settings";
+    private const string SectionModify = "modify";
+    private const string SectionMods = "mods";
+    private const string SectionScreenshots = "screenshots";
+    private const string SectionSchematics = "schematics";
+    private const string SectionExport = "export";
+
+    /// <summary>投影文件扩展名（从工具页移过来的扫描规则）。</summary>
+    private static readonly string[] SchematicExtensions = { ".schem", ".litematic", ".schematic" };
+
+    private readonly Store _store;
+    private readonly InstancesViewModel _vm;
+
+    private readonly ObservableCollection<ScreenshotEntry> _screenshotRecent = new();
+    private readonly List<ScreenshotEntry> _screenshotAll = new();
+
+    private readonly ObservableCollection<SchematicItem> _schematics = new();
+    private readonly List<SchematicItem> _schematicsAll = new();
+
+    /// <summary>页面当前展示的版本（= 配置里的活动版本），删除 / 刷新后可能变化。</summary>
+    private Instance? _instance;
+
+    /// <summary>当前分区：切页 / 刷新后保持不回到「概览」。</summary>
+    private string _section = SectionOverview;
+
+    public InstanceSettingsView(Store store)
+    {
+        InitializeComponent();
+        _store = store;
+        _vm = new InstancesViewModel(store, "all");
+        DataContext = _vm;
+
+        // 截图 / 投影分区的数据与 InstancesViewModel 无关：先绑定集合，切到对应分区时再扫描磁盘。
+        ScreenshotRecentList.ItemsSource = _screenshotRecent;
+        SchematicList.ItemsSource = _schematics;
+
+        // 这个页面只关心 mods 目录（内容目录固定为模组）。
+        _vm.SetContentFolder("mods");
+        _vm.ShowStatus("");
+
+        BindActiveInstance();
+        ApplySection(_section, scrollToTop: false);
+    }
+
+    /// <summary>Shell 复用缓存的页面时重新读取活动版本与它最新的设置（版本可能已被删除 / 改名）。</summary>
+    public void RefreshData()
+    {
+        try
+        {
+            _vm.RefreshFromStore();
+            BindActiveInstance();
+            ApplySection(_section, scrollToTop: false);
+        }
+        catch (Exception ex)
+        {
+            // 版本可能刚在别的页面被删除：记日志并保持当前画面，不把异常抛到页面切换动画里。
+            AppServices.Log("版本设置页刷新失败：" + ex.Message);
+        }
+    }
+
+    private Window? Owner => Window.GetWindow(this);
+
+    /* ==================== 绑定 ==================== */
+
+    /// <summary>重新把活动版本绑定到页头、概览、修改表单与模组列表。</summary>
+    private void BindActiveInstance()
+    {
+        _instance = _store.ActiveInstance;
+
+        var hasInstance = _instance is not null;
+        BodyRoot.Visibility = hasInstance ? Visibility.Visible : Visibility.Collapsed;
+        EmptyStateRoot.Visibility = hasInstance ? Visibility.Collapsed : Visibility.Visible;
+
+        if (!hasInstance)
+        {
+            HeaderNameText.Text = "还没有版本";
+            HeaderMetaText.Text = "先去「版本」页创建或导入一个版本。";
+            ApplyStatusBadge(null);
+            ApplyIconVisual(HeaderIconShell, HeaderIconCube, HeaderIconImage, null);
+            return;
+        }
+
+        var instance = _instance!;
+
+        // 版本列表可能在别处被重建（新建 / 导入 / 删除），找不到对应行时先同步一次。
+        var row = _vm.Instances.FirstOrDefault(item => item.Id == instance.Id);
+        if (row is null)
+        {
+            _vm.RefreshFromStore();
+            row = _vm.Instances.FirstOrDefault(item => item.Id == instance.Id);
+        }
+        if (row is not null && !ReferenceEquals(_vm.Selected, row)) _vm.Selected = row;
+
+        HeaderNameText.Text = string.IsNullOrWhiteSpace(instance.Name) ? "未命名版本" : instance.Name;
+        HeaderMetaText.Text = HeaderMetaTextOf(instance);
+        ApplyStatusBadge(instance);
+
+        RefreshIconVisuals();
+        BindOverview(instance);
+        BindBasicInfo(instance);
+        UpdateModsState();
+    }
+
+    private void BindOverview(Instance instance)
+    {
+        var dir = PageUi.InstanceDir(_store, instance);
+        OverviewDirText.Text = dir;
+        OverviewVersionText.Text = string.IsNullOrWhiteSpace(instance.Version) ? "未指定" : instance.Version.Trim();
+        OverviewLoaderText.Text = InstanceRow.LoaderText(instance.Loader)
+            + (string.IsNullOrWhiteSpace(instance.LoaderVersion) ? "" : " " + instance.LoaderVersion.Trim());
+        OverviewCreatedText.Text = PageUi.FormatPlayed(instance.CreatedAt, "未知");
+        OverviewLastPlayedText.Text = PageUi.FormatPlayed(instance.LastPlayed);
+        OverviewModCountText.Text = $"{_vm.Mods.Count} 个";
+        OverviewSizeText.Text = "计算中…";
+        _ = UpdateInstanceSizeAsync(instance, dir);
+        OverviewFavoriteText.Text = instance.Favorite ? "已收藏" : "未收藏";
+        OverviewDescriptionText.Text = string.IsNullOrWhiteSpace(instance.Description)
+            ? "还没有填写描述。可以在「修改」里补充这个版本的用途、整合包来源等信息。"
+            : instance.Description.Trim();
+    }
+
+    private async Task UpdateInstanceSizeAsync(Instance instance, string dir)
+    {
+        try
+        {
+            var size = await Task.Run(() =>
+            {
+                long total = 0;
+                foreach (var file in Directory.EnumerateFiles(dir, "*", SearchOption.AllDirectories))
+                {
+                    try { total += new FileInfo(file).Length; } catch { /* 文件被占用/无权限时跳过 */ }
+                }
+                return total;
+            });
+            if (!ReferenceEquals(_store.ActiveInstance, instance)) return;
+            OverviewSizeText.Text = FormatSize(size);
+        }
+        catch
+        {
+            OverviewSizeText.Text = "未知";
+        }
+    }
+
+    private void BindBasicInfo(Instance instance)
+    {
+        EditNameBox.Text = instance.Name;
+        EditDescriptionBox.Text = instance.Description ?? "";
+        FavoriteSwitch.IsChecked = instance.Favorite;
+    }
+
+    /// <summary>只刷新两处图标与提示，避免覆盖「修改」里还没保存的名称 / 描述输入。</summary>
+    private void RefreshIconVisuals()
+    {
+        ApplyIconVisual(HeaderIconShell, HeaderIconCube, HeaderIconImage, _instance);
+        ApplyIconVisual(ModifyIconShell, ModifyIconCube, ModifyIconImage, _instance);
+        IconPathHint.Text = string.IsNullOrWhiteSpace(_instance?.IconPath)
+            ? "当前使用自动图标（按加载器配色）。"
+            : "当前自定义图标：" + PageUi.ShortPath(_instance!.IconPath, 64);
+    }
+
+    /// <summary>
+    /// 按加载器配色绘制方块图标，并在有自定义图标文件时把图片盖在方块上（与版本页的图标一致）。
+    /// 图片用 OnLoad + IgnoreImageCache 读取：选择新图标会覆盖版本目录里的 icon.png，
+    /// 默认的 URI 缓存会继续显示旧图，这里每次重新解码保证预览即时更新。
+    /// </summary>
+    private static void ApplyIconVisual(Border shell, System.Windows.Shapes.Shape cube, Image image, Instance? instance)
+    {
+        var (soft, strong) = LoaderBrushes(instance?.Loader);
+        shell.SetResourceReference(Border.BackgroundProperty, soft);
+        cube.SetResourceReference(System.Windows.Shapes.Shape.FillProperty, strong);
+
+        var source = TryLoadIcon(instance?.IconPath);
+        image.Source = source;
+        image.Visibility = source is null ? Visibility.Collapsed : Visibility.Visible;
+    }
+
+    private static (string Soft, string Strong) LoaderBrushes(string? loader) => (loader ?? "").Trim().ToLowerInvariant() switch
+    {
+        "vanilla" => ("GreenSoftBrush", "GreenBrush"),
+        "fabric" => ("BlueSoftBrush", "BlueBrush"),
+        "forge" => ("RedSoftBrush", "RedBrush"),
+        "neoforge" => ("PurpleSoftBrush", "PurpleBrush"),
+        "quilt" => ("AccentSoftBrush", "AccentBrush"),
+        "optifine" => ("BlueSoftBrush", "BlueBrush"),
+        _ => ("AccentSoftBrush", "AccentBrush"),
+    };
+
+    private static BitmapImage? TryLoadIcon(string? path)
+    {
+        if (string.IsNullOrWhiteSpace(path)) return null;
+        try
+        {
+            if (!File.Exists(path)) return null;
+            var image = new BitmapImage();
+            image.BeginInit();
+            image.CacheOption = BitmapCacheOption.OnLoad;
+            image.CreateOptions = BitmapCreateOptions.IgnoreImageCache;
+            image.UriSource = new Uri(path, UriKind.Absolute);
+            image.EndInit();
+            image.Freeze();
+            return image;
+        }
+        catch
+        {
+            // 文件损坏 / 格式不支持：当作没有自定义图标，露出方块图标。
+            return null;
+        }
+    }
+
+    private void ApplyStatusBadge(Instance? instance)
+    {
+        var label = instance?.Status switch
+        {
+            "installing" => "安装中",
+            "error" => "需要修复",
+            "broken" => "需要修复",
+            _ => "",
+        };
+        HeaderStatusText.Text = label;
+        HeaderStatusBadge.Visibility = label.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+        HeaderStatusBadge.SetResourceReference(Border.BackgroundProperty,
+            string.Equals(instance?.Status, "installing", StringComparison.OrdinalIgnoreCase) ? "BlueSoftBrush" : "RedSoftBrush");
+        HeaderStatusText.SetResourceReference(TextBlock.ForegroundProperty,
+            string.Equals(instance?.Status, "installing", StringComparison.OrdinalIgnoreCase) ? "BlueBrush" : "RedBrush");
+    }
+
+    private static string HeaderMetaTextOf(Instance instance)
+    {
+        var version = string.IsNullOrWhiteSpace(instance.Version) ? "未指定版本" : instance.Version.Trim();
+        var loader = InstanceRow.LoaderText(instance.Loader);
+        var loaderVersion = string.IsNullOrWhiteSpace(instance.LoaderVersion) ? "" : " " + instance.LoaderVersion.Trim();
+        return $"{version} · {loader}{loaderVersion}";
+    }
+
+    private void UpdateModsState()
+    {
+        var count = _vm.Mods.Count;
+        ModsCountText.Text = count == 0 ? "暂无模组" : $"{count} 个文件";
+        ModsEmptyHint.Visibility = count == 0 ? Visibility.Visible : Visibility.Collapsed;
+        if (_instance is not null) OverviewModCountText.Text = $"{count} 个";
+    }
+
+    /* ==================== 分区切换 ==================== */
+
+    private void ApplySection(string key, bool scrollToTop)
+    {
+        var target = key switch
+        {
+            SectionSettings => SectionSettings,
+            SectionModify => SectionModify,
+            SectionMods => SectionMods,
+            SectionScreenshots => SectionScreenshots,
+            SectionSchematics => SectionSchematics,
+            SectionExport => SectionExport,
+            _ => SectionOverview,
+        };
+        _section = target;
+
+        OverviewPanel.Visibility = target == SectionOverview ? Visibility.Visible : Visibility.Collapsed;
+        SettingsPanel.Visibility = target == SectionSettings ? Visibility.Visible : Visibility.Collapsed;
+        ModifyPanel.Visibility = target == SectionModify ? Visibility.Visible : Visibility.Collapsed;
+        ModsPanel.Visibility = target == SectionMods ? Visibility.Visible : Visibility.Collapsed;
+        ScreenshotsPanel.Visibility = target == SectionScreenshots ? Visibility.Visible : Visibility.Collapsed;
+        SchematicsPanel.Visibility = target == SectionSchematics ? Visibility.Visible : Visibility.Collapsed;
+        ExportPanel.Visibility = target == SectionExport ? Visibility.Visible : Visibility.Collapsed;
+
+        NavOverview.IsChecked = target == SectionOverview;
+        NavSettings.IsChecked = target == SectionSettings;
+        NavModify.IsChecked = target == SectionModify;
+        NavMods.IsChecked = target == SectionMods;
+        NavScreenshots.IsChecked = target == SectionScreenshots;
+        NavSchematics.IsChecked = target == SectionSchematics;
+        NavExport.IsChecked = target == SectionExport;
+
+        if (_instance is not null)
+        {
+            if (target == SectionOverview) BindOverview(_instance);
+            if (target == SectionModify) BindBasicInfo(_instance);
+        }
+        if (target == SectionMods)
+        {
+            _vm.LoadMods();
+            UpdateModsState();
+        }
+        // 截图 / 投影都扫磁盘，失败只提示并记日志，不让切页抛异常。
+        if (target == SectionScreenshots) RefreshScreenshots();
+        if (target == SectionSchematics) RefreshSchematics();
+
+        if (scrollToTop) SectionScroll.ScrollToTop();
+    }
+
+    private void Section_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is FrameworkElement { Tag: string key }) ApplySection(key, scrollToTop: true);
+    }
+
+    private void Back_Click(object sender, RoutedEventArgs e)
+        => (Window.GetWindow(this) as MainWindow)?.NavigateTo("instances");
+
+    /* ==================== 概览 / 快捷方式 ==================== */
+
+    private void OpenInstanceFolder_Click(object sender, RoutedEventArgs e)
+    {
+        if (_instance is null) return;
+        PageUi.OpenFolder(PageUi.InstanceDir(_store, _instance));
+    }
+
+    /// <summary>Tag 为子目录名（空串表示版本目录本身）；目录不存在时 PageUi.OpenFolder 会先创建。</summary>
+    private void OpenFolder_Click(object sender, RoutedEventArgs e)
+    {
+        if (_instance is null) return;
+        if (sender is not FrameworkElement { Tag: string folder }) return;
+        var dir = PageUi.InstanceDir(_store, _instance);
+        if (!string.IsNullOrWhiteSpace(folder)) dir = Path.Combine(dir, folder);
+        PageUi.OpenFolder(dir);
+    }
+
+    /// <summary>「游戏截图」：跳到「游戏 → 游戏截图」页，浏览所有版本（含本版本）的截图。</summary>
+    private void OpenScreenshotsPage_Click(object sender, RoutedEventArgs e)
+        => (Window.GetWindow(this) as MainWindow)?.NavigateTo("screenshots");
+
+    /* ==================== 设置 ==================== */
+
+    private void BrowseJava_Click(object sender, RoutedEventArgs e)
+    {
+        var dialog = new Microsoft.Win32.OpenFileDialog
+        {
+            Title = "选择 Java",
+            Filter = "Java 可执行文件 (java.exe;javaw.exe)|java.exe;javaw.exe|所有文件 (*.*)|*.*",
+        };
+        if (dialog.ShowDialog() != true) return;
+        _vm.InstanceJavaPath = dialog.FileName;
+    }
+
+    private void SelectInstanceLoader_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is FrameworkElement { Tag: string key } && _vm is not null) _vm.InstanceLoader = key;
+    }
+
+        private void OpenModDownload_Click(object sender, RoutedEventArgs e)
+    {
+        if (_store.ActiveInstance is null && _vm.Selected?.Instance is { } selected)
+        {
+            _store.Data.ActiveInstanceId = selected.Id;
+            _store.Save();
+        }
+        (Window.GetWindow(this) as MainWindow)?.NavigateTo("mod");
+    }
+
+        private void SaveInstanceSettings_Click(object sender, RoutedEventArgs e)
+    {
+        if (_instance is null) return;
+        // 「0」与留空等价：都表示跟随全局内存设置（界面提示里是这么写的）。
+        if (string.Equals((_vm.InstanceMemoryText ?? "").Trim(), "0", StringComparison.Ordinal))
+        {
+            _vm.InstanceMemoryText = "";
+        }
+
+        _vm.SaveInstanceSettings();
+        if (!string.IsNullOrWhiteSpace(_vm.ErrorText)) return;
+
+        _vm.Selected?.Refresh();
+        _instance = _store.ActiveInstance;
+        if (_instance is not null)
+        {
+            HeaderNameText.Text = string.IsNullOrWhiteSpace(_instance.Name) ? "未命名版本" : _instance.Name;
+            HeaderMetaText.Text = HeaderMetaTextOf(_instance);
+            BindOverview(_instance);
+        }
+        AppServices.NotifySettingsChanged();
+    }
+
+    private void ResetInstanceSettings_Click(object sender, RoutedEventArgs e)
+    {
+        if (_instance is null) return;
+        _vm.ResetInstanceSettings();
+        _vm.Selected?.Refresh();
+        if (_instance is not null) BindOverview(_instance);
+        AppServices.NotifySettingsChanged();
+    }
+
+    /* ==================== 修改（名称 / 描述 / 图标 / 收藏） ==================== */
+
+    /// <summary>
+    /// 选择图片作为版本图标：复制到版本目录下的 icon.png，再把 Instance.IconPath 指向副本，
+    /// 这样原图移动 / 删除都不会影响图标（PCL2 / HMCL 的做法）。
+    /// </summary>
+    private void PickIcon_Click(object sender, RoutedEventArgs e)
+    {
+        if (_instance is null) return;
+        var dialog = new Microsoft.Win32.OpenFileDialog
+        {
+            Title = "选择版本图标",
+            Filter = "图片文件 (*.png;*.jpg;*.jpeg;*.bmp)|*.png;*.jpg;*.jpeg;*.bmp|所有文件 (*.*)|*.*",
+        };
+        if (dialog.ShowDialog() != true) return;
+
+        try
+        {
+            var dir = PageUi.InstanceDir(_store, _instance);
+            Directory.CreateDirectory(dir);
+            var target = Path.Combine(dir, "icon.png");
+            var source = Path.GetFullPath(dialog.FileName);
+            if (!string.Equals(source, Path.GetFullPath(target), StringComparison.OrdinalIgnoreCase))
+            {
+                File.Copy(source, target, overwrite: true);
+            }
+
+            _instance.IconPath = target;
+            _store.Save();
+            _vm.Selected?.Refresh();
+            RefreshIconVisuals();
+            SetEditStatus("图标已更新：" + target, isError: false);
+            AppServices.NotifySettingsChanged();
+        }
+        catch (Exception ex)
+        {
+            SetEditStatus("设置图标失败：" + ex.Message, isError: true);
+        }
+    }
+
+    private void UseAutoIcon_Click(object sender, RoutedEventArgs e)
+    {
+        if (_instance is null) return;
+        _instance.IconPath = null;
+        _store.Save();
+        _vm.Selected?.Refresh();
+        RefreshIconVisuals();
+        SetEditStatus("已恢复为自动图标（按加载器配色）。", isError: false);
+        AppServices.NotifySettingsChanged();
+    }
+
+    private void SaveBasicInfo_Click(object sender, RoutedEventArgs e)
+    {
+        if (_instance is null) return;
+
+        var name = (EditNameBox.Text ?? "").Trim();
+        var nameError = PageUi.InstanceNameError(name);
+        if (nameError.Length > 0)
+        {
+            SetEditStatus(nameError, isError: true);
+            return;
+        }
+
+        // 重名会让版本列表 / 收藏页难以区分，这里直接拒绝（大小写不敏感）。
+        var duplicate = _store.Instances.FirstOrDefault(item =>
+            !ReferenceEquals(item, _instance)
+            && string.Equals(item.Name, name, StringComparison.OrdinalIgnoreCase));
+        if (duplicate is not null)
+        {
+            SetEditStatus("已经有一个同名版本了，请换一个名称。", isError: true);
+            return;
+        }
+
+        _instance.Name = name;
+        _instance.Description = (EditDescriptionBox.Text ?? "").Trim();
+        _instance.Favorite = FavoriteSwitch.IsChecked == true;
+        _store.Save();
+
+        // 版本名同时出现在页头、标题栏与侧边栏：Reload 刷新列表，NotifySettingsChanged 刷新 Shell。
+        _vm.Selected?.Refresh();
+        _vm.Reload();
+        BindActiveInstance();
+        SetEditStatus("版本信息已保存。", isError: false);
+        AppServices.NotifySettingsChanged();
+    }
+
+    private void SetEditStatus(string message, bool isError)
+    {
+        EditStatusText.Text = message;
+        EditStatusText.SetResourceReference(TextBlock.ForegroundProperty, isError ? "RedBrush" : "MutedBrush");
+    }
+
+    /* ==================== Mod 管理 ==================== */
+
+    private void ToggleMod_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not FrameworkElement { Tag: ModRow row }) return;
+        _vm.ToggleMod(row);
+        UpdateModsState();
+    }
+
+    private void DeleteMod_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not FrameworkElement { Tag: ModRow row }) return;
+        if (!MessageDialog.Confirm(Owner, "删除模组", $"删除模组文件 {row.FileName}？", "删除", "取消")) return;
+        _vm.DeleteMod(row);
+        UpdateModsState();
+    }
+
+    private void OpenModsFolder_Click(object sender, RoutedEventArgs e)
+    {
+        if (_instance is null) return;
+        PageUi.OpenFolder(Path.Combine(PageUi.InstanceDir(_store, _instance), "mods"));
+    }
+
+    private void CheckConflicts_Click(object sender, RoutedEventArgs e)
+    {
+        var instance = _store.ActiveInstance;
+        if (instance is null) return;
+        var issues = ModScanner.Scan(_store, instance);
+        if (issues.Count == 0)
+        {
+            MessageDialog.Show(Window.GetWindow(this), "检测冲突", "没有发现明显的模组冲突或缺失前置。");
+            return;
+        }
+        new ConflictWindow(instance.Name, issues) { Owner = Window.GetWindow(this) }.ShowDialog();
+    }
+
+    private void RefreshMods_Click(object sender, RoutedEventArgs e)
+    {
+        _vm.LoadMods();
+        UpdateModsState();
+    }
+
+    /* ==================== 截图（从工具页移过来，只看本地目录） ==================== */
+
+    /// <summary>切到截图分区时扫描一次；目录不可读只提示并记日志，不把异常抛到切页动画里。</summary>
+    private void RefreshScreenshots()
+    {
+        try
+        {
+            RebuildScreenshots();
+        }
+        catch (Exception ex)
+        {
+            ScreenshotStatus.Text = "扫描截图失败：" + ex.Message;
+            AppServices.Log("版本设置页扫描截图失败：" + ex.Message);
+        }
+    }
+
+    private void RescanScreenshots_Click(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            RebuildScreenshots();
+        }
+        catch (Exception ex)
+        {
+            ScreenshotStatus.Text = "扫描截图失败：" + ex.Message;
+            return;
+        }
+
+        ScreenshotStatus.Text = _screenshotAll.Count == 0
+            ? "还没有截图：进入游戏后按 F2 截图，截图会出现在这里。"
+            : $"已重新扫描：共 {_screenshotAll.Count} 张截图。";
+    }
+
+    /// <summary>汇总游戏根目录与所有版本 screenshots 里的截图（数量 / 占用 / 最近 8 张）。</summary>
+    private void RebuildScreenshots()
+    {
+        _screenshotAll.Clear();
+        _screenshotRecent.Clear();
+
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var errors = new List<string>();
+        var root = PageUi.GameRoot(_store);
+
+        ScanScreenshotDir(Path.Combine(root, "screenshots"), "游戏根目录", seen, errors);
+        foreach (var instance in _store.Instances)
+        {
+            var instanceDir = PageUi.InstanceDir(_store, instance);
+            if (IsSameDirectory(instanceDir, root)) continue;
+            var name = string.IsNullOrWhiteSpace(instance.Name) ? "未命名版本" : instance.Name;
+            var version = string.IsNullOrWhiteSpace(instance.Version) ? "" : " · " + instance.Version;
+            ScanScreenshotDir(Path.Combine(instanceDir, "screenshots"),
+                $"{name}{version} · {PageUi.LoaderLabel(instance.Loader)}", seen, errors);
+        }
+
+        _screenshotAll.Sort((left, right) => right.Time.CompareTo(left.Time));
+        ScreenshotCountText.Text = _screenshotAll.Count.ToString();
+        ScreenshotSizeText.Text = FormatSize(_screenshotAll.Sum(item => item.Bytes));
+        ScreenshotLatestText.Text = _screenshotAll.Count == 0 ? "暂无" : _screenshotAll[0].TimeText;
+        foreach (var item in _screenshotAll.Take(8)) _screenshotRecent.Add(item);
+
+        ScreenshotStatus.Text = errors.Count == 0
+            ? (_screenshotAll.Count == 0
+                ? "还没有截图：进入游戏后按 F2 截图，截图会出现在这里。"
+                : "统计完成；点「打开游戏截图页」可以放大浏览与删除截图。")
+            : "部分截图目录读取失败：" + string.Join("；", errors);
+    }
+
+    private void ScanScreenshotDir(string dir, string label, HashSet<string> seen, List<string> errors)
+    {
+        try
+        {
+            if (!Directory.Exists(dir)) return;
+            foreach (var path in Directory.EnumerateFiles(dir))
+            {
+                var extension = Path.GetExtension(path);
+                if (!extension.Equals(".png", StringComparison.OrdinalIgnoreCase)
+                    && !extension.Equals(".jpg", StringComparison.OrdinalIgnoreCase)
+                    && !extension.Equals(".jpeg", StringComparison.OrdinalIgnoreCase))
+                {
+                    continue;
+                }
+
+                var fullPath = SafeFullPath(path);
+                if (fullPath.Length == 0 || !seen.Add(fullPath)) continue;
+                FileInfo info;
+                try
+                {
+                    info = new FileInfo(fullPath);
+                }
+                catch
+                {
+                    continue;
+                }
+                if (!info.Exists) continue;
+
+                _screenshotAll.Add(new ScreenshotEntry
+                {
+                    FullPath = fullPath,
+                    FileName = Path.GetFileName(fullPath),
+                    InstanceLabel = label,
+                    Time = info.LastWriteTime,
+                    TimeText = info.LastWriteTime.ToString("yyyy-MM-dd HH:mm"),
+                    Bytes = info.Length,
+                    SizeText = FormatSize(info.Length),
+                });
+            }
+        }
+        catch (Exception ex)
+        {
+            errors.Add($"{dir}（{ex.Message}）");
+            AppServices.Log($"读取截图目录失败：{dir}（{ex.Message}）");
+        }
+    }
+
+    /// <summary>打开当前版本的 screenshots 目录；没有版本时打开游戏根目录的。</summary>
+    private void OpenScreenshotsFolder_Click(object sender, RoutedEventArgs e)
+    {
+        var instance = _instance ?? _store.ActiveInstance;
+        var dir = instance is null
+            ? Path.Combine(PageUi.GameRoot(_store), "screenshots")
+            : Path.Combine(PageUi.InstanceDir(_store, instance), "screenshots");
+        PageUi.OpenFolder(dir);
+        ScreenshotStatus.Text = instance is null
+            ? "已打开游戏根目录的 screenshots 文件夹。"
+            : $"已打开「{instance.Name}」的 screenshots 文件夹。";
+    }
+
+    /* ==================== 投影（从工具页移过来，扫描所有版本的 schematics） ==================== */
+
+    /// <summary>切到投影分区时扫描一次；失败只提示并记日志。</summary>
+    private void RefreshSchematics()
+    {
+        try
+        {
+            RebuildSchematics();
+        }
+        catch (Exception ex)
+        {
+            SchematicStatus.Text = "扫描投影文件失败：" + ex.Message;
+            AppServices.Log("版本设置页扫描投影失败：" + ex.Message);
+        }
+    }
+
+    private void RescanSchematics_Click(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            RebuildSchematics();
+        }
+        catch (Exception ex)
+        {
+            SchematicStatus.Text = "扫描投影文件失败：" + ex.Message;
+        }
+    }
+
+    private void SchematicSearch_Changed(object sender, TextChangedEventArgs e)
+    {
+        // TextBox 可能先于列表区域创建，初始化期间忽略。
+        if (SchematicStatus is null || SchematicEmpty is null) return;
+        ApplySchematicFilter();
+    }
+
+    private void RebuildSchematics()
+    {
+        _schematicsAll.Clear();
+
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var root = PageUi.GameRoot(_store);
+        ScanSchematicDir(Path.Combine(root, "schematics"), "游戏根目录", seen);
+        foreach (var instance in _store.Instances)
+        {
+            var instanceDir = PageUi.InstanceDir(_store, instance);
+            if (IsSameDirectory(instanceDir, root)) continue;
+            var name = string.IsNullOrWhiteSpace(instance.Name) ? "未命名版本" : instance.Name;
+            var version = string.IsNullOrWhiteSpace(instance.Version) ? "" : " · " + instance.Version;
+            ScanSchematicDir(Path.Combine(instanceDir, "schematics"),
+                $"{name}{version} · {PageUi.LoaderLabel(instance.Loader)}", seen);
+        }
+
+        _schematicsAll.Sort((left, right) => string.Compare(left.FileName, right.FileName, StringComparison.OrdinalIgnoreCase));
+        ApplySchematicFilter();
+    }
+
+    private void ScanSchematicDir(string dir, string label, HashSet<string> seen)
+    {
+        try
+        {
+            if (!Directory.Exists(dir)) return;
+            foreach (var path in Directory.EnumerateFiles(dir))
+            {
+                var extension = Path.GetExtension(path);
+                if (!SchematicExtensions.Contains(extension, StringComparer.OrdinalIgnoreCase)) continue;
+
+                var fullPath = SafeFullPath(path);
+                if (fullPath.Length == 0 || !seen.Add(fullPath)) continue;
+                FileInfo info;
+                try
+                {
+                    info = new FileInfo(fullPath);
+                }
+                catch
+                {
+                    continue;
+                }
+                if (!info.Exists) continue;
+
+                _schematicsAll.Add(new SchematicItem
+                {
+                    FullPath = fullPath,
+                    FileName = Path.GetFileName(fullPath),
+                    InstanceLabel = label,
+                    Bytes = info.Length,
+                    SizeText = FormatSize(info.Length),
+                    TimeText = info.LastWriteTime.ToString("yyyy-MM-dd HH:mm"),
+                });
+            }
+        }
+        catch (Exception ex)
+        {
+            AppServices.Log($"读取投影目录失败：{dir}（{ex.Message}）");
+        }
+    }
+
+    private void ApplySchematicFilter()
+    {
+        var query = (SchematicSearchBox.Text ?? "").Trim();
+        _schematics.Clear();
+        foreach (var item in _schematicsAll)
+        {
+            if (query.Length > 0
+                && item.FileName.IndexOf(query, StringComparison.OrdinalIgnoreCase) < 0
+                && item.InstanceLabel.IndexOf(query, StringComparison.OrdinalIgnoreCase) < 0)
+            {
+                continue;
+            }
+            _schematics.Add(item);
+        }
+
+        var totalBytes = _schematicsAll.Sum(item => item.Bytes);
+        SchematicStatus.Text = _schematicsAll.Count == 0
+            ? ""
+            : query.Length > 0
+                ? $"匹配 {_schematics.Count} / {_schematicsAll.Count} 个投影文件 · 共 {FormatSize(totalBytes)}"
+                : $"共 {_schematicsAll.Count} 个投影文件 · {FormatSize(totalBytes)}";
+        SchematicEmpty.Visibility = _schematics.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+        SchematicEmpty.Text = _schematicsAll.Count == 0
+            ? "还没有找到投影文件。把 .schem / .litematic / .schematic 放进版本的 schematics 文件夹后再刷新。"
+            : "没有匹配的投影文件，换个搜索词试试。";
+    }
+
+    private void OpenSchematicFolder_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not FrameworkElement { Tag: SchematicItem item }) return;
+        var dir = Path.GetDirectoryName(item.FullPath);
+        PageUi.OpenFolder(dir);
+        SchematicStatus.Text = "已打开：" + (string.IsNullOrWhiteSpace(dir) ? item.FullPath : dir);
+    }
+
+    private void DeleteSchematic_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not FrameworkElement { Tag: SchematicItem item }) return;
+        if (!IsSafeSchematicTarget(item.FullPath))
+        {
+            SchematicStatus.Text = "这个文件不是版本 schematics 目录里的投影文件，已拒绝删除。";
+            return;
+        }
+        if (!File.Exists(item.FullPath))
+        {
+            SchematicStatus.Text = "文件已经不存在，列表已刷新。";
+            RebuildSchematics();
+            return;
+        }
+        if (!MessageDialog.Confirm(Owner, "删除投影",
+                $"确定删除投影文件「{item.FileName}」吗？\n\n删除后无法恢复（不会进入回收站）。", "删除", "取消"))
+        {
+            return;
+        }
+
+        try
+        {
+            File.Delete(item.FullPath);
+        }
+        catch (Exception ex)
+        {
+            SchematicStatus.Text = "删除失败：" + ex.Message;
+            return;
+        }
+
+        RebuildSchematics();
+        SchematicStatus.Text = $"已删除投影文件「{item.FileName}」。";
+    }
+
+    /// <summary>投影删除保险：必须是 schematics 目录里的 .schem / .litematic / .schematic。</summary>
+    private bool IsSafeSchematicTarget(string path)
+    {
+        var full = SafeFullPath(path);
+        if (full.Length == 0) return false;
+        if (!SchematicExtensions.Contains(Path.GetExtension(full), StringComparer.OrdinalIgnoreCase)) return false;
+        var parent = Path.GetFileName(Path.GetDirectoryName(full));
+        if (!string.Equals(parent, "schematics", StringComparison.OrdinalIgnoreCase)) return false;
+
+        var root = PageUi.GameRoot(_store);
+        if (IsUnder(full, Path.Combine(root, "schematics"))) return true;
+        return _store.Instances.Any(instance => IsUnder(full, Path.Combine(PageUi.InstanceDir(_store, instance), "schematics")));
+    }
+
+    /* ==================== 截图 / 投影的公共小工具 ==================== */
+
+    private static string FormatSize(long bytes) => bytes switch
+    {
+        >= 1024L * 1024 * 1024 => $"{bytes / 1024.0 / 1024.0 / 1024.0:0.00} GB",
+        >= 1024 * 1024 => $"{bytes / 1024.0 / 1024.0:0.0} MB",
+        >= 1024 => $"{bytes / 1024.0:0} KB",
+        _ => $"{bytes} B",
+    };
+
+    private static string SafeFullPath(string? path)
+    {
+        try
+        {
+            return string.IsNullOrWhiteSpace(path) ? "" : Path.GetFullPath(path);
+        }
+        catch
+        {
+            return "";
+        }
+    }
+
+    private static bool IsUnder(string path, string root)
+    {
+        if (string.IsNullOrWhiteSpace(path) || string.IsNullOrWhiteSpace(root)) return false;
+        try
+        {
+            var fullPath = Path.GetFullPath(path);
+            var fullRoot = Path.GetFullPath(root)
+                .TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+            if (fullRoot.Length == 0) return false;
+            return fullPath.Equals(fullRoot, StringComparison.OrdinalIgnoreCase)
+                   || fullPath.StartsWith(fullRoot + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase);
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    private static bool IsSameDirectory(string left, string right)
+    {
+        try
+        {
+            return string.Equals(
+                Path.GetFullPath(left).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar),
+                Path.GetFullPath(right).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar),
+                StringComparison.OrdinalIgnoreCase);
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    /* ==================== 导出 / 高级管理 ==================== */
+
+    /// <summary>导出启动脚本：与真实启动共用同一套准备流程，脚本里带账户令牌，导出前后都要提醒。</summary>
+    private async void ExportLaunchScript_Click(object sender, RoutedEventArgs e)
+    {
+        if (_instance is null) return;
+        var account = _store.ActiveAccount;
+        if (account is null)
+        {
+            MessageDialog.Show(Owner, "导出启动脚本", "请先在账户页添加账户，再导出启动脚本。");
+            return;
+        }
+
+        var dialog = new Microsoft.Win32.SaveFileDialog
+        {
+            Title = "导出启动脚本",
+            Filter = "批处理脚本 (*.bat;*.cmd)|*.bat;*.cmd|所有文件 (*.*)|*.*",
+            FileName = Paths.SafeFolderName(_instance.Name) + ".bat",
+            DefaultExt = ".bat",
+            AddExtension = true,
+        };
+        if (dialog.ShowDialog() != true) return;
+        if (!MessageDialog.Confirm(Owner, "导出启动脚本",
+                "脚本包含当前账户的登录令牌，请勿分享给他人。继续？", "导出", "取消"))
+        {
+            return;
+        }
+
+        try
+        {
+            var instance = _instance!;
+            var progress = new Progress<LaunchProgress>(p => _vm.ShowStatus("准备启动脚本：" + p.Detail));
+            var result = await AppServices.Launcher.ExportLaunchScriptAsync(
+                instance, account, dialog.FileName, progress);
+            if (result.Ok)
+            {
+                _vm.ShowStatus("已导出启动脚本：" + result.Path);
+                MessageDialog.Show(Owner, "导出启动脚本",
+                    $"已导出启动脚本：\n{result.Path}\n\n脚本包含账户令牌，请勿分享给他人。");
+            }
+            else
+            {
+                _vm.ShowStatus("");
+                MessageDialog.Show(Owner, "导出启动脚本", result.Error ?? "导出启动脚本失败。");
+            }
+        }
+        catch (Exception ex)
+        {
+            MessageDialog.Show(Owner, "导出启动脚本", "导出启动脚本失败：" + ex.Message);
+        }
+    }
+
+    private async void ExportModpack_Click(object sender, RoutedEventArgs e)
+    {
+        if (_instance is null) return;
+        var dialog = new Microsoft.Win32.SaveFileDialog
+        {
+            Title = "导出整合包",
+            Filter = "Modrinth 整合包 (*.mrpack)|*.mrpack",
+            FileName = $"{Paths.SafeFolderName(_instance.Name)}-{Paths.SafeFolderName(_instance.Version, "version")}.mrpack",
+            DefaultExt = ".mrpack",
+            AddExtension = true,
+        };
+        if (dialog.ShowDialog() != true) return;
+
+        try
+        {
+            var instance = _instance!;
+            var progress = new Progress<string>(text => _vm.ShowStatus("导出整合包：" + text));
+            var result = await ModpackExporter.ExportAsync(_store, instance, dialog.FileName, progress);
+            if (result.Ok)
+            {
+                var extra = result.ManualFiles.Count > 0
+                    ? $"\n\n{result.ManualFiles.Count} 个文件无法在 Modrinth 找到，已放进 overrides 一起打包。"
+                    : "";
+                _vm.ShowStatus("已导出整合包：" + result.Path);
+                MessageDialog.Show(Owner, "导出整合包",
+                    $"已导出整合包：\n{result.Path}\n\nModrinth 索引文件：{result.IndexedFiles} 个，覆盖文件：{result.OverrideFiles} 个。{extra}");
+            }
+            else
+            {
+                MessageDialog.Show(Owner, "导出整合包", result.Error ?? "导出整合包失败。");
+            }
+        }
+        catch (Exception ex)
+        {
+            MessageDialog.Show(Owner, "导出整合包", "导出整合包失败：" + ex.Message);
+        }
+    }
+
+    /// <summary>检查并修复：复用版本页的安装流程（重新补齐缺失的版本文件），进度显示在本页「导出」分区。</summary>
+    private async void Repair_Click(object sender, RoutedEventArgs e)
+    {
+        if (_instance is null) return;
+        EnsureVmSelection();
+        if (string.IsNullOrWhiteSpace(_instance.Version))
+        {
+            MessageDialog.Show(Owner, "检查并修复", "这个版本还没有指定 Minecraft 版本，无法检查修复。");
+            return;
+        }
+
+        try
+        {
+            await _vm.CheckAndRepairAsync();
+        }
+        catch (Exception ex)
+        {
+            MessageDialog.Show(Owner, "检查并修复", "检查修复失败：" + ex.Message);
+        }
+
+        _instance = _store.ActiveInstance;
+        if (_instance is null) { BindActiveInstance(); return; }
+        HeaderMetaText.Text = HeaderMetaTextOf(_instance);
+        ApplyStatusBadge(_instance);
+        BindOverview(_instance);
+    }
+
+    /// <summary>删除版本：只删除启动器里的版本记录（不删游戏文件），然后回到版本页。</summary>
+    private void DeleteInstance_Click(object sender, RoutedEventArgs e)
+    {
+        if (_instance is null) return;
+        var instance = _instance;
+        if (!MessageDialog.Confirm(Owner, "删除版本",
+                $"确定删除版本「{instance.Name}」吗？\n只删除启动器里的版本记录，不会删除已下载的游戏文件。",
+                "删除", "取消"))
+        {
+            return;
+        }
+
+        _store.Instances.Remove(instance);
+        if (string.Equals(_store.Data.ActiveInstanceId, instance.Id, StringComparison.Ordinal))
+        {
+            _store.Data.ActiveInstanceId = _store.Instances.FirstOrDefault()?.Id;
+        }
+        _store.Save();
+        AppServices.NotifySettingsChanged();
+
+        (Window.GetWindow(this) as MainWindow)?.NavigateTo("instances");
+
+        // 导航不可用（例如「版本」入口被隐藏）时也要让页面立刻切到下一个版本 / 空态。
+        _vm.RefreshFromStore();
+        BindActiveInstance();
+        ApplySection(SectionOverview, scrollToTop: true);
+    }
+
+    /// <summary>保证 ViewModel 的 Selected 就是当前版本，避免导出 / 修复操作作用到别的版本上。</summary>
+    private void EnsureVmSelection()
+    {
+        if (_instance is null) return;
+        var row = _vm.Instances.FirstOrDefault(item => item.Id == _instance.Id);
+        if (row is not null && !ReferenceEquals(_vm.Selected, row)) _vm.Selected = row;
+    }
+
+    /* ==================== 列表项模型 ==================== */
+
+    /// <summary>截图统计 / 最近截图列表里的一项。</summary>
+    public sealed class ScreenshotEntry
+    {
+        public string FullPath { get; init; } = "";
+        public string FileName { get; init; } = "";
+        public string InstanceLabel { get; init; } = "";
+        public DateTime Time { get; init; }
+        public string TimeText { get; init; } = "";
+        public long Bytes { get; init; }
+        public string SizeText { get; init; } = "";
+    }
+
+    /// <summary>投影列表里的一项：文件名 / 所属版本 / 大小 / 完整路径。</summary>
+    public sealed class SchematicItem
+    {
+        public string FullPath { get; init; } = "";
+        public string FileName { get; init; } = "";
+        public string InstanceLabel { get; init; } = "";
+        public long Bytes { get; init; }
+        public string SizeText { get; init; } = "";
+        public string TimeText { get; init; } = "";
+
+        /// <summary>列表里显示的一行元信息。</summary>
+        public string MetaText => $"{InstanceLabel} · {SizeText} · {TimeText}";
+    }
+}

@@ -1,0 +1,55 @@
+<UserControl x:Class="LivelyCraft.Views.DependencyView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             Background="Transparent">
+    <Grid MinWidth="520" MaxHeight="460">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <StackPanel>
+            <TextBlock Text="缺少前置模组" Style="{StaticResource H1Text}" FontSize="21" />
+            <TextBlock Text="当前的模组需要前置模组，否则启动会崩溃。已安装的前置会标注为「已安装」。" Style="{StaticResource MutedText}" Margin="0,6,0,0" TextWrapping="Wrap" />
+        </StackPanel>
+
+        <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" Margin="0,14,0,0">
+            <ItemsControl x:Name="List">
+                <ItemsControl.ItemTemplate>
+                    <DataTemplate>
+                        <Border Style="{StaticResource CardTight}" Margin="0,0,0,8">
+                            <Grid>
+                                <StackPanel>
+                                    <TextBlock Text="{Binding Name}" FontSize="13" FontWeight="SemiBold"
+                                               Foreground="{DynamicResource TextBrush}" />
+                                    <TextBlock Text="{Binding VersionNumber, StringFormat=最低要求：{0}}" Style="{StaticResource CaptionText}" Margin="0,3,0,0" />
+                                    <TextBlock Text="{Binding Name, StringFormat=将安装：{0}}" Style="{StaticResource CaptionText}" Margin="0,2,0,0" />
+                                </StackPanel>
+                                <Border HorizontalAlignment="Right" VerticalAlignment="Center">
+                                    <Border.Style>
+                                        <Style TargetType="Border" BasedOn="{StaticResource AccentBadge}">
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding IsInstalled}" Value="True">
+                                                    <Setter Property="Background" Value="{DynamicResource GreenSoftBrush}" />
+                                                    <Setter Property="TextElement.Foreground" Value="{DynamicResource GreenBrush}" />
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </Border.Style>
+                                    <TextBlock Text="{Binding StatusText}" />
+                                </Border>
+                            </Grid>
+                        </Border>
+                    </DataTemplate>
+                </ItemsControl.ItemTemplate>
+            </ItemsControl>
+        </ScrollViewer>
+
+        <StackPanel Grid.Row="2" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,14,0,0">
+            <Button Content="取消" Style="{StaticResource GhostButton}" Click="Cancel_Click" />
+            <Button Content="不安装前置模组" Style="{StaticResource SecondaryButton}" Margin="8,0,0,0" Click="Skip_Click" />
+            <Button Content="自动安装前置模组" Style="{StaticResource PrimaryButton}" Margin="8,0,0,0" Click="Install_Click" />
+        </StackPanel>
+    </Grid>
+</UserControl>

@@ -1,0 +1,394 @@
+<UserControl x:Class="LivelyCraft.Views.HomeView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             Background="Transparent"
+             Loaded="HomeView_Loaded">
+    <UserControl.Resources>
+        <Style TargetType="ScrollBar" BasedOn="{StaticResource ThinScrollBar}" />
+
+        <!-- 最近存档 / 最近服务器的一行：悬停高亮，整行可点击直接启动 -->
+        <Style x:Key="RecentRow" TargetType="Border">
+            <Setter Property="Background" Value="{DynamicResource SurfaceAltBrush}" />
+            <Setter Property="CornerRadius" Value="11" />
+            <Setter Property="Padding" Value="10,8" />
+            <Setter Property="Margin" Value="0,0,0,6" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="SnapsToDevicePixels" Value="True" />
+            <Style.Triggers>
+                <Trigger Property="IsMouseOver" Value="True">
+                    <Setter Property="Background" Value="{DynamicResource HoverBrush}" />
+                </Trigger>
+            </Style.Triggers>
+        </Style>
+
+        <!-- 启动游戏卡片：标准布局在右下角，紧凑布局（单栏）移到左栏底部，共用同一份模板 -->
+        <DataTemplate x:Key="LaunchCardTemplate">
+            <Border Style="{StaticResource Card}" Padding="18,14">
+                <StackPanel>
+                    <TextBlock Text="启动游戏" FontSize="20" FontWeight="Bold"
+                               Foreground="{DynamicResource TextBrush}" />
+                    <TextBlock Text="{Binding LaunchSub}" Style="{StaticResource MutedText}" Margin="0,3,0,0"
+                               TextTrimming="CharacterEllipsis" />
+                    <ComboBox Style="{StaticResource GlassComboBox}" Height="32" Margin="0,10,0,0"
+                              ItemsSource="{Binding LaunchTargets}"
+                              SelectedItem="{Binding SelectedLaunchInstance, Mode=TwoWay}"
+                              ToolTip="选择要启动的版本 / 版本"
+                              Visibility="{Binding HasLaunchTargets, Converter={StaticResource BoolToVisibility}}">
+                        <ComboBox.ItemTemplate>
+                            <DataTemplate>
+                                <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" />
+                            </DataTemplate>
+                        </ComboBox.ItemTemplate>
+                    </ComboBox>
+                    <Button Content="启动游戏" Style="{StaticResource PrimaryButton}" Height="40" Margin="0,12,0,0"
+                            FontSize="13.5" Click="Launch_Click" IsEnabled="{Binding CanLaunch}" />
+                </StackPanel>
+            </Border>
+        </DataTemplate>
+    </UserControl.Resources>
+
+    <Grid>
+        <!-- 左侧主栏：问候语 + 当前版本 + 最近存档 / 最近服务器（整列可滚动，窗口较矮时不会挤到状态栏）。
+             标准布局：左对齐、最宽 640；紧凑布局：拉伸到最宽 960（设置 → 外观 → 主页布局）。 -->
+        <ScrollViewer Margin="28,26,0,26" MaxWidth="{Binding HomeContentMaxWidth}"
+                      HorizontalAlignment="{Binding HomeContentAlignment}"
+                      VerticalAlignment="Stretch" Padding="0,0,12,0"
+                      VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
+                      Focusable="False">
+            <StackPanel>
+                <!-- 顶部标题区：紧凑布局左栏更宽，这里右侧留出账户卡片的位置，避免问候语被右上角账户卡片压住 -->
+                <StackPanel>
+                    <StackPanel.Style>
+                        <Style TargetType="StackPanel">
+                            <Setter Property="Margin" Value="0" />
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding IsCompactLayout}" Value="True">
+                                    <Setter Property="Margin" Value="0,0,260,0" />
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </StackPanel.Style>
+
+                    <!-- 问候语：「问候语，账户名」；清空问候语时回退显示「主页」标题 -->
+                    <TextBlock Text="{Binding GreetingText}" Style="{StaticResource H1Text}"
+                               TextTrimming="CharacterEllipsis" ToolTip="{Binding GreetingText}"
+                               Visibility="{Binding HasGreeting, Converter={StaticResource BoolToVisibility}}" />
+                    <TextBlock Text="主页" Style="{StaticResource H1Text}"
+                               Visibility="{Binding HasNoGreeting, Converter={StaticResource BoolToVisibility}}" />
+                </StackPanel>
+
+                <!-- 全部模块都被隐藏时的提示：去设置里打开需要的模块 -->
+                <Border Style="{StaticResource Card}" Margin="0,22,0,0" Padding="18,16"
+                        Visibility="{Binding ShowEmptyState, Converter={StaticResource BoolToVisibility}}">
+                    <StackPanel>
+                        <TextBlock Text="主页模块都被隐藏了" FontSize="16" FontWeight="SemiBold"
+                                   Foreground="{DynamicResource TextBrush}" />
+                        <TextBlock Margin="0,6,0,0" TextWrapping="Wrap" Style="{StaticResource MutedText}"
+                                   Text="去「设置 → 外观 → 主页布局」打开需要的模块；也可以在那张卡片底部点「恢复默认布局」一次性还原。" />
+                    </StackPanel>
+                </Border>
+
+                <!-- 当前版本：名称 / 状态 + 「版本设置」；游戏入口在卡片底部的快捷入口行 -->
+                <Border Style="{StaticResource Card}" Margin="0,22,0,0" Padding="18,16"
+                        Visibility="{Binding ShowCurrentInstance, Converter={StaticResource BoolToVisibility}}">
+                    <StackPanel>
+                        <!-- 卡片头：左侧标题 + 右侧「版本设置」（跳转到当前版本的设置页） -->
+                        <Grid>
+                            <TextBlock Text="当前版本" Style="{StaticResource EyebrowText}" VerticalAlignment="Center" />
+                            <Button Content="⚙ 版本设置" Style="{StaticResource SecondaryButton}" Height="28" Padding="10,0"
+                                    FontSize="11.5" HorizontalAlignment="Right" Click="OpenInstanceSettings_Click"
+                                    IsEnabled="{Binding HasInstance}"
+                                    ToolTip="打开当前版本的设置页（版本、模组、Java 等）" />
+                        </Grid>
+                        <TextBlock Text="{Binding InstanceName}" FontSize="20" FontWeight="Bold" Margin="0,6,0,0"
+                                   Foreground="{DynamicResource TextBrush}" TextTrimming="CharacterEllipsis" />
+                        <TextBlock Text="{Binding InstanceMeta}" Style="{StaticResource MutedText}" Margin="0,5,0,0" />
+                        <StackPanel Orientation="Horizontal" Margin="0,12,0,0">
+                            <TextBlock Text="{Binding JavaText}" Style="{StaticResource CaptionText}" />
+                            <TextBlock Text="  ·  " Style="{StaticResource CaptionText}" />
+                            <TextBlock Text="{Binding GameDir}" Style="{StaticResource CaptionText}"
+                                       TextTrimming="CharacterEllipsis" MaxWidth="380" />
+                        </StackPanel>
+                        <TextBlock Text="{Binding Status}" Style="{StaticResource CaptionText}" Margin="0,8,0,0"
+                                   TextWrapping="Wrap" />
+                        <Button Content="打开版本页（新建 / 导入）" Style="{StaticResource SecondaryButton}" Height="32"
+                                Margin="0,10,0,0" HorizontalAlignment="Left" Click="OpenInstance_Click"
+                                Visibility="{Binding HasNoInstance, Converter={StaticResource BoolToVisibility}}" />
+
+                        <!-- 游戏快捷入口（单人存档 / 服务器列表 / 联机 / 多开 / 开服）：
+                             可在 设置 → 外观 → 主页布局 里整体隐藏，单个入口受 设置 → 外观 → 主页入口 控制 -->
+                        <WrapPanel Margin="0,12,0,0"
+                                   Visibility="{Binding ShowGameEntryPanel, Converter={StaticResource BoolToVisibility}}">
+                            <Button Content="单人存档" Tag="saves" Style="{StaticResource GhostButton}"
+                                    Height="28" Padding="10,0" FontSize="11.5" Margin="0,0,6,6"
+                                    Click="OpenGameEntry_Click"
+                                    Visibility="{Binding ShowSavesEntry, Converter={StaticResource BoolToVisibility}}" />
+                            <Button Content="服务器列表" Tag="servers" Style="{StaticResource GhostButton}"
+                                    Height="28" Padding="10,0" FontSize="11.5" Margin="0,0,6,6"
+                                    Click="OpenGameEntry_Click"
+                                    Visibility="{Binding ShowServersEntry, Converter={StaticResource BoolToVisibility}}" />
+                            <Button Content="联机" Tag="join" Style="{StaticResource GhostButton}"
+                                    Height="28" Padding="10,0" FontSize="11.5" Margin="0,0,6,6"
+                                    Click="OpenGameEntry_Click"
+                                    Visibility="{Binding ShowJoinEntry, Converter={StaticResource BoolToVisibility}}" />
+                            <Button Content="多开" Tag="multi" Style="{StaticResource GhostButton}"
+                                    Height="28" Padding="10,0" FontSize="11.5" Margin="0,0,6,6"
+                                    Click="OpenGameEntry_Click"
+                                    Visibility="{Binding ShowMultiEntry, Converter={StaticResource BoolToVisibility}}" />
+                            <Button Content="开服" Tag="server" Style="{StaticResource GhostButton}"
+                                    Height="28" Padding="10,0" FontSize="11.5" Margin="0,0,6,6"
+                                    Click="OpenGameEntry_Click"
+                                    Visibility="{Binding ShowServerEntry, Converter={StaticResource BoolToVisibility}}" />
+                        </WrapPanel>
+                    </StackPanel>
+                </Border>
+
+                <!-- 最近打开的单人游戏 + 最近服务器：两张卡片并排，整行点击直接启动。
+                     两张都被隐藏时整行隐藏；只显示一张时那张自动占满整行（见下面 Style 触发器）。 -->
+                <Grid Margin="0,14,0,0"
+                      Visibility="{Binding ShowRecentRow, Converter={StaticResource BoolToVisibility}}">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="12" />
+                        <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+
+                    <!-- 最近打开的单人游戏：扫描所有版本 saves 下含 level.dat 的世界，点击 quickPlay 直接进入 -->
+                    <Border Grid.Column="0" Padding="16,14"
+                            Visibility="{Binding ShowRecentSaves, Converter={StaticResource BoolToVisibility}}">
+                        <Border.Style>
+                            <Style TargetType="Border" BasedOn="{StaticResource Card}">
+                                <Style.Triggers>
+                                    <!-- 最近服务器被隐藏时占满整行 -->
+                                    <DataTrigger Binding="{Binding ShowRecentServers}" Value="False">
+                                        <Setter Property="Grid.ColumnSpan" Value="3" />
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </Border.Style>
+                        <StackPanel>
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Text="最近打开的单人游戏" Style="{StaticResource EyebrowText}"
+                                           VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                                <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                                    <Button Content="↻" Style="{StaticResource GhostButton}" Height="26" Width="26" Padding="0"
+                                            FontSize="12" Click="RefreshRecent_Click"
+                                            ToolTip="重新扫描最近存档与最近服务器" />
+                                    <Button Content="查看全部" Style="{StaticResource GhostButton}" Height="26" Padding="6,0"
+                                            FontSize="11" Click="OpenSaves_Click"
+                                            ToolTip="打开「游戏 → 单人存档」管理全部存档" />
+                                </StackPanel>
+                            </Grid>
+
+                            <ItemsControl ItemsSource="{Binding RecentSaves}" Margin="0,8,0,0"
+                                          Visibility="{Binding HasRecentSaves, Converter={StaticResource BoolToVisibility}}">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <Border Style="{StaticResource RecentRow}" Tag="{Binding}" ToolTip="{Binding ToolTip}"
+                                                MouseLeftButtonUp="RecentSave_Click">
+                                            <Grid>
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="*" />
+                                                    <ColumnDefinition Width="Auto" />
+                                                </Grid.ColumnDefinitions>
+                                                <StackPanel>
+                                                    <TextBlock Text="{Binding DisplayName}" FontSize="12.5" FontWeight="SemiBold"
+                                                               Foreground="{DynamicResource TextBrush}"
+                                                               TextTrimming="CharacterEllipsis" />
+                                                    <TextBlock Text="{Binding InstanceName}" Style="{StaticResource CaptionText}"
+                                                               Margin="0,2,0,0" TextTrimming="CharacterEllipsis" />
+                                                </StackPanel>
+                                                <TextBlock Grid.Column="1" Text="{Binding TimeText}"
+                                                           Style="{StaticResource CaptionText}"
+                                                           VerticalAlignment="Center" Margin="8,0,2,0" />
+                                            </Grid>
+                                        </Border>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+
+                            <TextBlock Text="{Binding RecentSavesEmpty}" Style="{StaticResource MutedText}"
+                                       Margin="0,8,0,0" TextWrapping="Wrap"
+                                       Visibility="{Binding HasNoRecentSaves, Converter={StaticResource BoolToVisibility}}" />
+                        </StackPanel>
+                    </Border>
+
+                    <!-- 最近服务器：按存储顺序（本次运行点开过的排前面），点击用当前版本直连 -->
+                    <Border Padding="16,14"
+                            Visibility="{Binding ShowRecentServers, Converter={StaticResource BoolToVisibility}}">
+                        <Border.Style>
+                            <Style TargetType="Border" BasedOn="{StaticResource Card}">
+                                <Setter Property="Grid.Column" Value="2" />
+                                <Style.Triggers>
+                                    <!-- 最近存档被隐藏时占满整行 -->
+                                    <DataTrigger Binding="{Binding ShowRecentSaves}" Value="False">
+                                        <Setter Property="Grid.Column" Value="0" />
+                                        <Setter Property="Grid.ColumnSpan" Value="3" />
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </Border.Style>
+                        <StackPanel>
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Text="最近服务器" Style="{StaticResource EyebrowText}"
+                                           VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                                <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                                    <Button Content="↻" Style="{StaticResource GhostButton}" Height="26" Width="26" Padding="0"
+                                            FontSize="12" Click="RefreshRecent_Click"
+                                            ToolTip="重新扫描最近存档与最近服务器" />
+                                    <Button Content="查看全部" Style="{StaticResource GhostButton}" Height="26" Padding="6,0"
+                                            FontSize="11" Click="OpenServers_Click"
+                                            ToolTip="打开「游戏 → 服务器列表」管理全部服务器" />
+                                </StackPanel>
+                            </Grid>
+
+                            <TextBlock Text="还没有游戏版本：先在「版本」里创建并安装一个版本，再连接服务器。"
+                                       Style="{StaticResource CaptionText}" Margin="0,8,0,0" TextWrapping="Wrap"
+                                       Visibility="{Binding HasNoInstance, Converter={StaticResource BoolToVisibility}}" />
+
+                            <ItemsControl ItemsSource="{Binding RecentServers}" Margin="0,8,0,0"
+                                          Visibility="{Binding HasRecentServers, Converter={StaticResource BoolToVisibility}}">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <Border Style="{StaticResource RecentRow}" Tag="{Binding}" ToolTip="{Binding ToolTip}"
+                                                MouseLeftButtonUp="RecentServer_Click">
+                                            <Grid>
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="Auto" />
+                                                    <ColumnDefinition Width="*" />
+                                                    <ColumnDefinition Width="Auto" />
+                                                </Grid.ColumnDefinitions>
+                                                <Border Width="26" Height="26" CornerRadius="8"
+                                                        Background="{DynamicResource AccentSoftBrush}" VerticalAlignment="Center">
+                                                    <TextBlock Text="{Binding Initial}" FontSize="11.5" FontWeight="Bold"
+                                                               Foreground="{DynamicResource AccentTextBrush}"
+                                                               HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                                </Border>
+                                                <StackPanel Grid.Column="1" Margin="8,0,0,0" VerticalAlignment="Center">
+                                                    <TextBlock Text="{Binding Name}" FontSize="12.5" FontWeight="SemiBold"
+                                                               Foreground="{DynamicResource TextBrush}"
+                                                               TextTrimming="CharacterEllipsis" />
+                                                    <TextBlock Text="{Binding AddressText}" Style="{StaticResource CaptionText}"
+                                                               Margin="0,2,0,0" TextTrimming="CharacterEllipsis" />
+                                                </StackPanel>
+                                                <TextBlock Grid.Column="2" Text="加入" Style="{StaticResource CaptionText}"
+                                                           Foreground="{DynamicResource AccentTextBrush}"
+                                                           VerticalAlignment="Center" Margin="8,0,2,0" />
+                                            </Grid>
+                                        </Border>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+
+                            <TextBlock Text="{Binding RecentServersEmpty}" Style="{StaticResource MutedText}"
+                                       Margin="0,8,0,0" TextWrapping="Wrap"
+                                       Visibility="{Binding HasNoRecentServers, Converter={StaticResource BoolToVisibility}}" />
+                        </StackPanel>
+                    </Border>
+                </Grid>
+
+                <!-- 紧凑布局（单栏）：启动卡片从右下角移到这里，保证紧凑布局下仍能启动游戏 -->
+                <ContentControl Margin="0,14,0,0" HorizontalAlignment="Left" Width="360"
+                                Content="{Binding}" ContentTemplate="{StaticResource LaunchCardTemplate}"
+                                Visibility="{Binding ShowInlineLaunchCard, Converter={StaticResource BoolToVisibility}}" />
+            </StackPanel>
+        </ScrollViewer>
+
+        <!-- 右上：账户（有账户 → 打开账户页；无账户 → 添加账户；无账户悬停时出现「+」角标） -->
+        <Border x:Name="AccountCard" CornerRadius="14" Padding="10,8,16,8"
+                HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,26,28,0"
+                Cursor="Hand" MouseLeftButtonUp="Account_Click" ToolTip="{Binding AccountToolTip}">
+            <Border.Style>
+                <Style TargetType="Border" BasedOn="{StaticResource Card}">
+                    <Style.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
+                        </Trigger>
+                    </Style.Triggers>
+                </Style>
+            </Border.Style>
+            <StackPanel Orientation="Horizontal">
+                <Border Width="36" Height="36" CornerRadius="10" Background="{DynamicResource AccentSoftBrush}">
+                    <Grid>
+                        <TextBlock Text="{Binding AccountInitial}" Foreground="{DynamicResource AccentTextBrush}"
+                                   FontWeight="Bold" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        <Border CornerRadius="10" ClipToBounds="True">
+                            <Image Source="{Binding AccountAvatar}" Stretch="UniformToFill" />
+                        </Border>
+                        <!-- 没有账户时悬停出现的「+」角标：只有鼠标进入整张账户卡片时才显示 -->
+                        <Border Width="16" Height="16" CornerRadius="8"
+                                HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="0,0,-2,-2"
+                                Background="{DynamicResource AccentGradientBrush}"
+                                BorderBrush="{DynamicResource GlassStrongBrush}" BorderThickness="1"
+                                IsHitTestVisible="False">
+                            <Border.Style>
+                                <Style TargetType="Border">
+                                    <Setter Property="Opacity" Value="0" />
+                                    <Setter Property="Visibility"
+                                            Value="{Binding HasNoAccount, Converter={StaticResource BoolToVisibility}}" />
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding IsMouseOver, ElementName=AccountCard}" Value="True">
+                                            <Setter Property="Opacity" Value="1" />
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </Border.Style>
+                            <TextBlock Text="+" Foreground="White" FontSize="11" FontWeight="Bold"
+                                       HorizontalAlignment="Center" VerticalAlignment="Center" Margin="0,-1,0,0" />
+                        </Border>
+                    </Grid>
+                </Border>
+                <StackPanel Margin="10,0,0,0" VerticalAlignment="Center">
+                    <TextBlock Text="{Binding AccountName}" FontSize="12.5" FontWeight="SemiBold"
+                               Foreground="{DynamicResource TextBrush}" />
+                    <!-- 没有账户时整行隐藏（不再显示「启动时会提示添加」） -->
+                    <TextBlock Text="{Binding AccountType}" FontSize="10.5"
+                               Foreground="{DynamicResource FaintBrush}" Margin="0,2,0,0"
+                               Visibility="{Binding ShowAccountType, Converter={StaticResource BoolToVisibility}}" />
+                </StackPanel>
+            </StackPanel>
+        </Border>
+
+        <!-- 右下：最近版本 → 启动（标准布局；紧凑布局整块隐藏，启动卡片移到左栏底部） -->
+        <StackPanel x:Name="RightPanel" HorizontalAlignment="Right" VerticalAlignment="Bottom" Width="336" Margin="0,0,28,26"
+                    Visibility="{Binding ShowRightPanel, Converter={StaticResource BoolToVisibility}}">
+            <!-- 最近版本 -->
+            <Border Style="{StaticResource Card}" Margin="0,8,0,0" Padding="12,10"
+                    Visibility="{Binding ShowRecentInstances, Converter={StaticResource BoolToVisibility}}">
+                <StackPanel>
+                    <TextBlock Text="最近版本" Style="{StaticResource CaptionText}" />
+                    <ItemsControl ItemsSource="{Binding Recent}" Margin="0,6,0,0">
+                        <ItemsControl.ItemsPanel>
+                            <ItemsPanelTemplate>
+                                <StackPanel Orientation="Horizontal" />
+                            </ItemsPanelTemplate>
+                        </ItemsControl.ItemsPanel>
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <Border Width="34" Height="34" CornerRadius="10" Margin="0,0,8,0" Cursor="Hand"
+                                        Background="{DynamicResource AccentSoftBrush}" ToolTip="{Binding Name, StringFormat=点击直接启动「{0}」}"
+                                        Tag="{Binding}" MouseLeftButtonUp="Recent_Click">
+                                    <TextBlock Text="{Binding Initial}" Foreground="{DynamicResource AccentTextBrush}"
+                                               FontWeight="Bold" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                </Border>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                </StackPanel>
+            </Border>
+
+            <!-- 启动（标准布局的右下角卡片） -->
+            <ContentControl Margin="0,8,0,0"
+                            Content="{Binding}" ContentTemplate="{StaticResource LaunchCardTemplate}"
+                            Visibility="{Binding ShowRightLaunchCard, Converter={StaticResource BoolToVisibility}}" />
+        </StackPanel>
+    </Grid>
+</UserControl>

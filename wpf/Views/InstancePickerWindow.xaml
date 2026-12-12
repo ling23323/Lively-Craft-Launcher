@@ -1,0 +1,124 @@
+<Window x:Class="LivelyCraft.Views.InstancePickerWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="选择安装到哪个版本" Width="560" Height="520" WindowStartupLocation="CenterOwner"
+        Background="{DynamicResource WindowBgBrush}" FontFamily="Microsoft YaHei UI"
+        ResizeMode="NoResize" ShowInTaskbar="False">
+    <Window.Resources>
+        <!-- 版本列表：整行可点击选中，避免误用默认 ListBox 样式 -->
+        <Style x:Key="PickerList" TargetType="ListBox">
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="BorderThickness" Value="0" />
+            <Setter Property="ScrollViewer.HorizontalScrollBarVisibility" Value="Disabled" />
+            <Setter Property="ItemContainerStyle">
+                <Setter.Value>
+                    <Style TargetType="ListBoxItem">
+                        <Setter Property="Margin" Value="0,0,0,8" />
+                        <Setter Property="Padding" Value="0" />
+                        <Setter Property="Focusable" Value="True" />
+                        <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+                        <Setter Property="Cursor" Value="Hand" />
+                        <Setter Property="Template">
+                            <Setter.Value>
+                                <ControlTemplate TargetType="ListBoxItem">
+                                    <Border x:Name="bd" CornerRadius="12" Background="{DynamicResource SurfaceAltBrush}"
+                                            BorderBrush="Transparent" BorderThickness="1" Padding="12,10">
+                                        <ContentPresenter />
+                                    </Border>
+                                    <ControlTemplate.Triggers>
+                                        <Trigger Property="IsMouseOver" Value="True">
+                                            <Setter TargetName="bd" Property="Background" Value="{DynamicResource HoverBrush}" />
+                                        </Trigger>
+                                        <Trigger Property="IsSelected" Value="True">
+                                            <Setter TargetName="bd" Property="Background" Value="{DynamicResource AccentSoftBrush}" />
+                                            <Setter TargetName="bd" Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
+                                        </Trigger>
+                                    </ControlTemplate.Triggers>
+                                </ControlTemplate>
+                            </Setter.Value>
+                        </Setter>
+                    </Style>
+                </Setter.Value>
+            </Setter>
+        </Style>
+    </Window.Resources>
+
+    <Grid Margin="22">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <!-- 页头 -->
+        <StackPanel>
+            <TextBlock Text="选择安装到哪个版本" Style="{StaticResource H1Text}" FontSize="21" />
+            <TextBlock Text="安装只会写入所选版本的目录，不会切换启动器当前使用的版本。"
+                       Style="{StaticResource MutedText}" Margin="0,6,0,0" TextWrapping="Wrap" />
+        </StackPanel>
+
+        <!-- 版本列表 / 空态 -->
+        <Grid Grid.Row="1" Margin="0,14,0,0">
+            <ListBox x:Name="InstanceList" Style="{StaticResource PickerList}"
+                     SelectionMode="Single"
+                     SelectionChanged="InstanceList_SelectionChanged"
+                     MouseDoubleClick="InstanceList_MouseDoubleClick">
+                <ListBox.ItemTemplate>
+                    <DataTemplate>
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+
+                            <StackPanel>
+                                <TextBlock Text="{Binding Name}" FontSize="13.5" FontWeight="SemiBold"
+                                           Foreground="{DynamicResource TextBrush}" TextTrimming="CharacterEllipsis" />
+                                <TextBlock Text="{Binding Summary}" Style="{StaticResource CaptionText}" Margin="0,3,0,0" />
+                                <TextBlock Text="{Binding InstancePath}" Style="{StaticResource CaptionText}" Margin="0,2,0,0"
+                                           TextTrimming="CharacterEllipsis" ToolTip="{Binding InstancePath}" />
+                            </StackPanel>
+
+                            <!-- 页面当前目标版本（弹窗默认选中项） -->
+                            <Border Grid.Column="1" Style="{StaticResource AccentBadge}"
+                                    VerticalAlignment="Center" Margin="10,0,0,0"
+                                    Visibility="{Binding IsDefault, Converter={StaticResource BoolToVisibility}}">
+                                <TextBlock Text="当前目标" />
+                            </Border>
+                        </Grid>
+                    </DataTemplate>
+                </ListBox.ItemTemplate>
+            </ListBox>
+
+            <!-- 空态：还没有任何版本 -->
+            <StackPanel x:Name="EmptyPanel" VerticalAlignment="Center" HorizontalAlignment="Center"
+                        Visibility="Collapsed">
+                <Border Width="46" Height="46" CornerRadius="14" HorizontalAlignment="Center"
+                        Background="{DynamicResource SurfaceAltBrush}">
+                    <TextBlock Text="＋" FontSize="18" HorizontalAlignment="Center" VerticalAlignment="Center"
+                               Foreground="{DynamicResource FaintBrush}" />
+                </Border>
+                <TextBlock Text="还没有版本，请先创建" Style="{StaticResource H2Text}" HorizontalAlignment="Center"
+                           Margin="0,12,0,0" />
+                <TextBlock Text="先在左侧「版本」页新建一个版本，再回来安装资源。"
+                           Style="{StaticResource MutedText}" HorizontalAlignment="Center"
+                           Margin="0,6,0,0" TextWrapping="Wrap" MaxWidth="360" TextAlignment="Center" />
+            </StackPanel>
+        </Grid>
+
+        <!-- 底部按钮 -->
+        <Grid Grid.Row="2" Margin="0,14,0,0">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <TextBlock x:Name="DoubleClickHint" Text="双击版本可直接安装到此版本。" Style="{StaticResource CaptionText}"
+                       VerticalAlignment="Center" TextWrapping="Wrap" />
+            <StackPanel Grid.Column="1" Orientation="Horizontal">
+                <Button Content="取消" Style="{StaticResource GhostButton}" Click="Cancel_Click" />
+                <Button x:Name="InstallButton" Content="安装到此版本" Style="{StaticResource PrimaryButton}"
+                        Margin="8,0,0,0" Click="Install_Click" IsEnabled="False" />
+            </StackPanel>
+        </Grid>
+    </Grid>
+</Window>

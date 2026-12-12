@@ -1,0 +1,283 @@
+<Window x:Class="LivelyCraft.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:shell="clr-namespace:System.Windows.Shell;assembly=PresentationFramework"
+        Title="Lively Craft Launcher"
+        Width="1000" Height="660" MinWidth="900" MinHeight="600"
+        WindowStyle="None" ResizeMode="CanResizeWithGrip" WindowStartupLocation="CenterScreen"
+        Icon="/Assets/app.ico"
+        AllowDrop="True" DragOver="Window_DragOver" DragLeave="Window_DragLeave" Drop="Window_Drop"
+        Background="{DynamicResource WindowBgBrush}"
+        FontFamily="Microsoft YaHei UI, Segoe UI"
+        PreviewKeyDown="Window_PreviewKeyDown">
+    <Window.Resources>
+        <!-- 应用内模态层（LCML 风格）的压暗背景：深色半透明，深浅主题下都能把居中的玻璃卡片托出来 -->
+        <SolidColorBrush x:Key="ModalDimBrush" Color="#99000000" />
+    </Window.Resources>
+
+    <shell:WindowChrome.WindowChrome>
+        <!-- 无边框主窗口圆角：Windows 11 由 DWM 直接裁剪（见 MainWindow.xaml.cs），旧系统由内容层裁剪兜底 -->
+        <shell:WindowChrome CaptionHeight="0" ResizeBorderThickness="6" CornerRadius="12" GlassFrameThickness="0" />
+    </shell:WindowChrome.WindowChrome>
+
+    <!-- 内容层：圆角与 WindowChrome.CornerRadius 保持一致；代码里按窗口尺寸设置圆角裁剪 -->
+    <Border x:Name="WindowSurface" CornerRadius="12" Background="{DynamicResource WindowBgBrush}">
+        <Grid>
+            <Grid.RowDefinitions>
+                <RowDefinition Height="46" />
+                <RowDefinition Height="50" />
+                <RowDefinition Height="*" />
+                <RowDefinition Height="28" />
+            </Grid.RowDefinitions>
+
+            <!-- 自定义背景图（设置 → 外观 → 背景：跟随主题 / 纯色 / 图片） -->
+            <Image x:Name="BackdropImage" Grid.RowSpan="4" Stretch="UniformToFill" Opacity="0.30"
+                   IsHitTestVisible="False" Visibility="Collapsed" />
+            <!-- 背景蒙层：保证深色 / 浅色主题下文字对比度 -->
+            <Rectangle x:Name="BackdropVeil" Grid.RowSpan="4" Fill="{DynamicResource WindowBgBrush}"
+                       Opacity="0.55" IsHitTestVisible="False" Visibility="Collapsed" />
+
+            <!-- 标题栏 -->
+            <Grid Grid.Row="0" Background="{DynamicResource GlassBrush}" MouseLeftButtonDown="TitleBar_MouseLeftButtonDown">
+                <Border BorderBrush="{DynamicResource LineBrush}" BorderThickness="0,0,0,1" />
+                <Grid Margin="16,0,8,0">
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                        <TextBlock Text="{Binding PageTitle}" FontSize="12.5" FontWeight="Bold"
+                                   Foreground="{DynamicResource TextSecondaryBrush}" VerticalAlignment="Center" />
+                        <TextBlock Text="{Binding Crumb}" FontSize="12" Foreground="{DynamicResource MutedBrush}"
+                                   Margin="10,0,0,0" VerticalAlignment="Center" />
+                    </StackPanel>
+                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
+                        <Button Content="—" Style="{StaticResource GhostButton}" Width="38" Height="32" Click="Minimize_Click" />
+                        <Button x:Name="MaxButton" Content="□" Style="{StaticResource GhostButton}" Width="38" Height="32" Click="Maximize_Click" />
+                        <Button Content="×" Style="{StaticResource GhostButton}" Width="38" Height="32" Click="Close_Click" />
+                    </StackPanel>
+                </Grid>
+            </Grid>
+
+            <!-- 顶部导航 -->
+            <Grid Grid.Row="1" Background="{DynamicResource GlassBrush}">
+                <Border BorderBrush="{DynamicResource LineBrush}" BorderThickness="0,0,0,1" />
+                <Grid Margin="16,0">
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                        <Border Width="26" Height="26" CornerRadius="8" Background="{DynamicResource AccentGradientBrush}">
+                            <TextBlock Text="L" Foreground="White" FontSize="14" FontWeight="Bold" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        </Border>
+                        <TextBlock Text="Lively Craft" FontSize="13.5" FontWeight="Bold" Margin="9,0,0,0"
+                                   Foreground="{DynamicResource TextBrush}" VerticalAlignment="Center" />
+                        <TextBlock Text="LAUNCHER" FontSize="9" Margin="6,0,0,0" Foreground="{DynamicResource FaintBrush}"
+                                   VerticalAlignment="Center" />
+                        <Border Width="1" Height="22" Background="{DynamicResource LineBrush}" Margin="14,0" />
+                        <ItemsControl ItemsSource="{Binding NavItems}">
+                            <ItemsControl.ItemsPanel>
+                                <ItemsPanelTemplate>
+                                    <StackPanel Orientation="Horizontal" />
+                                </ItemsPanelTemplate>
+                            </ItemsControl.ItemsPanel>
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <RadioButton Content="{Binding Label}" Tag="{Binding}" GroupName="TopNav"
+                                                 IsChecked="{Binding IsSelected, Mode=OneWay}"
+                                                 Style="{StaticResource TopNavButton}" Margin="2,0"
+                                                 Click="TopNav_Click" />
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </StackPanel>
+                </Grid>
+            </Grid>
+
+            <!-- 主体 -->
+            <Grid Grid.Row="2">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" />
+                </Grid.ColumnDefinitions>
+
+                <!-- 子菜单 -->
+                <Border Grid.Column="0" Width="198" Background="{DynamicResource GlassBrush}"
+                        BorderBrush="{DynamicResource LineBrush}" BorderThickness="0,0,1,0"
+                        Visibility="{Binding HasSubNav, Converter={StaticResource BoolToVisibility}}">
+                    <DockPanel Margin="10,14,10,12">
+                        <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Margin="8,0,8,10">
+                            <TextBlock Text="{Binding PageTitle}" FontSize="10.5" FontWeight="Bold"
+                                       Foreground="{DynamicResource FaintBrush}" />
+                        </StackPanel>
+                        <Button DockPanel.Dock="Bottom" Content="⤓ 下载任务" Style="{StaticResource GhostButton}"
+                                Height="34" Margin="0,10,0,0" HorizontalAlignment="Stretch"
+                                Visibility="{Binding IsDownloadPage, Converter={StaticResource BoolToVisibility}}"
+                                Click="DownloadTasksNav_Click" ToolTip="打开下载任务列表" />
+                        <ItemsControl ItemsSource="{Binding SubItems}">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <RadioButton Content="{Binding Label}" Tag="{Binding}" GroupName="SubNav" IsChecked="{Binding IsSelected, Mode=OneWay}"
+                                                 Style="{StaticResource SubNavButton}" Margin="0,1"
+                                                 Click="SubNav_Click" />
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </DockPanel>
+                </Border>
+
+                <!-- 内容 -->
+                <ContentControl x:Name="ContentHost" Grid.Column="1" Content="{Binding CurrentView}"
+                                Background="{DynamicResource WindowBgBrush}"
+                                HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch">
+                    <ContentControl.RenderTransform>
+                        <TranslateTransform Y="0" />
+                    </ContentControl.RenderTransform>
+                </ContentControl>
+            </Grid>
+
+            <!-- 全局进度卡片：启动 / 安装 / 修复等跨页面任务的左下角进度，浮在状态栏上方；不参与命中测试 -->
+            <Border x:Name="GlobalProgressCard" Grid.Row="2" Panel.ZIndex="60"
+                    HorizontalAlignment="Left" VerticalAlignment="Bottom"
+                    Width="246" Margin="16,0,0,12" Padding="12,9,12,10"
+                    CornerRadius="12" SnapsToDevicePixels="True"
+                    Background="{DynamicResource GlassStrongBrush}"
+                    BorderBrush="{DynamicResource GlassBorderBrush}" BorderThickness="1"
+                    IsHitTestVisible="True" Cursor="Hand" MouseLeftButtonUp="GlobalProgressCard_MouseLeftButtonUp" Visibility="Collapsed" Opacity="0"
+                    RenderTransformOrigin="0.5,1">
+                <Border.RenderTransform>
+                    <TranslateTransform x:Name="GlobalProgressSlide" Y="8" />
+                </Border.RenderTransform>
+                <Border.Effect>
+                    <DropShadowEffect BlurRadius="16" ShadowDepth="3" Direction="270" Color="#22111114" Opacity="0.35" />
+                </Border.Effect>
+                <StackPanel>
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock x:Name="GlobalProgressTitle" FontSize="11.5" FontWeight="SemiBold"
+                                   Foreground="{DynamicResource TextBrush}" TextTrimming="CharacterEllipsis"
+                                   VerticalAlignment="Center" />
+                        <TextBlock x:Name="GlobalProgressPercent" Grid.Column="1" FontSize="11.5" FontWeight="SemiBold"
+                                   Foreground="{DynamicResource AccentTextBrush}" Margin="10,0,0,0"
+                                   VerticalAlignment="Center" />
+                    </Grid>
+                    <ProgressBar x:Name="GlobalProgressBar" Style="{StaticResource GlassProgressBar}"
+                                 Height="4" Margin="0,6,0,0" Minimum="0" Maximum="100" Value="0" />
+                    <TextBlock x:Name="GlobalProgressDetail" FontSize="10.5" Margin="0,4,0,0"
+                               Foreground="{DynamicResource MutedBrush}" TextTrimming="CharacterEllipsis" />
+                </StackPanel>
+            </Border>
+
+            <!-- 轻量 toast：拖拽导入等操作结果自动消失（不阻塞输入、不弹窗）；多条时替换文字并重新计时 -->
+            <Border x:Name="ToastCard" Grid.Row="2" Panel.ZIndex="70"
+                    HorizontalAlignment="Right" VerticalAlignment="Bottom"
+                    MaxWidth="430" Margin="0,0,16,12" Padding="14,10"
+                    CornerRadius="12" SnapsToDevicePixels="True"
+                    Background="{DynamicResource GlassStrongBrush}"
+                    BorderBrush="{DynamicResource GlassBorderBrush}" BorderThickness="1"
+                    IsHitTestVisible="True" Cursor="Hand" MouseLeftButtonUp="GlobalProgressCard_MouseLeftButtonUp" Visibility="Collapsed" Opacity="0"
+                    RenderTransformOrigin="0.5,1">
+                <Border.RenderTransform>
+                    <TranslateTransform x:Name="ToastSlide" Y="10" />
+                </Border.RenderTransform>
+                <Border.Effect>
+                    <DropShadowEffect BlurRadius="18" ShadowDepth="4" Direction="270" Color="#22111114" Opacity="0.35" />
+                </Border.Effect>
+                <StackPanel Orientation="Horizontal">
+                    <TextBlock x:Name="ToastIcon" Text="✔" FontSize="13" FontWeight="Bold"
+                               Foreground="{DynamicResource GreenBrush}" VerticalAlignment="Top" Margin="0,1,8,0" />
+                    <TextBlock x:Name="ToastText" FontSize="12" Foreground="{DynamicResource TextBrush}"
+                               TextWrapping="Wrap" MaxWidth="380" MaxHeight="120" TextTrimming="CharacterEllipsis" />
+                </StackPanel>
+            </Border>
+
+            <!-- 应用内模态层（LCML 风格）：整窗压暗 + 居中玻璃卡片；层级在页面内容之上、toast 之下。
+                 内容由 MainWindow.ShowModal(UserControl, title) 注入；Esc / 关闭按钮 / 点击遮罩空白处关闭。 -->
+            <Border x:Name="ModalOverlay" Grid.RowSpan="4" Panel.ZIndex="68"
+                    Background="{DynamicResource ModalDimBrush}" Opacity="0" Visibility="Collapsed"
+                    MouseLeftButtonDown="ModalOverlay_MouseLeftButtonDown">
+                <Border x:Name="ModalCard" HorizontalAlignment="Center" VerticalAlignment="Center"
+                        MinWidth="360" MaxWidth="940" MaxHeight="780"
+                        CornerRadius="18" SnapsToDevicePixels="True"
+                        Background="{DynamicResource GlassStrongBrush}"
+                        BorderBrush="{DynamicResource GlassBorderBrush}" BorderThickness="1"
+                        RenderTransformOrigin="0.5,0.5">
+                    <Border.RenderTransform>
+                        <ScaleTransform x:Name="ModalCardScale" ScaleX="0.97" ScaleY="0.97" />
+                    </Border.RenderTransform>
+                    <Border.Effect>
+                        <DropShadowEffect BlurRadius="28" ShadowDepth="6" Direction="270" Color="#55111114" Opacity="0.5" />
+                    </Border.Effect>
+                    <Grid>
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="*" />
+                        </Grid.RowDefinitions>
+
+                        <!-- 卡片头：标题 + 关闭；无标题时只保留关闭按钮 -->
+                        <Grid Margin="20,13,12,0">
+                            <TextBlock x:Name="ModalTitle" Style="{StaticResource H2Text}" FontSize="15"
+                                       Margin="0,0,44,0" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"
+                                       Visibility="Collapsed" />
+                            <Button Content="×" Style="{StaticResource GhostButton}" Width="34" Height="30"
+                                    HorizontalAlignment="Right" VerticalAlignment="Center"
+                                    ToolTip="关闭（Esc）" Click="ModalClose_Click" />
+                        </Grid>
+
+                        <!-- 内容区：可滚动，避免启动失败报告等长内容把卡片撑出屏幕 -->
+                        <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto"
+                                      HorizontalScrollBarVisibility="Disabled">
+                            <ContentControl x:Name="ModalContentHost" Margin="20,6,20,18"
+                                            HorizontalContentAlignment="Stretch"
+                                            VerticalContentAlignment="Top" />
+                        </ScrollViewer>
+                    </Grid>
+                </Border>
+            </Border>
+
+            <!-- 状态栏 -->
+            <Grid Grid.Row="3" Background="{DynamicResource GlassBrush}">
+                <Border BorderBrush="{DynamicResource LineBrush}" BorderThickness="0,1,0,0" />
+                <Grid Margin="16,0">
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                        <Ellipse x:Name="StatusDot" Width="6" Height="6" Fill="{DynamicResource GreenBrush}" />
+                        <TextBlock x:Name="JavaStatus" Text="检测 Java 中…" FontSize="11"
+                                   Foreground="{DynamicResource FaintBrush}" Margin="16,0,0,0" />
+                    </StackPanel>
+                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
+                        <TextBlock Text="当前：" FontSize="11" Foreground="{DynamicResource FaintBrush}" VerticalAlignment="Center" />
+                        <TextBlock Text="{Binding InstanceName}" FontSize="11" Foreground="{DynamicResource MutedBrush}"
+                                   ToolTip="当前活动版本" VerticalAlignment="Center" />
+                        <TextBlock Text=" · " FontSize="11" Foreground="{DynamicResource FaintBrush}" VerticalAlignment="Center" />
+                        <TextBlock Text="{Binding AccountName}" FontSize="11" Foreground="{DynamicResource MutedBrush}"
+                                   ToolTip="当前账户" VerticalAlignment="Center" />
+                        <Border Width="1" Height="10" Background="{DynamicResource LineBrush}" Margin="12,0" VerticalAlignment="Center" />
+                        <TextBlock x:Name="VersionStatus" Text="Lively Craft Launcher" FontSize="11"
+                                   Foreground="{DynamicResource FaintBrush}" VerticalAlignment="Center" />
+                    </StackPanel>
+                </Grid>
+            </Grid>
+
+            <!-- 拖拽导入提示层：整窗蒙层 + 居中玻璃卡片；不参与命中测试，拖放照常工作 -->
+            <Border x:Name="DropOverlay" Grid.RowSpan="4" Panel.ZIndex="99" Visibility="Collapsed"
+                    IsHitTestVisible="False" Background="{DynamicResource WindowBgBrush}" Opacity="0.72">
+                <Border x:Name="DropOverlayCard" Style="{StaticResource Card}" Padding="28"
+                        HorizontalAlignment="Center" VerticalAlignment="Center"
+                        RenderTransformOrigin="0.5,0.5" Opacity="0">
+                    <Border.RenderTransform>
+                        <ScaleTransform x:Name="DropOverlayScale" ScaleX="0.96" ScaleY="0.96" />
+                    </Border.RenderTransform>
+                    <StackPanel>
+                        <TextBlock Text="⇩" FontSize="40" FontWeight="Bold" HorizontalAlignment="Center"
+                                   Foreground="{DynamicResource AccentBrush}" />
+                        <TextBlock Text="松开导入" FontSize="20" FontWeight="Bold" HorizontalAlignment="Center"
+                                   Foreground="{DynamicResource TextBrush}" Margin="0,6,0,0" />
+                        <TextBlock x:Name="DropOverlayText" Text="导入到「当前版本」的 mods 目录"
+                                   FontSize="12" HorizontalAlignment="Center" TextAlignment="Center"
+                                   TextWrapping="Wrap" MaxWidth="300" Margin="0,8,0,0"
+                                   Foreground="{DynamicResource MutedBrush}" />
+                        <TextBlock Text="支持 .jar 模组与 .mrpack 整合包" FontSize="10.5"
+                                   HorizontalAlignment="Center" Margin="0,10,0,0"
+                                   Foreground="{DynamicResource FaintBrush}" />
+                    </StackPanel>
+                </Border>
+            </Border>
+        </Grid>
+    </Border>
+</Window>

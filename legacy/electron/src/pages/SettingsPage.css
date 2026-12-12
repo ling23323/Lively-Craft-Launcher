@@ -1,0 +1,471 @@
+/* ============================================================
+   设置页 · SettingsPage
+   左侧 180px 分组导航（sticky）+ 右侧内容卡
+   ============================================================ */
+
+.set-layout {
+  display: grid;
+  grid-template-columns: 180px minmax(0, 1fr);
+  gap: 18px;
+  align-items: start;
+}
+.set-layout--solo {
+  grid-template-columns: minmax(0, 1fr);
+}
+.set-layout--solo .set-grouphead__title {
+  display: none;
+}
+
+/* ---------- 分组导航 ---------- */
+.set-nav {
+  position: sticky;
+  top: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+}
+.set-nav__item {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  width: 100%;
+  height: 36px;
+  padding: 0 10px;
+  border-radius: 9px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--text-3);
+  text-align: left;
+  transition: background var(--dur) var(--ease), color var(--dur) var(--ease);
+}
+.set-nav__item svg {
+  flex: none;
+  opacity: 0.85;
+}
+.set-nav__item:hover {
+  background: var(--surface-2);
+  color: var(--text-2);
+}
+.set-nav__item[data-active="true"] {
+  background: var(--accent-soft);
+  color: var(--accent-text);
+}
+.set-nav__item[data-active="true"] svg {
+  opacity: 1;
+}
+.set-nav__foot {
+  margin-top: 8px;
+  padding: 10px 8px 4px;
+  border-top: 1px solid var(--border);
+  font-size: 10.5px;
+  line-height: 1.6;
+  color: var(--text-4);
+}
+
+/* ---------- 内容区 ---------- */
+.set-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-width: 0;
+}
+.set-grouphead {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  min-width: 0;
+}
+.set-grouphead__title {
+  font-size: 17px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  flex: none;
+}
+.set-grouphead__desc {
+  font-size: 12px;
+  color: var(--text-3);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* ---------- 卡片头 ---------- */
+.set-cardhead {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 1px 0 13px;
+  border-bottom: 1px solid var(--border);
+}
+.set-cardhead__title {
+  font-size: 13px;
+  font-weight: 700;
+  flex: none;
+}
+.set-cardhead__desc {
+  margin-left: auto;
+  font-size: 11.5px;
+  color: var(--text-3);
+  text-align: right;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* ---------- 控件宽度 ---------- */
+.set-control {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.set-control--slider {
+  width: 320px;
+}
+.set-range {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  width: 100%;
+}
+.set-range .slider {
+  flex: 1;
+  min-width: 0;
+}
+.set-range__val {
+  flex: none;
+  min-width: 66px;
+  text-align: right;
+  font-size: 12px;
+  color: var(--text-2);
+}
+.set-input {
+  width: 320px;
+}
+.set-input--client {
+  width: 300px;
+}
+.set-select {
+  width: 160px;
+}
+.set-num {
+  width: 82px;
+  text-align: center;
+}
+.set-editcol {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: 420px;
+}
+.set-textarea {
+  width: 100%;
+  min-height: 86px;
+  padding: 9px 11px;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  color: var(--text);
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  line-height: 1.6;
+  outline: none;
+  resize: vertical;
+  transition: border-color var(--dur), background var(--dur), box-shadow var(--dur);
+}
+.set-textarea::placeholder {
+  color: var(--text-4);
+}
+.set-textarea:focus {
+  border-color: var(--accent);
+  background: var(--surface-3);
+  box-shadow: 0 0 0 3px var(--accent-softer);
+}
+
+/* ---------- Java 运行时 ---------- */
+.set-block {
+  padding: 14px 0;
+  border-bottom: 1px solid var(--border);
+}
+.set-block__head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 10px;
+}
+.set-block__title {
+  font-size: 13px;
+  font-weight: 600;
+}
+.set-block__desc {
+  max-width: 540px;
+  margin-top: 3px;
+  font-size: 12px;
+  line-height: 1.55;
+  color: var(--text-3);
+}
+.set-javalist {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+.set-java {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  width: 100%;
+  padding: 9px 12px;
+  border-radius: var(--radius);
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  text-align: left;
+  transition: background var(--dur) var(--ease), border-color var(--dur) var(--ease);
+}
+.set-java:hover {
+  background: var(--surface-3);
+  border-color: var(--border-strong);
+}
+.set-java[data-active="true"] {
+  border-color: var(--accent);
+  background: var(--accent-softer);
+}
+.set-java__radio {
+  display: grid;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  flex: none;
+  border-radius: 50%;
+  border: 1px solid var(--border-strong);
+  color: var(--accent-text);
+  transition: border-color var(--dur), background var(--dur);
+}
+.set-java[data-active="true"] .set-java__radio {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+.set-java__ver {
+  font-size: 12.5px;
+  font-weight: 700;
+  flex: none;
+}
+.set-java__meta {
+  font-size: 11.5px;
+  color: var(--text-3);
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.set-java__path {
+  display: block;
+  margin-top: 2px;
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  color: var(--text-3);
+}
+.set-block__tip {
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+  margin-top: 10px;
+  padding: 8px 10px;
+  border-radius: 9px;
+  background: var(--surface-2);
+  font-size: 11.5px;
+  line-height: 1.6;
+  color: var(--text-3);
+}
+.set-block__tip svg {
+  flex: none;
+  margin-top: 2px;
+  color: var(--accent-text);
+}
+
+/* ---------- 下载源 ---------- */
+.set-source {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+
+/* ---------- 账户 ---------- */
+.set-apply {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+/* ---------- 数据路径 ---------- */
+.set-path {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 8px;
+  max-width: 420px;
+}
+.set-path__value {
+  display: block;
+  max-width: 420px;
+  padding: 7px 10px;
+  border-radius: 9px;
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--text-2);
+  text-align: left;
+  word-break: break-all;
+}
+
+/* ---------- 提示条 ---------- */
+.set-notice {
+  padding-top: 14px;
+}
+
+/* ---------- 关于 ---------- */
+.set-about {
+  display: flex;
+  align-items: flex-start;
+  gap: 15px;
+  padding: 2px 0 16px;
+  border-bottom: 1px solid var(--border);
+}
+.set-about__title {
+  font-family: var(--font-display);
+  font-size: 19px;
+  font-weight: 800;
+  letter-spacing: -0.015em;
+}
+.set-about__desc {
+  max-width: 600px;
+  margin: 7px 0 0;
+  font-size: 12px;
+  line-height: 1.7;
+  color: var(--text-3);
+}
+.set-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  justify-content: flex-end;
+}
+.set-tech {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px 22px;
+  width: 100%;
+  max-width: 560px;
+}
+.set-tech__item {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  min-width: 0;
+  font-size: 11.5px;
+}
+.set-tech__k {
+  color: var(--text-3);
+  flex: none;
+}
+.set-tech__v {
+  font-family: var(--font-mono);
+  color: var(--text-2);
+  min-width: 0;
+}
+.set-tech__item .set-tech__v {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* ---------- 窄窗口（1280 及以下） ---------- */
+@media (max-width: 1320px) {
+  .set-control--slider {
+    width: 280px;
+  }
+  .set-editcol {
+    width: 360px;
+  }
+  .set-input {
+    width: 280px;
+  }
+  .set-input--client {
+    width: 260px;
+  }
+  .set-path,
+  .set-path__value {
+    max-width: 340px;
+  }
+  .set-tech {
+    max-width: 480px;
+  }
+}
+
+/* ============================================================
+   外观 · 界面缩放
+   外观页把 --ui-scale 写到 :root（0.8 – 1.2），这里统一用 zoom 应用，
+   规则集中在本文件，不依赖 global.css 的改动。
+   ============================================================ */
+:root {
+  --ui-scale: 1;
+}
+
+#root {
+  zoom: var(--ui-scale, 1);
+}
+
+/* ============================================================
+   外观 · 紧凑列表
+   开启后 :root 带上 data-compact="true"，在各页面公共列表行上收窄
+   行高与内边距；选择器带 :root 前缀，避免和原样式依赖加载顺序。
+   ============================================================ */
+:root[data-compact="true"] .list-row {
+  padding: 8px 12px;
+  gap: 10px;
+}
+:root[data-compact="true"] .inst-row {
+  padding: 6px 10px;
+  gap: 9px;
+}
+:root[data-compact="true"] .inst-row__cover {
+  width: 36px;
+  height: 36px;
+  border-radius: 9px;
+}
+:root[data-compact="true"] .inst-row__foot {
+  margin-top: 2px;
+}
+:root[data-compact="true"] .mods__row {
+  padding: 6px 12px;
+}
+:root[data-compact="true"] .mods__head {
+  padding: 7px 12px;
+}
+:root[data-compact="true"] .save-row {
+  padding: 7px 12px;
+}
+:root[data-compact="true"] .acc-item {
+  padding: 6px 8px 6px 9px;
+}
+:root[data-compact="true"] .asset-card {
+  padding: 7px 9px;
+}
+:root[data-compact="true"] .set-java {
+  padding: 7px 10px;
+}
+:root[data-compact="true"] .subnav__item {
+  height: 30px;
+}
+:root[data-compact="true"] .topnav__item {
+  height: 30px;
+}
+:root[data-compact="true"] .popover__row {
+  padding: 5px 9px;
+}

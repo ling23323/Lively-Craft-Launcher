@@ -1,0 +1,228 @@
+<UserControl x:Class="LivelyCraft.Views.DownloadTasksView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             Background="Transparent">
+    <UserControl.Resources>
+        <Style TargetType="ScrollBar" BasedOn="{StaticResource ThinScrollBar}" />
+
+        <!-- 状态徽标：进行中 / 已完成 / 失败 / 已取消 -->
+        <Style x:Key="TaskStatusBadge" TargetType="Border" BasedOn="{StaticResource Badge}">
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding Status}" Value="running">
+                    <Setter Property="Background" Value="{DynamicResource AccentSoftBrush}" />
+                    <Setter Property="TextElement.Foreground" Value="{DynamicResource AccentTextBrush}" />
+                </DataTrigger>
+                <DataTrigger Binding="{Binding Status}" Value="done">
+                    <Setter Property="Background" Value="{DynamicResource GreenSoftBrush}" />
+                    <Setter Property="TextElement.Foreground" Value="{DynamicResource GreenBrush}" />
+                </DataTrigger>
+                <DataTrigger Binding="{Binding Status}" Value="failed">
+                    <Setter Property="Background" Value="{DynamicResource RedSoftBrush}" />
+                    <Setter Property="TextElement.Foreground" Value="{DynamicResource RedBrush}" />
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
+
+        <!-- 行首状态图标（↓ / ✔ / ! / —） -->
+        <Style x:Key="TaskStatusIcon" TargetType="Border">
+            <Setter Property="Width" Value="34" />
+            <Setter Property="Height" Value="34" />
+            <Setter Property="CornerRadius" Value="11" />
+            <Setter Property="VerticalAlignment" Value="Top" />
+            <Setter Property="Background" Value="{DynamicResource SurfaceAltBrush}" />
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding Status}" Value="running">
+                    <Setter Property="Background" Value="{DynamicResource AccentSoftBrush}" />
+                </DataTrigger>
+                <DataTrigger Binding="{Binding Status}" Value="done">
+                    <Setter Property="Background" Value="{DynamicResource GreenSoftBrush}" />
+                </DataTrigger>
+                <DataTrigger Binding="{Binding Status}" Value="failed">
+                    <Setter Property="Background" Value="{DynamicResource RedSoftBrush}" />
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
+
+        <Style x:Key="TaskStatusGlyph" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="15" />
+            <Setter Property="FontWeight" Value="Bold" />
+            <Setter Property="HorizontalAlignment" Value="Center" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+            <Setter Property="Foreground" Value="{DynamicResource FaintBrush}" />
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding Status}" Value="running">
+                    <Setter Property="Foreground" Value="{DynamicResource AccentTextBrush}" />
+                </DataTrigger>
+                <DataTrigger Binding="{Binding Status}" Value="done">
+                    <Setter Property="Foreground" Value="{DynamicResource GreenBrush}" />
+                </DataTrigger>
+                <DataTrigger Binding="{Binding Status}" Value="failed">
+                    <Setter Property="Foreground" Value="{DynamicResource RedBrush}" />
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
+
+        <!-- 进度条：按任务状态换颜色（进行中强调色 / 完成绿 / 失败红 / 取消灰） -->
+        <Style x:Key="TaskProgressBar" TargetType="ProgressBar" BasedOn="{StaticResource GlassProgressBar}">
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding Status}" Value="done">
+                    <Setter Property="Foreground" Value="{DynamicResource GreenBrush}" />
+                </DataTrigger>
+                <DataTrigger Binding="{Binding Status}" Value="failed">
+                    <Setter Property="Foreground" Value="{DynamicResource RedBrush}" />
+                </DataTrigger>
+                <DataTrigger Binding="{Binding Status}" Value="cancelled">
+                    <Setter Property="Foreground" Value="{DynamicResource FaintBrush}" />
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
+
+        <!-- 细节：失败时用红色，其余为普通说明文字 -->
+        <Style x:Key="TaskDetailText" TargetType="TextBlock" BasedOn="{StaticResource CaptionText}">
+            <Setter Property="TextWrapping" Value="Wrap" />
+            <Setter Property="Margin" Value="0,6,0,0" />
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding Status}" Value="failed">
+                    <Setter Property="Foreground" Value="{DynamicResource RedBrush}" />
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
+    </UserControl.Resources>
+
+    <Grid Margin="24">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+        </Grid.RowDefinitions>
+
+        <!-- 页头：标题 + 说明 + 操作 -->
+        <Grid>
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+
+            <StackPanel>
+                <TextBlock Text="下载任务" Style="{StaticResource H1Text}" />
+                <TextBlock Text="进行中与已结束的游戏版本下载 / 安装任务：实时进度、下载速度与结果。失败的任务可以重试或打开日志，进行中的任务可以取消。"
+                           Style="{StaticResource BodyText}" Margin="0,6,0,0" TextWrapping="Wrap" />
+            </StackPanel>
+
+            <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Top" Margin="12,0,0,0">
+                <Button Content="清除已结束" Style="{StaticResource SecondaryButton}" Height="32" Padding="12,0"
+                        Margin="8,0,0,0" Click="ClearFinished_Click" IsEnabled="{Binding HasFinished}"
+                        ToolTip="移除已完成 / 失败 / 已取消的任务记录；进行中的任务不受影响。" />
+            </StackPanel>
+        </Grid>
+
+        <!-- 摘要：共 N 个任务 · 进行中 / 已完成 / 失败 / 已取消 -->
+        <TextBlock Grid.Row="1" Text="{Binding SummaryText}" Style="{StaticResource CaptionText}" Margin="0,10,0,0"
+                   Visibility="{Binding HasTasks, Converter={StaticResource BoolToVisibility}}" />
+
+        <!-- 任务列表 / 空态 -->
+        <Grid Grid.Row="2" Margin="0,12,0,0">
+            <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
+                          Padding="0,0,6,0"
+                          Visibility="{Binding HasTasks, Converter={StaticResource BoolToVisibility}}">
+                <ItemsControl ItemsSource="{Binding Tasks}">
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate>
+                            <Border CornerRadius="12" Padding="14,12" Margin="0,0,0,8"
+                                    Background="{DynamicResource PanelOpacityBrush}"
+                                    BorderBrush="{DynamicResource LineBrush}" BorderThickness="1">
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+
+                                    <!-- 状态图标 -->
+                                    <Border Style="{StaticResource TaskStatusIcon}">
+                                        <TextBlock Text="{Binding StatusGlyph}" Style="{StaticResource TaskStatusGlyph}" />
+                                    </Border>
+
+                                    <!-- 标题 / 进度 / 细节 -->
+                                    <StackPanel Grid.Column="1" Margin="12,0,12,0">
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="Auto" />
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock Text="{Binding Title}" FontSize="13.5" FontWeight="SemiBold"
+                                                       Foreground="{DynamicResource TextBrush}"
+                                                       TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                                            <TextBlock Grid.Column="1" Text="{Binding PercentText}"
+                                                       Style="{StaticResource CaptionText}"
+                                                       Margin="10,0,0,0" VerticalAlignment="Center" />
+                                        </Grid>
+
+                                        <StackPanel Orientation="Horizontal" Margin="0,4,0,0">
+                                            <Border Style="{StaticResource Badge}" Margin="0,0,6,0">
+                                                <TextBlock Text="{Binding Kind}" />
+                                            </Border>
+                                            <Border Style="{StaticResource TaskStatusBadge}" Margin="0,0,8,0">
+                                                <TextBlock Text="{Binding StatusLabel}" />
+                                            </Border>
+                                            <TextBlock Text="{Binding StageText}" Style="{StaticResource CaptionText}"
+                                                       VerticalAlignment="Center" Margin="0,0,8,0" />
+                                            <TextBlock Text="{Binding SpeedText}" Style="{StaticResource CaptionText}"
+                                                       VerticalAlignment="Center" Margin="0,0,8,0" />
+                                            <TextBlock Text="{Binding StartedText}" Style="{StaticResource CaptionText}"
+                                                       VerticalAlignment="Center" />
+                                        </StackPanel>
+
+                                        <ProgressBar Style="{StaticResource TaskProgressBar}" Height="5" Margin="0,8,0,0"
+                                                     Minimum="0" Maximum="100"
+                                                     Value="{Binding Percent, Mode=OneWay}"
+                                                     IsIndeterminate="{Binding IsIndeterminate, Mode=OneWay}" />
+
+                                        <TextBlock Text="{Binding DetailText}" Style="{StaticResource TaskDetailText}"
+                                                   Visibility="{Binding HasDetail, Converter={StaticResource BoolToVisibility}}" />
+                                    </StackPanel>
+
+                                    <!-- 行内操作：取消（进行中）/ 重试（已结束）/ 打开日志（失败） -->
+                                    <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Top">
+                                        <Button Content="{Binding CancelButtonText}" Style="{StaticResource GhostButton}"
+                                                Height="28" Padding="10,0" FontSize="12" Margin="2,0"
+                                                IsEnabled="{Binding CanCancel}" ToolTip="{Binding CancelToolTip}"
+                                                Click="CancelTask_Click"
+                                                Visibility="{Binding IsRunning, Converter={StaticResource BoolToVisibility}}" />
+                                        <Button Content="重试" Style="{StaticResource GhostButton}"
+                                                Height="28" Padding="10,0" FontSize="12" Margin="2,0"
+                                                IsEnabled="{Binding CanRetry}" ToolTip="{Binding RetryToolTip}"
+                                                Click="RetryTask_Click"
+                                                Visibility="{Binding IsFinished, Converter={StaticResource BoolToVisibility}}" />
+                                        <Button Content="打开日志" Style="{StaticResource GhostButton}"
+                                                Height="28" Padding="10,0" FontSize="12" Margin="2,0"
+                                                Click="OpenLog_Click"
+                                                Visibility="{Binding IsFailed, Converter={StaticResource BoolToVisibility}}" />
+                                    </StackPanel>
+                                </Grid>
+                            </Border>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+            </ScrollViewer>
+
+            <!-- 空态 -->
+            <Border CornerRadius="14" BorderThickness="1" BorderBrush="{DynamicResource LineBrush}"
+                    VerticalAlignment="Center" HorizontalAlignment="Center" Padding="30,26"
+                    Visibility="{Binding HasTasks, Converter={StaticResource NotBoolToVisibility}}">
+                <StackPanel>
+                    <Border Width="52" Height="52" CornerRadius="16" HorizontalAlignment="Center"
+                            Background="{DynamicResource SurfaceAltBrush}">
+                        <TextBlock Text="↓" FontSize="20" HorizontalAlignment="Center" VerticalAlignment="Center"
+                                   Foreground="{DynamicResource FaintBrush}" />
+                    </Border>
+                    <TextBlock Text="还没有下载任务" Style="{StaticResource H2Text}"
+                               HorizontalAlignment="Center" Margin="0,14,0,0" />
+                    <TextBlock Text="在「下载」页开始安装游戏版本后，进度、速度与结果会显示在这里。任务结束后记录会保留，失败的任务可以重试或打开日志。"
+                               Style="{StaticResource MutedText}" HorizontalAlignment="Center" Margin="0,8,0,0"
+                               TextWrapping="Wrap" TextAlignment="Center" MaxWidth="380" />
+                </StackPanel>
+            </Border>
+        </Grid>
+    </Grid>
+</UserControl>

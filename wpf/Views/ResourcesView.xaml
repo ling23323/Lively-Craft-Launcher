@@ -1,0 +1,441 @@
+<UserControl x:Class="LivelyCraft.Views.ResourcesView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="clr-namespace:LivelyCraft.ViewModels"
+             Background="Transparent">
+    <UserControl.Resources>
+        <vm:NotBoolToVisibilityConverter x:Key="NotBoolToVisibility" />
+        <Style TargetType="ScrollBar" BasedOn="{StaticResource ThinScrollBar}" />
+
+
+        <!-- 类型下拉项：分组标题（灰色小字、不可点、不可选）+ 可点的子项 -->
+        <Style x:Key="CategoryComboBoxItem" TargetType="ComboBoxItem" BasedOn="{StaticResource GlassComboBoxItem}">
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding IsGroupHeader}" Value="True">
+                    <Setter Property="IsEnabled" Value="False" />
+                    <Setter Property="Focusable" Value="False" />
+                    <Setter Property="IsHitTestVisible" Value="False" />
+                    <Setter Property="Padding" Value="10,8,10,3" />
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
+
+        <!-- 只读下拉 -->
+
+        <!-- 可编辑下拉（版本筛选可直接输入） -->
+        <Style x:Key="GlassEditableComboBox" TargetType="ComboBox">
+            <Setter Property="Height" Value="34" />
+            <Setter Property="FontSize" Value="12.5" />
+            <Setter Property="Foreground" Value="{DynamicResource TextBrush}" />
+            <Setter Property="Cursor" Value="IBeam" />
+            <Setter Property="IsEditable" Value="True" />
+            <Setter Property="IsTextSearchEnabled" Value="False" />
+            <Setter Property="StaysOpenOnEdit" Value="True" />
+            <Setter Property="ItemContainerStyle" Value="{StaticResource GlassComboBoxItem}" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ComboBox">
+                        <Grid>
+                            <Border CornerRadius="10" Background="{DynamicResource GlassBrush}"
+                                    BorderBrush="{DynamicResource LineBrush}" BorderThickness="1" />
+                            <TextBox x:Name="PART_EditableTextBox" Margin="10,0,28,0" Padding="0"
+                                     VerticalAlignment="Center" Background="Transparent" BorderThickness="0"
+                                     Foreground="{DynamicResource TextBrush}" CaretBrush="{DynamicResource AccentBrush}"
+                                     FontSize="12.5" IsReadOnly="{TemplateBinding IsReadOnly}" />
+                            <ToggleButton Focusable="False" ClickMode="Press" HorizontalAlignment="Right" Width="28"
+                                          IsChecked="{Binding IsDropDownOpen, Mode=TwoWay, RelativeSource={RelativeSource TemplatedParent}}">
+                                <ToggleButton.Template>
+                                    <ControlTemplate TargetType="ToggleButton">
+                                        <Border Background="Transparent">
+                                            <TextBlock Text="▾" FontSize="10" Margin="0,0,10,0"
+                                                       HorizontalAlignment="Right" VerticalAlignment="Center"
+                                                       Foreground="{DynamicResource MutedBrush}" />
+                                        </Border>
+                                    </ControlTemplate>
+                                </ToggleButton.Template>
+                            </ToggleButton>
+                            <Popup IsOpen="{Binding IsDropDownOpen, Mode=TwoWay, RelativeSource={RelativeSource TemplatedParent}}"
+                                   AllowsTransparency="True" Placement="Bottom" Focusable="False">
+                                <Border Margin="0,4,0,0" Padding="4" CornerRadius="10"
+                                        Background="{DynamicResource GlassStrongBrush}"
+                                        BorderBrush="{DynamicResource LineStrongBrush}" BorderThickness="1"
+                                        Width="{Binding ActualWidth, RelativeSource={RelativeSource TemplatedParent}}">
+                                    <ScrollViewer MaxHeight="240" HorizontalScrollBarVisibility="Disabled">
+                                        <StackPanel IsItemsHost="True" />
+                                    </ScrollViewer>
+                                </Border>
+                            </Popup>
+                        </Grid>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <Style x:Key="ThinProgressBar" TargetType="ProgressBar">
+            <Setter Property="Height" Value="4" />
+            <Setter Property="Background" Value="{DynamicResource LineBrush}" />
+            <Setter Property="Foreground" Value="{DynamicResource AccentGradientBrush}" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ProgressBar">
+                        <Grid ClipToBounds="True">
+                            <Border x:Name="PART_Track" CornerRadius="2" Background="{TemplateBinding Background}" />
+                            <Border x:Name="PART_Indicator" CornerRadius="2" HorizontalAlignment="Left"
+                                    Background="{TemplateBinding Foreground}" />
+                            <Border x:Name="PART_GlowRect" Width="90" CornerRadius="2" HorizontalAlignment="Left"
+                                    Background="{TemplateBinding Foreground}">
+                                <Border.RenderTransform>
+                                    <TranslateTransform x:Name="GlowTransform" X="-90" />
+                                </Border.RenderTransform>
+                            </Border>
+                        </Grid>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsIndeterminate" Value="True">
+                                <Setter TargetName="PART_Indicator" Property="Visibility" Value="Collapsed" />
+                                <Trigger.EnterActions>
+                                    <BeginStoryboard>
+                                        <Storyboard RepeatBehavior="Forever">
+                                            <DoubleAnimation Storyboard.TargetName="GlowTransform"
+                                                             Storyboard.TargetProperty="X"
+                                                             From="-90" To="420" Duration="0:0:1.5" />
+                                        </Storyboard>
+                                    </BeginStoryboard>
+                                </Trigger.EnterActions>
+                            </Trigger>
+                            <Trigger Property="IsIndeterminate" Value="False">
+                                <Setter TargetName="PART_GlowRect" Property="Visibility" Value="Collapsed" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- 结果列表：整行可点击选中 -->
+        <Style x:Key="ProjectList" TargetType="ListBox">
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="BorderThickness" Value="0" />
+            <Setter Property="ScrollViewer.HorizontalScrollBarVisibility" Value="Disabled" />
+            <Setter Property="ItemContainerStyle">
+                <Setter.Value>
+                    <Style TargetType="ListBoxItem">
+                        <Setter Property="Margin" Value="0,0,0,6" />
+                        <Setter Property="Padding" Value="0" />
+                        <Setter Property="Focusable" Value="True" />
+                        <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+                        <Setter Property="Cursor" Value="Hand" />
+                        <Setter Property="Template">
+                            <Setter.Value>
+                                <ControlTemplate TargetType="ListBoxItem">
+                                    <Border x:Name="bd" CornerRadius="13" Background="{DynamicResource SurfaceAltBrush}"
+                                            BorderBrush="Transparent" BorderThickness="1" Padding="12,10">
+                                        <ContentPresenter />
+                                    </Border>
+                                    <ControlTemplate.Triggers>
+                                        <Trigger Property="IsMouseOver" Value="True">
+                                            <Setter TargetName="bd" Property="Background" Value="{DynamicResource HoverBrush}" />
+                                        </Trigger>
+                                        <Trigger Property="IsSelected" Value="True">
+                                            <Setter TargetName="bd" Property="Background" Value="{DynamicResource AccentSoftBrush}" />
+                                            <Setter TargetName="bd" Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
+                                        </Trigger>
+                                    </ControlTemplate.Triggers>
+                                </ControlTemplate>
+                            </Setter.Value>
+                        </Setter>
+                    </Style>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- 结果行第二行的标签 -->
+        <Style x:Key="TagChip" TargetType="Border" BasedOn="{StaticResource Badge}">
+            <Setter Property="Margin" Value="0,0,6,0" />
+        </Style>
+
+        <!-- 图标左上角叠加的风格标签色块 -->
+        <Style x:Key="StyleTagBadge" TargetType="Border">
+            <Setter Property="CornerRadius" Value="5" />
+            <Setter Property="Padding" Value="4,1" />
+            <Setter Property="Background" Value="{DynamicResource AccentSoftBrush}" />
+            <Setter Property="TextElement.Foreground" Value="{DynamicResource AccentTextBrush}" />
+            <Setter Property="TextElement.FontSize" Value="9" />
+            <Setter Property="TextElement.FontWeight" Value="Bold" />
+            <Setter Property="HorizontalAlignment" Value="Left" />
+            <Setter Property="VerticalAlignment" Value="Top" />
+            <Setter Property="Margin" Value="-3,-3,0,0" />
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding StyleTagKind}" Value="blue">
+                    <Setter Property="Background" Value="{DynamicResource BlueSoftBrush}" />
+                    <Setter Property="TextElement.Foreground" Value="{DynamicResource BlueBrush}" />
+                </DataTrigger>
+                <DataTrigger Binding="{Binding StyleTagKind}" Value="green">
+                    <Setter Property="Background" Value="{DynamicResource GreenSoftBrush}" />
+                    <Setter Property="TextElement.Foreground" Value="{DynamicResource GreenBrush}" />
+                </DataTrigger>
+                <DataTrigger Binding="{Binding StyleTagKind}" Value="purple">
+                    <Setter Property="Background" Value="{DynamicResource PurpleSoftBrush}" />
+                    <Setter Property="TextElement.Foreground" Value="{DynamicResource PurpleBrush}" />
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
+    </UserControl.Resources>
+
+    <Grid Margin="24">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+        </Grid.RowDefinitions>
+
+        <!-- 页头 -->
+        <Grid>
+            <StackPanel VerticalAlignment="Center">
+                <TextBlock Text="{Binding Title}" Style="{StaticResource H1Text}" />
+                <TextBlock Text="{Binding Subtitle}" Style="{StaticResource BodyText}" Margin="0,6,0,0" />
+            </StackPanel>
+            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
+                <ComboBox Style="{StaticResource GlassComboBox}" Width="230"
+                          Visibility="{Binding ShowInstanceSelector, Converter={StaticResource BoolToVisibility}}"
+                          ItemsSource="{Binding InstanceOptions}"
+                          SelectedItem="{Binding SelectedInstance, Mode=TwoWay}"
+                          ToolTip="安装时会再弹出窗口确认目标版本；这里选中的版本作为弹窗的默认选项。">
+                    <ComboBox.ItemTemplate>
+                        <DataTemplate>
+                            <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" />
+                        </DataTemplate>
+                    </ComboBox.ItemTemplate>
+                </ComboBox>
+                <Button Content="打开目录" Style="{StaticResource SecondaryButton}" Height="34" Width="96"
+                        Margin="8,0,0,0" Click="OpenFolder_Click" />
+            </StackPanel>
+        </Grid>
+
+        <!-- 搜索条件 -->
+        <Border Grid.Row="1" Style="{StaticResource Card}" Padding="14" Margin="0,16,0,0">
+            <StackPanel>
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <TextBlock Grid.Column="0" Text="名称" Style="{StaticResource CaptionText}"
+                               VerticalAlignment="Center" Margin="0,0,8,0" />
+                    <Grid Grid.Column="1">
+                        <TextBox Style="{StaticResource GlassTextBox}" Height="38"
+                                 Text="{Binding Query, UpdateSourceTrigger=PropertyChanged}" KeyDown="SearchBox_KeyDown" />
+                        <TextBlock Text="{Binding SearchPlaceholder}" Style="{StaticResource MutedText}" Margin="12,0,0,0"
+                                   VerticalAlignment="Center" IsHitTestVisible="False"
+                                   Visibility="{Binding HasQuery, Converter={StaticResource NotBoolToVisibility}}" />
+                    </Grid>
+                    <Button Grid.Column="2" Content="搜索" Style="{StaticResource PrimaryButton}" Height="38" Width="88"
+                            Margin="8,0,0,0" Click="Search_Click" IsEnabled="{Binding CanSearch}" />
+                    <Button Grid.Column="3" Content="{Binding ImportModPackButtonText}" Style="{StaticResource SecondaryButton}"
+                            Height="38" Width="128" Margin="8,0,0,0" Click="ImportModPack_Click"
+                            IsEnabled="{Binding CanImportModPack}"
+                            Visibility="{Binding ShowImportModPack, Converter={StaticResource BoolToVisibility}}" />
+                    <Button Grid.Column="4" Content="重置条件" Style="{StaticResource SecondaryButton}" Height="38" Width="96"
+                            Margin="8,0,0,0" Click="Reset_Click" />
+                </Grid>
+
+                <!-- 版本 / 来源 / 类型 -->
+                <StackPanel Orientation="Horizontal" Margin="0,10,0,0">
+                    <TextBlock Text="版本" Style="{StaticResource CaptionText}" VerticalAlignment="Center" Margin="0,0,6,0" />
+                    <ComboBox Style="{StaticResource GlassEditableComboBox}" Width="212"
+                              ItemsSource="{Binding VersionOptions}"
+                              Text="{Binding VersionFilter, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+                    <TextBlock Text="来源" Style="{StaticResource CaptionText}" VerticalAlignment="Center" Margin="16,0,6,0" />
+                    <ComboBox Style="{StaticResource GlassComboBox}" Width="136"
+                              ItemsSource="{Binding SourceOptions}"
+                              SelectedItem="{Binding SelectedSource, Mode=TwoWay}" />
+                    <TextBlock Text="类型" Style="{StaticResource CaptionText}" VerticalAlignment="Center" Margin="16,0,6,0" />
+                    <ComboBox Style="{StaticResource GlassComboBox}" Width="196"
+                              ItemsSource="{Binding CategoryOptions}"
+                              ItemContainerStyle="{StaticResource CategoryComboBoxItem}"
+                              SelectedItem="{Binding SelectedCategory, Mode=TwoWay}">
+                        <ComboBox.ItemTemplate>
+                            <DataTemplate>
+                                <TextBlock x:Name="CategoryLabel" Text="{Binding Label}" TextTrimming="CharacterEllipsis" />
+                                <DataTemplate.Triggers>
+                                    <DataTrigger Binding="{Binding IsGroupHeader}" Value="True">
+                                        <Setter TargetName="CategoryLabel" Property="FontSize" Value="10.5" />
+                                        <Setter TargetName="CategoryLabel" Property="FontWeight" Value="SemiBold" />
+                                        <Setter TargetName="CategoryLabel" Property="Foreground" Value="{DynamicResource FaintBrush}" />
+                                    </DataTrigger>
+                                </DataTemplate.Triggers>
+                            </DataTemplate>
+                        </ComboBox.ItemTemplate>
+                    </ComboBox>
+                </StackPanel>
+
+                <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
+                    <TextBlock Text="{Binding TargetText}" Style="{StaticResource CaptionText}" MaxWidth="440"
+                               TextTrimming="CharacterEllipsis" ToolTip="{Binding TargetText}" />
+                    <TextBlock Text="  ·  " Style="{StaticResource CaptionText}"
+                               Visibility="{Binding HasStatus, Converter={StaticResource BoolToVisibility}}" />
+                    <TextBlock Text="{Binding StatusText}" Style="{StaticResource CaptionText}"
+                               Visibility="{Binding HasStatus, Converter={StaticResource BoolToVisibility}}" />
+                </StackPanel>
+            </StackPanel>
+        </Border>
+
+        <!-- 结果 -->
+        <Border Grid.Row="2" Style="{StaticResource Card}" Padding="14" Margin="0,14,0,0">
+            <Grid>
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="*" />
+                </Grid.RowDefinitions>
+
+                <!-- 来源 / 类型提示 -->
+                <StackPanel Grid.Row="0">
+                    <!-- 来源提示：CurseForge 需要用户自己的 API Key -->
+                    <Border CornerRadius="10" Padding="10,7" Margin="0,0,0,10"
+                            Background="{DynamicResource BlueSoftBrush}"
+                            Visibility="{Binding HasSourceHint, Converter={StaticResource BoolToVisibility}}">
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock Text="ⓘ" FontSize="12" Margin="0,0,6,0"
+                                       Foreground="{DynamicResource BlueBrush}" VerticalAlignment="Center" />
+                            <TextBlock Text="{Binding SourceHintText}" Style="{StaticResource CaptionText}"
+                                       Foreground="{DynamicResource BlueBrush}" VerticalAlignment="Center" />
+                        </StackPanel>
+                    </Border>
+
+                    <!-- 类型未映射到 Modrinth 分类，改为前端关键词过滤 -->
+                    <Border CornerRadius="10" Padding="10,7" Margin="0,0,0,10"
+                            Background="{DynamicResource PurpleSoftBrush}"
+                            Visibility="{Binding HasCategoryHint, Converter={StaticResource BoolToVisibility}}">
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Grid.Column="0" Text="ⓘ" FontSize="12" Margin="0,0,6,0"
+                                       Foreground="{DynamicResource PurpleBrush}" VerticalAlignment="Center" />
+                            <TextBlock Grid.Column="1" Text="{Binding CategoryHintText}" Style="{StaticResource CaptionText}"
+                                       Foreground="{DynamicResource PurpleBrush}" VerticalAlignment="Center"
+                                       TextWrapping="Wrap" />
+                        </Grid>
+                    </Border>
+                </StackPanel>
+
+                <Grid Grid.Row="1">
+                    <ListBox Style="{StaticResource ProjectList}" ItemsSource="{Binding Projects}"
+                             SelectedItem="{Binding SelectedProject, Mode=TwoWay}"
+                             Visibility="{Binding ShowEmpty, Converter={StaticResource NotBoolToVisibility}}">
+                        <ListBox.ItemTemplate>
+                            <DataTemplate>
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+
+                                    <!-- 46px 图标 + 左上角风格标签 -->
+                                    <Grid Width="46" Height="46" VerticalAlignment="Top">
+                                        <Border CornerRadius="12" Background="{DynamicResource AccentSoftBrush}">
+                                            <TextBlock Text="{Binding Initial}" FontSize="17" FontWeight="Bold"
+                                                       HorizontalAlignment="Center" VerticalAlignment="Center"
+                                                       Foreground="{DynamicResource AccentTextBrush}" />
+                                        </Border>
+                                        <Border CornerRadius="12" ClipToBounds="True" Background="Transparent">
+                                            <Image Source="{Binding Icon}" Stretch="UniformToFill"
+                                                   RenderOptions.BitmapScalingMode="HighQuality" />
+                                        </Border>
+                                    </Grid>
+
+                                    <StackPanel Grid.Column="1" Margin="12,0,12,0">
+                                        <StackPanel Orientation="Horizontal">
+                                            <TextBlock Text="{Binding Title}" FontSize="14" FontWeight="SemiBold"
+                                                       Foreground="{DynamicResource TextBrush}" TextTrimming="CharacterEllipsis"
+                                                       MaxWidth="420" />
+                                            <Border Style="{StaticResource StyleTagBadge}" Margin="8,0,0,0" VerticalAlignment="Center"
+                                                    Visibility="{Binding HasStyleTag, Converter={StaticResource BoolToVisibility}}">
+                                                <TextBlock Text="{Binding StyleTag}" />
+                                            </Border>
+                                            <Border Style="{StaticResource GreenBadge}" Margin="8,0,0,0"
+                                                    Visibility="{Binding HasStatus, Converter={StaticResource BoolToVisibility}}">
+                                                <TextBlock Text="{Binding StatusText}" />
+                                            </Border>
+                                        </StackPanel>
+                                        <TextBlock Text="{Binding Description}" Style="{StaticResource MutedText}" Margin="0,4,0,0"
+                                                   MaxHeight="34" TextWrapping="Wrap" TextTrimming="CharacterEllipsis" />
+
+                                        <!-- 第二行标签：版本 / 下载量 / 更新时间 / 来源 / 类型 -->
+                                        <WrapPanel Margin="0,6,0,0">
+                                            <Border Style="{StaticResource TagChip}">
+                                                <TextBlock Text="{Binding VersionText}" />
+                                            </Border>
+                                            <Border Style="{StaticResource TagChip}">
+                                                <TextBlock Text="{Binding DownloadsText}" />
+                                            </Border>
+                                            <Border Style="{StaticResource TagChip}">
+                                                <TextBlock Text="{Binding UpdatedText}" />
+                                            </Border>
+                                            <Border Style="{StaticResource TagChip}">
+                                                <StackPanel Orientation="Horizontal">
+                                                    <Border Width="13" Height="13" CornerRadius="4" Margin="0,0,4,0"
+                                                            Background="{DynamicResource GreenSoftBrush}" VerticalAlignment="Center">
+                                                        <TextBlock Text="{Binding SourceLetter}" FontSize="8.5" FontWeight="Bold"
+                                                                   HorizontalAlignment="Center" VerticalAlignment="Center"
+                                                                   Foreground="{DynamicResource GreenBrush}" />
+                                                    </Border>
+                                                    <TextBlock Text="{Binding SourceText}" />
+                                                </StackPanel>
+                                            </Border>
+                                            <Border Style="{StaticResource TagChip}">
+                                                <TextBlock Text="{Binding TypeText}" />
+                                            </Border>
+                                        </WrapPanel>
+                                    </StackPanel>
+
+                                    <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
+                                        <Button Content="详情" Style="{StaticResource GhostButton}"
+                                                Height="30" Width="60" Click="Detail_Click" />
+                                        <Button Content="{Binding InstallButtonText}" Style="{StaticResource SecondaryButton}"
+                                                Height="30" Width="78" Margin="6,0,0,0" Click="Install_Click"
+                                                IsEnabled="{Binding CanInstall}" />
+                                    </StackPanel>
+                                </Grid>
+                            </DataTemplate>
+                        </ListBox.ItemTemplate>
+                    </ListBox>
+
+                    <!-- 加载 -->
+                    <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center"
+                                Visibility="{Binding IsLoading, Converter={StaticResource BoolToVisibility}}">
+                        <ProgressBar Style="{StaticResource ThinProgressBar}" IsIndeterminate="True" Width="200" Height="4" />
+                        <TextBlock Text="正在搜索社区资源…" Style="{StaticResource MutedText}" HorizontalAlignment="Center"
+                                   Margin="0,12,0,0" />
+                    </StackPanel>
+
+                    <!-- 空态 -->
+                    <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center" Margin="0,20,0,20"
+                                Visibility="{Binding ShowEmpty, Converter={StaticResource BoolToVisibility}}">
+                        <Border Width="46" Height="46" CornerRadius="14" HorizontalAlignment="Center"
+                                Background="{DynamicResource SurfaceAltBrush}">
+                            <TextBlock Text="⌕" FontSize="18" HorizontalAlignment="Center" VerticalAlignment="Center"
+                                       Foreground="{DynamicResource FaintBrush}" />
+                        </Border>
+                        <TextBlock Text="{Binding EmptyTitle}" Style="{StaticResource H2Text}" HorizontalAlignment="Center"
+                                   Margin="0,12,0,0" />
+                        <TextBlock Text="{Binding EmptyHint}" Style="{StaticResource MutedText}" HorizontalAlignment="Center"
+                                   Margin="0,6,0,0" TextWrapping="Wrap" MaxWidth="360" TextAlignment="Center" />
+                    </StackPanel>
+
+                    <!-- 错误 -->
+                    <Border VerticalAlignment="Bottom" HorizontalAlignment="Stretch" Padding="12,8" CornerRadius="10"
+                            Background="{DynamicResource RedSoftBrush}"
+                            Visibility="{Binding HasError, Converter={StaticResource BoolToVisibility}}">
+                        <TextBlock Text="{Binding ErrorText}" Style="{StaticResource MutedText}"
+                                   Foreground="{DynamicResource RedBrush}" TextWrapping="Wrap" />
+                    </Border>
+                </Grid>
+            </Grid>
+        </Border>
+    </Grid>
+</UserControl>

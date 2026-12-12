@@ -1,0 +1,621 @@
+<UserControl x:Class="LivelyCraft.Views.AccountsView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:controls="clr-namespace:LivelyCraft.Controls"
+             xmlns:vm="clr-namespace:LivelyCraft.ViewModels"
+             Background="Transparent">
+    <UserControl.Resources>
+        <vm:NotBoolToVisibilityConverter x:Key="NotBoolToVisibility" />
+        <Style TargetType="ScrollBar" BasedOn="{StaticResource ThinScrollBar}" />
+
+        <!-- 页内分段按钮（账户 / 皮肤）：只切换页面内显示区域，不参与顶部导航分组 -->
+        <Style x:Key="PageTabButton" TargetType="RadioButton" BasedOn="{StaticResource SegmentButton}">
+            <Setter Property="Height" Value="30" />
+            <Setter Property="Padding" Value="16,0" />
+            <Setter Property="FontSize" Value="12.5" />
+        </Style>
+
+        <!-- 账户行：透明底 + 悬停高亮；选中只做轻微提示，「当前账户」由徽标表达 -->
+        <Style x:Key="AccountList" TargetType="ListBox">
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="BorderThickness" Value="0" />
+            <Setter Property="ScrollViewer.HorizontalScrollBarVisibility" Value="Disabled" />
+            <Setter Property="ScrollViewer.VerticalScrollBarVisibility" Value="Disabled" />
+            <Setter Property="ItemContainerStyle">
+                <Setter.Value>
+                    <Style TargetType="ListBoxItem">
+                        <Setter Property="Margin" Value="0,0,0,4" />
+                        <Setter Property="Padding" Value="0" />
+                        <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+                        <Setter Property="Template">
+                            <Setter.Value>
+                                <ControlTemplate TargetType="ListBoxItem">
+                                    <Border x:Name="bd" CornerRadius="12" Background="Transparent"
+                                            BorderBrush="Transparent" BorderThickness="1" Padding="10,9">
+                                        <ContentPresenter />
+                                    </Border>
+                                    <ControlTemplate.Triggers>
+                                        <Trigger Property="IsMouseOver" Value="True">
+                                            <Setter TargetName="bd" Property="Background" Value="{DynamicResource HoverBrush}" />
+                                        </Trigger>
+                                        <Trigger Property="IsSelected" Value="True">
+                                            <Setter TargetName="bd" Property="Background" Value="{DynamicResource HoverBrush}" />
+                                            <Setter TargetName="bd" Property="BorderBrush" Value="{DynamicResource LineBrush}" />
+                                        </Trigger>
+                                    </ControlTemplate.Triggers>
+                                </ControlTemplate>
+                            </Setter.Value>
+                        </Setter>
+                    </Style>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- 行尾操作：默认隐藏，悬停 / 选中 / 键盘聚焦时淡入（不抢占行本身的点击） -->
+        <Style x:Key="RowAction" TargetType="Button" BasedOn="{StaticResource GhostButton}">
+            <Setter Property="Height" Value="26" />
+            <Setter Property="Padding" Value="9,0" />
+            <Setter Property="FontSize" Value="11.5" />
+            <Setter Property="Margin" Value="4,0,0,0" />
+        </Style>
+        <Style x:Key="RowActionPrimary" TargetType="Button" BasedOn="{StaticResource SecondaryButton}">
+            <Setter Property="Height" Value="26" />
+            <Setter Property="Padding" Value="10,0" />
+            <Setter Property="FontSize" Value="11.5" />
+            <Setter Property="Margin" Value="4,0,0,0" />
+        </Style>
+
+        <!-- 皮肤缩略图：76×76 方块，选中时描边 + 右下角勾标 -->
+        <Style x:Key="SkinList" TargetType="ListBox">
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="BorderThickness" Value="0" />
+            <Setter Property="ScrollViewer.HorizontalScrollBarVisibility" Value="Disabled" />
+            <Setter Property="ScrollViewer.VerticalScrollBarVisibility" Value="Disabled" />
+            <Setter Property="ItemsPanel">
+                <Setter.Value>
+                    <ItemsPanelTemplate>
+                        <WrapPanel Orientation="Horizontal" />
+                    </ItemsPanelTemplate>
+                </Setter.Value>
+            </Setter>
+            <Setter Property="ItemContainerStyle">
+                <Setter.Value>
+                    <Style TargetType="ListBoxItem">
+                        <Setter Property="Margin" Value="0,0,8,8" />
+                        <Setter Property="Padding" Value="0" />
+                        <Setter Property="Template">
+                            <Setter.Value>
+                                <ControlTemplate TargetType="ListBoxItem">
+                                    <Border x:Name="bd" Width="76" Height="76" CornerRadius="14" ClipToBounds="True"
+                                            Background="{DynamicResource SurfaceAltBrush}"
+                                            BorderBrush="{DynamicResource LineBrush}" BorderThickness="2">
+                                        <Grid>
+                                            <ContentPresenter />
+                                            <Border x:Name="check" Width="18" Height="18" CornerRadius="9" Margin="0,0,4,4"
+                                                    HorizontalAlignment="Right" VerticalAlignment="Bottom"
+                                                    Background="{DynamicResource AccentBrush}" Visibility="Collapsed">
+                                                <TextBlock Text="✓" FontSize="10" FontWeight="Bold" Foreground="White"
+                                                           HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                            </Border>
+                                        </Grid>
+                                    </Border>
+                                    <ControlTemplate.Triggers>
+                                        <Trigger Property="IsMouseOver" Value="True">
+                                            <Setter TargetName="bd" Property="BorderBrush" Value="{DynamicResource LineStrongBrush}" />
+                                        </Trigger>
+                                        <Trigger Property="IsSelected" Value="True">
+                                            <Setter TargetName="bd" Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
+                                            <Setter TargetName="bd" Property="Background" Value="{DynamicResource AccentSoftBrush}" />
+                                            <Setter TargetName="check" Property="Visibility" Value="Visible" />
+                                        </Trigger>
+                                    </ControlTemplate.Triggers>
+                                </ControlTemplate>
+                            </Setter.Value>
+                        </Setter>
+                    </Style>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- 「切换账户」浮层里的一行 -->
+        <Style x:Key="SwitchRow" TargetType="Border">
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="CornerRadius" Value="10" />
+            <Setter Property="Padding" Value="8,7" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="SnapsToDevicePixels" Value="True" />
+            <Style.Triggers>
+                <Trigger Property="IsMouseOver" Value="True">
+                    <Setter Property="Background" Value="{DynamicResource HoverBrush}" />
+                </Trigger>
+            </Style.Triggers>
+        </Style>
+    </UserControl.Resources>
+
+    <Grid Margin="24">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <!-- ===== 页头：标题 + 整体数量（添加 / 切换等操作都放到下面各自的卡片里，避免重复入口） ===== -->
+        <Grid>
+            <StackPanel VerticalAlignment="Center" Margin="0,0,16,0">
+                <TextBlock Text="{Binding Title}" Style="{StaticResource H1Text}" />
+                <TextBlock Text="{Binding Subtitle}" Style="{StaticResource BodyText}" Margin="0,6,0,0" TextWrapping="Wrap" />
+            </StackPanel>
+            <Border Style="{StaticResource Badge}" Padding="10,5" HorizontalAlignment="Right" VerticalAlignment="Center"
+                    ToolTip="账户数量">
+                <TextBlock Text="{Binding SummaryCountText}" />
+            </Border>
+        </Grid>
+
+        <!-- ===== 页内分段：账户 / 皮肤（只切换显示，账户与皮肤的选择状态都会保留） ===== -->
+        <Grid Grid.Row="1" Margin="0,14,0,0">
+            <Border HorizontalAlignment="Left" Padding="3" CornerRadius="10"
+                    Background="{DynamicResource SurfaceAltBrush}"
+                    BorderBrush="{DynamicResource LineBrush}" BorderThickness="1">
+                <StackPanel Orientation="Horizontal">
+                    <RadioButton Content="{Binding AccountsTabText}" Style="{StaticResource PageTabButton}"
+                                 GroupName="AccountsPageSection" IsChecked="{Binding IsAccountsSection, Mode=TwoWay}"
+                                 ToolTip="账户概览与全部账户" />
+                    <RadioButton Content="{Binding SkinsTabText}" Style="{StaticResource PageTabButton}" Margin="2,0,0,0" Visibility="Collapsed"
+                                 GroupName="AccountsPageSection" IsChecked="{Binding IsSkinsSection, Mode=TwoWay}"
+                                 Checked="SkinsTab_Checked"
+                                 ToolTip="账户列表" />
+                </StackPanel>
+            </Border>
+        </Grid>
+
+        <!-- ===== 账户分段 ===== -->
+        <ScrollViewer Grid.Row="2" Margin="0,14,0,0" VerticalScrollBarVisibility="Auto"
+                      HorizontalScrollBarVisibility="Disabled"
+                      Visibility="{Binding IsAccountsSection, Converter={StaticResource BoolToVisibility}}">
+            <StackPanel Margin="0,0,4,0">
+
+                <!-- 顶部摘要卡：当前账户 + 登录状态 + 快捷操作（零账户时换成添加引导） -->
+                <Border Style="{StaticResource Card}" Padding="18">
+                    <Grid>
+                        <!-- 有账户 -->
+                        <Grid Visibility="{Binding HasAccounts, Converter={StaticResource BoolToVisibility}}">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+
+                            <!-- 大头像 + 登录状态点 -->
+                            <Grid Width="56" Height="56" VerticalAlignment="Center">
+                                <Border CornerRadius="18" Background="{DynamicResource AccentSoftBrush}">
+                                    <TextBlock Text="{Binding ActiveAccount.Initial, FallbackValue='?'}" FontSize="20"
+                                               FontWeight="Bold" HorizontalAlignment="Center" VerticalAlignment="Center"
+                                               Foreground="{DynamicResource AccentTextBrush}" />
+                                </Border>
+                                <Border CornerRadius="18" ClipToBounds="True">
+                                    <Image Source="{Binding ActiveAccount.Avatar}" Stretch="UniformToFill"
+                                           RenderOptions.BitmapScalingMode="HighQuality" />
+                                </Border>
+                                <Border Width="13" Height="13" CornerRadius="7" Margin="0,0,-2,-2"
+                                        HorizontalAlignment="Right" VerticalAlignment="Bottom" BorderThickness="2"
+                                        BorderBrush="{DynamicResource PanelStrongBrush}" ToolTip="{Binding ActiveAccountStatusText}">
+                                    <Border.Style>
+                                        <Style TargetType="Border">
+                                            <Setter Property="Background" Value="{DynamicResource MutedBrush}" />
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding ActiveAccountLoginValid}" Value="True">
+                                                    <Setter Property="Background" Value="{DynamicResource GreenBrush}" />
+                                                </DataTrigger>
+                                                <DataTrigger Binding="{Binding ActiveAccountNeedsLogin}" Value="True">
+                                                    <Setter Property="Background" Value="{DynamicResource RedBrush}" />
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </Border.Style>
+                                </Border>
+                            </Grid>
+
+                            <!-- 名称 / 类型 / 登录状态 / 最近使用 -->
+                            <StackPanel Grid.Column="1" Margin="14,0,16,0" VerticalAlignment="Center">
+                                <StackPanel Orientation="Horizontal">
+                                    <TextBlock Text="{Binding ActiveAccount.Name, FallbackValue=未登录}" FontSize="18"
+                                               FontWeight="Bold" Foreground="{DynamicResource TextBrush}"
+                                               TextTrimming="CharacterEllipsis" MaxWidth="260" />
+                                    <Border Style="{StaticResource AccentBadge}" Margin="10,0,0,0">
+                                        <TextBlock Text="当前账户" />
+                                    </Border>
+                                </StackPanel>
+                                <StackPanel Orientation="Horizontal" Margin="0,7,0,0">
+                                    <Border Style="{StaticResource Badge}">
+                                        <TextBlock Text="{Binding ActiveAccount.TypeLabel, FallbackValue='—'}" />
+                                    </Border>
+                                    <Border Margin="6,0,0,0">
+                                        <Border.Style>
+                                            <Style TargetType="Border" BasedOn="{StaticResource Badge}">
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding ActiveAccountLoginValid}" Value="True">
+                                                        <Setter Property="Background" Value="{DynamicResource GreenSoftBrush}" />
+                                                        <Setter Property="TextElement.Foreground" Value="{DynamicResource GreenBrush}" />
+                                                    </DataTrigger>
+                                                    <DataTrigger Binding="{Binding ActiveAccountNeedsLogin}" Value="True">
+                                                        <Setter Property="Background" Value="{DynamicResource RedSoftBrush}" />
+                                                        <Setter Property="TextElement.Foreground" Value="{DynamicResource RedBrush}" />
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </Border.Style>
+                                        <TextBlock Text="{Binding ActiveAccountStatusText}" />
+                                    </Border>
+                                    <TextBlock Text="{Binding ActiveAccount.LastUsedText, StringFormat=最近使用：{0}}"
+                                               Style="{StaticResource CaptionText}" Margin="10,0,0,0"
+                                               VerticalAlignment="Center" />
+                                </StackPanel>
+                                <TextBlock Text="{Binding ActiveAccount.Uuid, StringFormat=UUID {0}}"
+                                           Style="{StaticResource CaptionText}"
+                                           FontFamily="Consolas, Cascadia Mono, Microsoft YaHei UI"
+                                           Margin="0,6,0,0" TextTrimming="CharacterEllipsis" MaxWidth="360"
+                                           ToolTip="{Binding ActiveAccount.Uuid}" />
+                            </StackPanel>
+
+                            <!-- 快捷操作 -->
+                            <Grid Grid.Column="2" VerticalAlignment="Center">
+                                <StackPanel x:Name="SummaryActionBar" Orientation="Horizontal">
+                                    <Button Content="重新登录" Style="{StaticResource SecondaryButton}" Height="32"
+                                            Padding="12,0" Foreground="{DynamicResource RedBrush}"
+                                            Visibility="{Binding ActiveAccountNeedsLogin, Converter={StaticResource BoolToVisibility}}"
+                                            ToolTip="微软登录已过期：重新登录后会替换当前账户的旧令牌"
+                                            Click="Relogin_Click" />
+                                    <Button Content="切换账户" Style="{StaticResource SecondaryButton}"
+                                            Height="32" Padding="12,0" Margin="6,0,0,0"
+                                            IsEnabled="{Binding HasMultipleAccounts}"
+                                            ToolTip="选择另一个账户设为当前账户"
+                                            Click="SwitchAccount_Click" />
+                                    <Button Content="皮肤与披风" Style="{StaticResource GhostButton}" Height="32" Padding="12,0"
+                                            Margin="8,0,0,0" Click="OpenSkinPage_Click"
+                                            ToolTip="更换并保存当前账户的皮肤与披风" />
+                                    <Button Content="＋ 添加账户" Style="{StaticResource PrimaryButton}" Height="32"
+                                            Padding="14,0" Margin="8,0,0,0"
+                                            ToolTip="添加离线账户、微软正版账户或第三方账户"
+                                            Click="AddAccount_Click" />
+                                </StackPanel>
+
+                                <!-- 切换账户浮层：点一行即设为当前账户（点外部自动收起） -->
+                                <Popup x:Name="SwitchPopup" PlacementTarget="{Binding ElementName=SummaryActionBar}"
+                                       Placement="Bottom" VerticalOffset="6" StaysOpen="False"
+                                       AllowsTransparency="True" Focusable="False">
+                                    <Border Padding="6" CornerRadius="14" MinWidth="300"
+                                            Background="{DynamicResource PanelOpacityStrongBrush}"
+                                            BorderBrush="{DynamicResource LineStrongBrush}" BorderThickness="1">
+                                        <Border.Effect>
+                                            <DropShadowEffect BlurRadius="22" ShadowDepth="6" Direction="270"
+                                                              Color="#66000000" Opacity="0.45" />
+                                        </Border.Effect>
+                                        <StackPanel>
+                                            <TextBlock Text="切换账户" Style="{StaticResource EyebrowText}"
+                                                       Margin="8,6,8,4" />
+                                            <ScrollViewer MaxHeight="286" VerticalScrollBarVisibility="Auto"
+                                                          HorizontalScrollBarVisibility="Disabled">
+                                                <ItemsControl ItemsSource="{Binding Accounts}">
+                                                    <ItemsControl.ItemTemplate>
+                                                        <DataTemplate>
+                                                            <Border Style="{StaticResource SwitchRow}"
+                                                                    MouseLeftButtonUp="SwitchToAccount_Click"
+                                                                    ToolTip="把这个账户设为当前账户">
+                                                                <Grid>
+                                                                    <Grid.ColumnDefinitions>
+                                                                        <ColumnDefinition Width="Auto" />
+                                                                        <ColumnDefinition Width="*" />
+                                                                        <ColumnDefinition Width="Auto" />
+                                                                    </Grid.ColumnDefinitions>
+                                                                    <Grid Width="28" Height="28" VerticalAlignment="Center">
+                                                                        <Border CornerRadius="9" Background="{DynamicResource AccentSoftBrush}">
+                                                                            <TextBlock Text="{Binding Initial}" FontSize="12"
+                                                                                       FontWeight="Bold" HorizontalAlignment="Center"
+                                                                                       VerticalAlignment="Center"
+                                                                                       Foreground="{DynamicResource AccentTextBrush}" />
+                                                                        </Border>
+                                                                        <Border CornerRadius="9" ClipToBounds="True">
+                                                                            <Image Source="{Binding Avatar}" Stretch="UniformToFill" />
+                                                                        </Border>
+                                                                    </Grid>
+                                                                    <StackPanel Grid.Column="1" Margin="9,0,8,0"
+                                                                                VerticalAlignment="Center">
+                                                                        <TextBlock Text="{Binding Name}" FontSize="12.5"
+                                                                                   FontWeight="SemiBold"
+                                                                                   Foreground="{DynamicResource TextBrush}"
+                                                                                   TextTrimming="CharacterEllipsis" MaxWidth="190" />
+                                                                        <TextBlock Text="{Binding TypeLabel}"
+                                                                                   Style="{StaticResource CaptionText}"
+                                                                                   Margin="0,2,0,0" />
+                                                                    </StackPanel>
+                                                                    <Border Grid.Column="2" Style="{StaticResource AccentBadge}"
+                                                                            Visibility="{Binding IsActive, Converter={StaticResource BoolToVisibility}}">
+                                                                        <TextBlock Text="当前" />
+                                                                    </Border>
+                                                                    <TextBlock Grid.Column="2" Text="设为当前"
+                                                                               Style="{StaticResource CaptionText}"
+                                                                               Foreground="{DynamicResource AccentTextBrush}"
+                                                                               VerticalAlignment="Center"
+                                                                               Visibility="{Binding IsActive, Converter={StaticResource NotBoolToVisibility}}" />
+                                                                </Grid>
+                                                            </Border>
+                                                        </DataTemplate>
+                                                    </ItemsControl.ItemTemplate>
+                                                </ItemsControl>
+                                            </ScrollViewer>
+                                            <Border Height="1" Background="{DynamicResource LineBrush}" Margin="6" />
+                                            <Button Content="＋ 添加账户" Style="{StaticResource GhostButton}"
+                                                    Height="30" Margin="2,0,2,2"
+                                                    ToolTip="添加离线 / 微软 / 第三方账户"
+                                                    Click="AddAccountFromPopup_Click" />
+                                        </StackPanel>
+                                    </Border>
+                                </Popup>
+                            </Grid>
+                        </Grid>
+
+                        <!-- 零账户空态：摘要卡直接变成添加引导 -->
+                        <Grid Visibility="{Binding ShowAccountEmpty, Converter={StaticResource BoolToVisibility}}">
+                            <StackPanel HorizontalAlignment="Center" Margin="6,4">
+                                <Border Width="56" Height="56" CornerRadius="18" HorizontalAlignment="Center"
+                                        Background="{DynamicResource AccentSoftBrush}">
+                                    <TextBlock Text="○" FontSize="22" HorizontalAlignment="Center"
+                                               VerticalAlignment="Center" Foreground="{DynamicResource AccentTextBrush}" />
+                                </Border>
+                                <TextBlock Text="还没有账户" Style="{StaticResource H2Text}" HorizontalAlignment="Center"
+                                           Margin="0,12,0,0" />
+                                <TextBlock Text="添加离线 / 微软正版 / 第三方账户后，才能启动游戏、联机与设置头像。"
+                                           Style="{StaticResource MutedText}" HorizontalAlignment="Center"
+                                           Margin="0,6,0,0" TextAlignment="Center" TextWrapping="Wrap" MaxWidth="380" />
+                                <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,14,0,0">
+                                    <Button Content="＋ 添加账户" Style="{StaticResource PrimaryButton}" Height="34"
+                                            Width="140" ToolTip="添加离线账户、微软正版账户或第三方账户"
+                                            Click="AddAccount_Click" />
+                                    <Button Content="浏览皮肤库" Style="{StaticResource SecondaryButton}" Height="34"
+                                            Width="120" Margin="8,0,0,0"
+                                            ToolTip="先看看本地皮肤库（添加账户后才能设为头像）"
+                                            Click="OpenSkins_Click" />
+                                </StackPanel>
+                            </StackPanel>
+                        </Grid>
+                    </Grid>
+                </Border>
+
+                <!-- 账户列表：每行一个账户，行尾操作悬停出现；双击行也能设为当前账户 -->
+                <Border Style="{StaticResource Card}" Padding="18" Margin="0,14,0,0"
+                        Visibility="{Binding HasAccounts, Converter={StaticResource BoolToVisibility}}">
+                    <StackPanel>
+                        <Grid>
+                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                <TextBlock Text="全部账户" Style="{StaticResource EyebrowText}" />
+                                <TextBlock Text="· 悬停行尾可切换 / 重命名 / 删除，双击行可设为当前"
+                                           Style="{StaticResource CaptionText}" Margin="8,0,0,0"
+                                           VerticalAlignment="Center" />
+                            </StackPanel>
+                            <TextBlock Text="{Binding AccountsCountText}" Style="{StaticResource CaptionText}"
+                                       HorizontalAlignment="Right" VerticalAlignment="Center" />
+                        </Grid>
+
+                        <ListBox Style="{StaticResource AccountList}" Margin="0,8,0,0"
+                                 ItemsSource="{Binding Accounts}"
+                                 SelectedItem="{Binding SelectedAccount, Mode=TwoWay}"
+                                 MouseDoubleClick="AccountList_MouseDoubleClick">
+                            <ListBox.ItemTemplate>
+                                <DataTemplate>
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="Auto" />
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+
+                                        <Grid Width="38" Height="38" VerticalAlignment="Center">
+                                            <Border CornerRadius="12" Background="{DynamicResource AccentSoftBrush}">
+                                                <TextBlock Text="{Binding Initial}" FontSize="14" FontWeight="Bold"
+                                                           HorizontalAlignment="Center" VerticalAlignment="Center"
+                                                           Foreground="{DynamicResource AccentTextBrush}" />
+                                            </Border>
+                                            <Border CornerRadius="12" ClipToBounds="True">
+                                                <Image Source="{Binding Avatar}" Stretch="UniformToFill" />
+                                            </Border>
+                                        </Grid>
+
+                                        <StackPanel Grid.Column="1" Margin="12,0,10,0" VerticalAlignment="Center">
+                                            <StackPanel Orientation="Horizontal">
+                                                <TextBlock Text="{Binding Name}" FontSize="13.5" FontWeight="SemiBold"
+                                                           Foreground="{DynamicResource TextBrush}"
+                                                           TextTrimming="CharacterEllipsis" MaxWidth="230" />
+                                                <Border Margin="8,0,0,0">
+                                                    <Border.Style>
+                                                        <Style TargetType="Border" BasedOn="{StaticResource AccentBadge}">
+                                                            <Setter Property="Visibility" Value="Collapsed" />
+                                                            <Style.Triggers>
+                                                                <DataTrigger Binding="{Binding IsActive}" Value="True">
+                                                                    <Setter Property="Visibility" Value="Visible" />
+                                                                </DataTrigger>
+                                                            </Style.Triggers>
+                                                        </Style>
+                                                    </Border.Style>
+                                                    <TextBlock Text="当前" />
+                                                </Border>
+                                                <Border Style="{StaticResource Badge}" Margin="6,0,0,0">
+                                                    <TextBlock Text="{Binding TypeLabel}" />
+                                                </Border>
+                                            </StackPanel>
+                                            <TextBlock Text="{Binding LastUsedText, StringFormat=最近使用：{0}}"
+                                                       Style="{StaticResource CaptionText}" Margin="0,4,0,0" />
+                                        </StackPanel>
+
+                                        <!-- 行尾操作：默认透明，悬停 / 键盘聚焦时显示 -->
+                                        <StackPanel x:Name="RowActions" Grid.Column="2" Orientation="Horizontal"
+                                                    VerticalAlignment="Center" Opacity="0">
+                                            <Button Click="SetActive_Click" ToolTip="把这个账户设为当前账户">
+                                                <Button.Style>
+                                                    <Style TargetType="Button" BasedOn="{StaticResource RowActionPrimary}">
+                                                        <Style.Triggers>
+                                                            <DataTrigger Binding="{Binding IsActive}" Value="True">
+                                                                <Setter Property="Visibility" Value="Collapsed" />
+                                                            </DataTrigger>
+                                                        </Style.Triggers>
+                                                    </Style>
+                                                </Button.Style>
+                                                <TextBlock Text="设为当前" />
+                                            </Button>
+                                            <Button Content="重命名" Style="{StaticResource RowAction}"
+                                                    Click="Rename_Click"
+                                                    ToolTip="重命名离线账户（会重新生成离线 UUID）"
+                                                    Visibility="{Binding CanRename, Converter={StaticResource BoolToVisibility}}" />
+                                            <Button Content="删除" Style="{StaticResource RowAction}"
+                                                    Foreground="{DynamicResource RedBrush}"
+                                                    Click="DeleteAccount_Click"
+                                                    ToolTip="删除这个账户记录（不影响游戏文件）" />
+                                        </StackPanel>
+                                    </Grid>
+
+                                    <DataTemplate.Triggers>
+                                        <DataTrigger Binding="{Binding IsMouseOver, RelativeSource={RelativeSource AncestorType=ListBoxItem}}"
+                                                     Value="True">
+                                            <Setter TargetName="RowActions" Property="Opacity" Value="1" />
+                                        </DataTrigger>
+                                        <DataTrigger Binding="{Binding IsKeyboardFocusWithin, RelativeSource={RelativeSource AncestorType=ListBoxItem}}"
+                                                     Value="True">
+                                            <Setter TargetName="RowActions" Property="Opacity" Value="1" />
+                                        </DataTrigger>
+                                    </DataTemplate.Triggers>
+                                </DataTemplate>
+                            </ListBox.ItemTemplate>
+                        </ListBox>
+
+                        <Border Height="1" Background="{DynamicResource LineBrush}" Margin="0,12,0,10" />
+                        <TextBlock Text="添加账户会打开类型选择器：离线账户 / 微软正版 / 第三方登录；同一账户重新登录会替换旧记录，不会重复添加。"
+                                   Style="{StaticResource CaptionText}" TextWrapping="Wrap" />
+                    </StackPanel>
+                </Border>
+            </StackPanel>
+        </ScrollViewer>
+
+        <!-- ===== 皮肤分段：左侧大预览 + 右侧皮肤库网格与操作 ===== -->
+        <ScrollViewer Grid.Row="2" Margin="0,14,0,0" VerticalScrollBarVisibility="Auto"
+                      HorizontalScrollBarVisibility="Disabled"
+                      Visibility="{Binding IsSkinsSection, Converter={StaticResource BoolToVisibility}}">
+            <StackPanel Margin="0,0,4,0">
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="268" />
+                        <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+
+                    <!-- 左：选中皮肤的 2D 预览 + 设为启动器头像 -->
+                    <Border Style="{StaticResource Card}" Padding="16" VerticalAlignment="Top">
+                        <StackPanel>
+                            <Grid>
+                                <TextBlock Text="皮肤预览" Style="{StaticResource EyebrowText}" VerticalAlignment="Center" />
+                                <TextBlock Text="2D" Style="{StaticResource CaptionText}" HorizontalAlignment="Right"
+                                           VerticalAlignment="Center" />
+                            </Grid>
+                            <Border Height="268" Margin="0,10,0,0" CornerRadius="14" ClipToBounds="True"
+                                    Background="{DynamicResource SurfaceAltBrush}"
+                                    BorderBrush="{DynamicResource LineBrush}" BorderThickness="1">
+                                <controls:SkinPreview Source="{Binding SelectedSkin.Image}"
+                                                      RenderOptions.BitmapScalingMode="NearestNeighbor" />
+                            </Border>
+                            <TextBlock Text="{Binding SelectedSkinName}" FontSize="14" FontWeight="SemiBold"
+                                       Foreground="{DynamicResource TextBrush}" Margin="0,10,0,0"
+                                       HorizontalAlignment="Center" TextTrimming="CharacterEllipsis" MaxWidth="232" />
+                            <TextBlock Text="{Binding SelectedSkin.FileName}" Style="{StaticResource CaptionText}"
+                                       Margin="0,3,0,0" HorizontalAlignment="Center"
+                                       TextTrimming="CharacterEllipsis" ToolTip="{Binding SelectedSkin.FileName}" />
+                            <Border Height="1" Background="{DynamicResource LineBrush}" Margin="0,12,0,10" />
+                        </StackPanel>
+                    </Border>
+
+                    <!-- 右：皮肤库网格 + 添加 / 打开目录 / 重新扫描 -->
+                    <Border Grid.Column="1" Style="{StaticResource Card}" Padding="18" Margin="14,0,0,0"
+                            VerticalAlignment="Top">
+                        <StackPanel>
+                            <Grid>
+                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                    <TextBlock Text="皮肤库" Style="{StaticResource EyebrowText}" />
+                                    <TextBlock Text="{Binding SkinCountText}" Style="{StaticResource CaptionText}"
+                                               Margin="10,0,0,0" VerticalAlignment="Center" />
+                                </StackPanel>
+                                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                                    <Button Content="＋ 添加皮肤" Style="{StaticResource SecondaryButton}" Height="28"
+                                            Padding="10,0" ToolTip="选择一个或多个 PNG 复制到本地皮肤库"
+                                            Click="AddSkin_Click" />
+                                    <Button Content="打开目录" Style="{StaticResource GhostButton}" Height="28"
+                                            Padding="10,0" Margin="6,0,0,0" Click="OpenSkinFolder_Click" />
+                                    <Button Content="重新扫描" Style="{StaticResource GhostButton}" Height="28"
+                                            Padding="10,0" Margin="2,0,0,0"
+                                            ToolTip="重新读取皮肤目录里的 PNG" Click="Rescan_Click" />
+                                </StackPanel>
+                            </Grid>
+
+                            <Grid Margin="0,12,0,0">
+                                <ListBox Style="{StaticResource SkinList}"
+                                         ItemsSource="{Binding Skins}"
+                                         SelectedItem="{Binding SelectedSkin, Mode=TwoWay}"
+                                         Visibility="{Binding ShowSkinEmpty, Converter={StaticResource NotBoolToVisibility}}">
+                                    <ListBox.ItemTemplate>
+                                        <DataTemplate>
+                                            <Image Source="{Binding Image}" Stretch="Uniform"
+                                                   RenderOptions.BitmapScalingMode="NearestNeighbor"
+                                                   ToolTip="{Binding DisplayName}" />
+                                        </DataTemplate>
+                                    </ListBox.ItemTemplate>
+                                </ListBox>
+
+                                <!-- 皮肤库空态：引导添加 / 打开目录 -->
+                                <Border CornerRadius="12" BorderThickness="1" BorderBrush="{DynamicResource LineBrush}"
+                                        Padding="24,20" HorizontalAlignment="Stretch"
+                                        Visibility="{Binding ShowSkinEmpty, Converter={StaticResource BoolToVisibility}}">
+                                    <StackPanel>
+                                        <Border Width="46" Height="46" CornerRadius="14" HorizontalAlignment="Center"
+                                                Background="{DynamicResource SurfaceAltBrush}">
+                                            <TextBlock Text="◇" FontSize="17" HorizontalAlignment="Center"
+                                                       VerticalAlignment="Center" Foreground="{DynamicResource FaintBrush}" />
+                                        </Border>
+                                        <TextBlock Text="皮肤库是空的" Style="{StaticResource H2Text}"
+                                                   HorizontalAlignment="Center" Margin="0,12,0,0" />
+                                        <TextBlock Text="把 64×64 的皮肤 PNG 放进皮肤目录后点「重新扫描」，也可以直接点「＋ 添加皮肤」。"
+                                                   Style="{StaticResource MutedText}" HorizontalAlignment="Center"
+                                                   Margin="0,6,0,0" TextAlignment="Center" TextWrapping="Wrap" MaxWidth="380" />
+                                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,12,0,0">
+                                            <Button Content="＋ 添加皮肤" Style="{StaticResource PrimaryButton}"
+                                                    Height="32" Width="124" Click="AddSkin_Click" />
+                                            <Button Content="打开皮肤目录" Style="{StaticResource SecondaryButton}"
+                                                    Height="32" Width="124" Margin="8,0,0,0"
+                                                    Click="OpenSkinFolder_Click" />
+                                        </StackPanel>
+                                    </StackPanel>
+                                </Border>
+                            </Grid>
+
+                            <Border Height="1" Background="{DynamicResource LineBrush}" Margin="0,12,0,10" />
+                            <Grid>
+                                <TextBlock Text="{Binding SkinsDirectory}" Style="{StaticResource CaptionText}"
+                                           VerticalAlignment="Center" TextTrimming="CharacterEllipsis"
+                                           ToolTip="{Binding SkinsDirectory}" />
+                            </Grid>
+                            <TextBlock x:Name="SkinImportStatus" Style="{StaticResource MutedText}"
+                                       Margin="0,6,0,0" TextWrapping="Wrap" Visibility="Collapsed" />
+                            <TextBlock Text="只显示皮肤目录里的 PNG；仅用于预览，不会改变游戏内皮肤。"
+                                       Style="{StaticResource CaptionText}" Margin="0,6,0,0" TextWrapping="Wrap" />
+                        </StackPanel>
+                    </Border>
+                </Grid>
+            </StackPanel>
+        </ScrollViewer>
+
+        <!-- ===== 页脚状态：添加 / 重命名 / 删除 / 应用皮肤的结果与错误共用 ===== -->
+        <StackPanel Grid.Row="3">
+            <TextBlock Text="{Binding AddError}" Style="{StaticResource MutedText}"
+                       Foreground="{DynamicResource RedBrush}" Margin="0,8,0,0" TextWrapping="Wrap"
+                       Visibility="{Binding HasAddError, Converter={StaticResource BoolToVisibility}}" />
+            <TextBlock Text="{Binding StatusText}" Style="{StaticResource MutedText}" Margin="0,8,0,0"
+                       TextWrapping="Wrap"
+                       Visibility="{Binding HasStatus, Converter={StaticResource BoolToVisibility}}" />
+        </StackPanel>
+    </Grid>
+</UserControl>

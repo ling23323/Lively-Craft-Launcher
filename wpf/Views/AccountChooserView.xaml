@@ -1,0 +1,159 @@
+<UserControl x:Class="LivelyCraft.Views.AccountChooserView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             FontFamily="Microsoft YaHei UI, Segoe UI">
+    <UserControl.Resources>
+        <!-- 大号账户类型卡片：整张卡片可点击，悬停时强调边框（与旧「添加账户」窗口一致） -->
+        <Style x:Key="AccountOptionButton" TargetType="Button" BasedOn="{StaticResource BaseButton}">
+            <Setter Property="Height" Value="Auto" />
+            <Setter Property="Padding" Value="14,12" />
+            <Setter Property="Margin" Value="0,0,0,10" />
+            <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+            <Setter Property="Background" Value="{DynamicResource GlassStrongBrush}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource GlassBorderBrush}" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="bd" CornerRadius="14" Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}"
+                                Padding="{TemplateBinding Padding}">
+                            <ContentPresenter HorizontalAlignment="Stretch" VerticalAlignment="Center" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="bd" Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
+                                <Setter TargetName="bd" Property="Background" Value="{DynamicResource HoverBrush}" />
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="bd" Property="Opacity" Value="0.8" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+    </UserControl.Resources>
+
+    <Grid>
+        <!-- 第一步：选择账户类型 -->
+        <StackPanel x:Name="ChooserPanel" Width="440">
+            <TextBlock Text="选择一种账户类型；添加成功后会自动设为当前账户。"
+                       Style="{StaticResource MutedText}" TextWrapping="Wrap" />
+
+            <StackPanel Margin="0,16,0,0">
+                <!-- 离线账户 -->
+                <Button Style="{StaticResource AccountOptionButton}" Click="Offline_Click"
+                        ToolTip="输入一个名字即可添加离线账户">
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <Border Width="40" Height="40" CornerRadius="12" Background="{DynamicResource AccentSoftBrush}"
+                                VerticalAlignment="Center">
+                            <TextBlock Text="👤" FontSize="18" HorizontalAlignment="Center" VerticalAlignment="Center"
+                                       Foreground="{DynamicResource AccentTextBrush}" />
+                        </Border>
+                        <StackPanel Grid.Column="1" Margin="12,0,0,0" VerticalAlignment="Center">
+                            <TextBlock Text="离线账户" FontSize="14" FontWeight="SemiBold"
+                                       Foreground="{DynamicResource TextBrush}" />
+                            <TextBlock Text="输入一个名字即可，无需密码" Style="{StaticResource MutedText}"
+                                       Margin="0,3,0,0" TextWrapping="Wrap" />
+                        </StackPanel>
+                        <TextBlock Grid.Column="2" Text="›" FontSize="20" Foreground="{DynamicResource FaintBrush}"
+                                   VerticalAlignment="Center" Margin="8,0,0,0" />
+                    </Grid>
+                </Button>
+
+                <!-- 微软正版 -->
+                <Button Style="{StaticResource AccountOptionButton}" Click="Microsoft_Click"
+                        ToolTip="打开浏览器输入设备码登录微软正版账户">
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <Border Width="40" Height="40" CornerRadius="12" Background="{DynamicResource AccentSoftBrush}"
+                                VerticalAlignment="Center">
+                            <TextBlock Text="🪟" FontSize="18" HorizontalAlignment="Center" VerticalAlignment="Center"
+                                       Foreground="{DynamicResource AccentTextBrush}" />
+                        </Border>
+                        <StackPanel Grid.Column="1" Margin="12,0,0,0" VerticalAlignment="Center">
+                            <TextBlock Text="微软正版" FontSize="14" FontWeight="SemiBold"
+                                       Foreground="{DynamicResource TextBrush}" />
+                            <TextBlock Text="打开浏览器输入设备码登录" Style="{StaticResource MutedText}"
+                                       Margin="0,3,0,0" TextWrapping="Wrap" />
+                        </StackPanel>
+                        <TextBlock Grid.Column="2" Text="›" FontSize="20" Foreground="{DynamicResource FaintBrush}"
+                                   VerticalAlignment="Center" Margin="8,0,0,0" />
+                    </Grid>
+                </Button>
+
+                <!-- 第三方账户 -->
+                <Button Style="{StaticResource AccountOptionButton}" Click="ThirdParty_Click"
+                        ToolTip="使用 LittleSkin 等 Yggdrasil 认证服务器登录">
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <Border Width="40" Height="40" CornerRadius="12" Background="{DynamicResource AccentSoftBrush}"
+                                VerticalAlignment="Center">
+                            <TextBlock Text="🔗" FontSize="18" HorizontalAlignment="Center" VerticalAlignment="Center"
+                                       Foreground="{DynamicResource AccentTextBrush}" />
+                        </Border>
+                        <StackPanel Grid.Column="1" Margin="12,0,0,0" VerticalAlignment="Center">
+                            <TextBlock Text="第三方账户" FontSize="14" FontWeight="SemiBold"
+                                       Foreground="{DynamicResource TextBrush}" />
+                            <TextBlock Text="LittleSkin 等 Yggdrasil 认证服务器" Style="{StaticResource MutedText}"
+                                       Margin="0,3,0,0" TextWrapping="Wrap" />
+                        </StackPanel>
+                        <TextBlock Grid.Column="2" Text="›" FontSize="20" Foreground="{DynamicResource FaintBrush}"
+                                   VerticalAlignment="Center" Margin="8,0,0,0" />
+                    </Grid>
+                </Button>
+            </StackPanel>
+
+            <TextBlock x:Name="ErrorText" Style="{StaticResource MutedText}"
+                       Foreground="{DynamicResource RedBrush}" Margin="0,2,0,0" TextWrapping="Wrap"
+                       Visibility="Collapsed" />
+
+            <Button Content="取消" Style="{StaticResource GhostButton}" Width="88" Height="32"
+                    HorizontalAlignment="Right" Margin="0,8,0,0" Click="Cancel_Click" />
+        </StackPanel>
+
+        <!-- 内联离线账户：不再额外弹出一个窗口 -->
+        <StackPanel x:Name="OfflinePanel" Width="440" Visibility="Collapsed">
+            <TextBlock Text="添加离线账户" Style="{StaticResource H2Text}" />
+            <TextBlock Text="输入离线账户名：2–16 位字母、数字或下划线；离线账户无需密码。"
+                       Style="{StaticResource MutedText}" Margin="0,6,0,0" TextWrapping="Wrap" />
+            <TextBox x:Name="OfflineNameBox" Style="{StaticResource GlassTextBox}" Height="36" Margin="0,14,0,0"
+                     MaxLength="16" KeyDown="OfflineNameBox_KeyDown" />
+            <TextBlock x:Name="OfflineError" Style="{StaticResource CaptionText}" Margin="0,8,0,0"
+                       Foreground="{DynamicResource RedBrush}" TextWrapping="Wrap" />
+            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,16,0,0">
+                <Button Content="取消" Style="{StaticResource GhostButton}" Click="OfflineBack_Click" />
+                <Button Content="添加" Style="{StaticResource PrimaryButton}" Margin="8,0,0,0" Click="OfflineConfirm_Click" />
+            </StackPanel>
+        </StackPanel>
+        <!-- 第二步：内嵌登录页（微软 / 第三方），点「返回账户类型」回到上一步 -->
+        <Grid x:Name="LoginPanel" Visibility="Collapsed">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="*" />
+            </Grid.RowDefinitions>
+            <Grid>
+                <TextBlock Text="登录" Style="{StaticResource H2Text}" FontSize="15" VerticalAlignment="Center" />
+                <Button Content="&lt;" Style="{StaticResource GhostButton}" Width="32" Height="30"
+                        HorizontalAlignment="Right" VerticalAlignment="Center" Click="Back_Click"
+                        ToolTip="返回上一步选择账户类型" />
+            </Grid>
+            <ContentControl x:Name="LoginHost" Grid.Row="1" Margin="0,10,0,0"
+                            HorizontalContentAlignment="Stretch" VerticalContentAlignment="Top" />
+        </Grid>
+    </Grid>
+</UserControl>

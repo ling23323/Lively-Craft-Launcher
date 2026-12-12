@@ -1,0 +1,283 @@
+<UserControl x:Class="LivelyCraft.Views.ToolsView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             Background="Transparent">
+    <UserControl.Resources>
+        <Style TargetType="ScrollBar" BasedOn="{StaticResource ThinScrollBar}" />
+    </UserControl.Resources>
+
+    <Grid Margin="26,22,26,18">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+        </Grid.RowDefinitions>
+
+        <!-- ==================== 页头 ==================== -->
+        <StackPanel x:Name="PageHeader">
+            <TextBlock Text="工具" Style="{StaticResource H1Text}" />
+            <TextBlock Text="游戏日志分析、崩溃错误报告与存储清理。所有分析都在本机完成，不会上传任何内容；截图与投影已移到「版本设置」页。"
+                       Style="{StaticResource BodyText}" Margin="0,6,0,0" TextWrapping="Wrap" />
+        </StackPanel>
+
+        <!-- ==================== 主体：左侧菜单 + 右侧分区 ==================== -->
+        <Grid Grid.Row="1" Margin="0,16,0,0">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="188" />
+                <ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
+
+            <!-- 左侧竖向菜单（与主界面子菜单同一套 SubNavButton 样式） -->
+            <Border x:Name="NavColumn" Background="{DynamicResource GlassBrush}" BorderBrush="{DynamicResource GlassBorderBrush}"
+                    BorderThickness="1" CornerRadius="16" Padding="10,12" VerticalAlignment="Top">
+                <StackPanel>
+                    <TextBlock Text="游戏日志" Style="{StaticResource EyebrowText}" Margin="8,0,0,10" />
+                    <RadioButton x:Name="NavAnalyze" Content="游戏日志" Tag="analyze" GroupName="ToolsNav"
+                                 Style="{StaticResource SubNavButton}" Margin="0,1" IsChecked="True"
+                                 Click="Section_Click" />
+                    <RadioButton x:Name="NavCleanup" Content="存储与清理" Tag="cleanup" GroupName="ToolsNav"
+                                 Style="{StaticResource SubNavButton}" Margin="0,1" Click="Section_Click" />
+                </StackPanel>
+            </Border>
+
+            <ScrollViewer x:Name="SectionScroll" Grid.Column="1" Margin="16,0,0,0" Padding="0,0,8,0"
+                          VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                <Grid>
+                    <!-- ==================== 1. 日志分析 ==================== -->
+                    <StackPanel x:Name="AnalyzePanel" MaxWidth="980" HorizontalAlignment="Left">
+                        <Border Style="{StaticResource CardTight}">
+                            <StackPanel>
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel Margin="0,0,12,0">
+                                        <TextBlock Text="游戏日志" Style="{StaticResource H2Text}" FontSize="13" />
+                                        <TextBlock Text="把日志拖进下面的区域，或者选择文件后分析崩溃原因。支持崩溃报告、游戏日志与 Java 崩溃日志，全程只在本机分析。"
+                                                   Style="{StaticResource CaptionText}" Margin="0,4,0,0" TextWrapping="Wrap" />
+                                        <TextBlock Text="启动器会保留最近一次游戏日志与崩溃错误报告（logs / crash-reports），可随时打开日志目录查看。"
+                                                   Style="{StaticResource CaptionText}" Margin="0,4,0,0" TextWrapping="Wrap" />
+                                    </StackPanel>
+                                    <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Top">
+                                        <Button Content="选择日志文件" Style="{StaticResource SecondaryButton}" Height="30"
+                                                Padding="12,0" Click="PickLog_Click" />
+                                        <Button Content="打开日志目录" Style="{StaticResource GhostButton}" Height="30"
+                                                Padding="10,0" Margin="4,0,0,0" Click="OpenLogsDir_Click" />
+                                    </StackPanel>
+                                </Grid>
+
+                                <!-- 拖放区域：支持 .log / .txt / .log.gz -->
+                                <Border x:Name="LogDropZone" Margin="0,12,0,0" Padding="16,14" CornerRadius="12"
+                                        Background="{DynamicResource PanelOpacityBrush}"
+                                        BorderBrush="{DynamicResource LineStrongBrush}" BorderThickness="1"
+                                        AllowDrop="True" Cursor="Hand" MouseLeftButtonUp="LogDropZone_Click"
+                                        DragOver="LogDropZone_DragOver" Drop="LogDropZone_Drop">
+                                    <StackPanel>
+                                        <TextBlock Text="把日志文件拖到这里（.log / .txt / .log.gz）"
+                                                   FontSize="12.5" Foreground="{DynamicResource TextSecondaryBrush}" />
+                                        <TextBlock Text="也可以点击这里选择文件。别人发给你的日志同样可以拿来分析。"
+                                                   Style="{StaticResource CaptionText}" Margin="0,4,0,0" />
+                                    </StackPanel>
+                                </Border>
+
+                                <!-- 近期日志 / 崩溃报告：每条单独分析 -->
+                                <Grid Margin="0,16,0,4">
+                                    <TextBlock Text="近期日志与崩溃报告" Style="{StaticResource H2Text}" FontSize="13" />
+                                    <TextBlock Text="选择任意一条单独分析" Style="{StaticResource CaptionText}" HorizontalAlignment="Right" />
+                                </Grid>
+                                <ItemsControl x:Name="RecentLogsList">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate>
+                                            <Border Style="{StaticResource CardTight}" Padding="10,8" Margin="0,0,0,6">
+                                                <Grid>
+                                                    <Grid.ColumnDefinitions>
+                                                        <ColumnDefinition Width="*" />
+                                                        <ColumnDefinition Width="Auto" />
+                                                    </Grid.ColumnDefinitions>
+                                                    <StackPanel VerticalAlignment="Center">
+                                                        <TextBlock Text="{Binding Name}" FontSize="12.5" FontWeight="SemiBold" Foreground="{DynamicResource TextBrush}" TextTrimming="CharacterEllipsis" />
+                                                        <TextBlock Text="{Binding TimeText}" Style="{StaticResource CaptionText}" Margin="0,2,0,0" />
+                                                    </StackPanel>
+                                                    <Button Grid.Column="1" Content="分析日志" Style="{StaticResource GhostButton}" Height="28" Padding="10,0" Tag="{Binding Path}" Click="AnalyzeRecentLog_Click" />
+                                                </Grid>
+                                            </Border>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+
+                                <TextBlock x:Name="AnalyzeFileText" Style="{StaticResource CaptionText}" Margin="2,10,0,0"
+
+                                           TextTrimming="CharacterEllipsis"
+                                           ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}" />
+                                <TextBlock x:Name="AnalyzeStatus" Style="{StaticResource MutedText}" Margin="2,8,0,0"
+                                           TextWrapping="Wrap" />
+
+                                <!-- 分析结果 -->
+                                <Border x:Name="AnalyzeResultCard" Style="{StaticResource CardTight}" Margin="0,12,0,0"
+                                        Visibility="Collapsed">
+                                    <StackPanel>
+                                        <Grid>
+                                            <TextBlock Text="分析结果" Style="{StaticResource H2Text}" FontSize="13"
+                                                       VerticalAlignment="Center" />
+                                            <Button Content="复制结果" Style="{StaticResource GhostButton}" Height="28"
+                                                    Padding="10,0" HorizontalAlignment="Right" Click="CopyAnalysis_Click" />
+                                        </Grid>
+                                        <Border Height="1" Background="{DynamicResource LineBrush}" Margin="0,10,0,0" />
+                                        <TextBlock x:Name="AnalyzeSummary" FontSize="13" Foreground="{DynamicResource TextBrush}"
+                                                   TextWrapping="Wrap" Margin="0,10,0,0" />
+                                        <TextBlock Text="可能原因" Style="{StaticResource EyebrowText}" Margin="0,12,0,6" />
+                                        <ItemsControl x:Name="AnalyzeFactorList">
+                                            <ItemsControl.ItemTemplate>
+                                                <DataTemplate>
+                                                    <Border Background="{DynamicResource SurfaceAltBrush}" CornerRadius="10"
+                                                            Padding="10,8" Margin="0,0,0,6">
+                                                        <StackPanel>
+                                                            <TextBlock Text="{Binding Label}" FontSize="12" FontWeight="SemiBold"
+                                                                       Foreground="{DynamicResource TextBrush}" />
+                                                            <TextBlock Text="{Binding Text}" Style="{StaticResource MutedText}"
+                                                                       TextWrapping="Wrap" Margin="0,4,0,0" />
+                                                        </StackPanel>
+                                                    </Border>
+                                                </DataTemplate>
+                                            </ItemsControl.ItemTemplate>
+                                        </ItemsControl>
+                                        <TextBlock Text="建议" Style="{StaticResource EyebrowText}" Margin="0,8,0,6" />
+                                        <TextBlock x:Name="AnalyzeSuggestionText" Style="{StaticResource MutedText}"
+                                                   TextWrapping="Wrap" LineHeight="19" />
+                                        <Grid Margin="0,12,0,6">
+                                            <TextBlock Text="日志末尾（最近 80 行）" Style="{StaticResource EyebrowText}"
+                                                       VerticalAlignment="Center" />
+                                            <Button Content="打开文件所在文件夹" Style="{StaticResource GhostButton}"
+                                                    Height="26" Padding="10,0" HorizontalAlignment="Right"
+                                                    Click="OpenLogLocation_Click" />
+                                        </Grid>
+                                        <TextBox x:Name="AnalyzeTailBox" IsReadOnly="True" AcceptsReturn="True"
+                                                 TextWrapping="NoWrap" Height="240" Padding="10"
+                                                 VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto"
+                                                 FontFamily="Consolas, Cascadia Mono, Microsoft YaHei UI" FontSize="11.5"
+                                                 Foreground="{DynamicResource TextBrush}"
+                                                 Background="{DynamicResource SurfaceAltBrush}"
+                                                 BorderBrush="{DynamicResource LineBrush}" BorderThickness="1" />
+                                    </StackPanel>
+                                </Border>
+                            </StackPanel>
+                        </Border>
+                    </StackPanel>
+
+                    <!-- ==================== 2. 日志分享 ==================== -->
+                    <StackPanel x:Name="SharePanel" Visibility="Collapsed" MaxWidth="980" HorizontalAlignment="Left">
+                        <Border Style="{StaticResource CardTight}">
+                            <StackPanel>
+                                <TextBlock Text="日志分享" Style="{StaticResource H2Text}" FontSize="13" />
+                                <TextBlock Text="生成一份留在这台电脑上的纯文本报告，方便发到群里或论坛求助。"
+                                           Style="{StaticResource CaptionText}" Margin="0,4,0,0" TextWrapping="Wrap" />
+
+                                <Border Background="{DynamicResource SurfaceAltBrush}" CornerRadius="10" Padding="12"
+                                        Margin="0,12,0,0">
+                                    <StackPanel>
+                                        <TextBlock Text="隐私说明" FontSize="12" FontWeight="SemiBold"
+                                                   Foreground="{DynamicResource TextBrush}" />
+                                        <TextBlock Style="{StaticResource MutedText}" TextWrapping="Wrap" Margin="0,6,0,0"
+                                                   Text="报告只写进启动器的数据目录。本启动器没有日志上传服务，也不会把任何内容发到服务器（界面上不会出现「上传」按钮或分享网站）。" />
+                                        <TextBlock Style="{StaticResource MutedText}" TextWrapping="Wrap" Margin="0,6,0,0"
+                                                   Text="生成前会自动隐藏：IPv4 / IPv6 地址、访问令牌（accessToken / refreshToken / Bearer 等）、C:\Users 下的电脑用户名，以及启动器数据目录路径。" />
+                                        <TextBlock Style="{StaticResource MutedText}" TextWrapping="Wrap" Margin="0,6,0,0"
+                                                   Text="报告仍可能包含玩家名、服务器地址、模组列表与日志内容，发给别人前请自己再看一遍。" />
+                                    </StackPanel>
+                                </Border>
+
+                                <StackPanel Orientation="Horizontal" Margin="0,12,0,0">
+                                    <Button Content="生成分享报告" Style="{StaticResource PrimaryButton}" Click="GenerateShare_Click" />
+                                    <Button Content="打开所在文件夹" Style="{StaticResource GhostButton}" Margin="8,0,0,0"
+                                            Click="OpenShareFolder_Click" />
+                                    <Button Content="复制路径" Style="{StaticResource GhostButton}" Margin="8,0,0,0"
+                                            Click="CopySharePath_Click" />
+                                </StackPanel>
+
+                                <TextBlock x:Name="ShareStatus" Style="{StaticResource MutedText}" Margin="2,10,0,0"
+                                           TextWrapping="Wrap" />
+                                <TextBox x:Name="SharePathBox" Style="{StaticResource GlassTextBox}" IsReadOnly="True"
+                                         Margin="0,8,0,0" ToolTip="生成的报告文件路径" />
+
+                                <TextBlock Text="报告预览（已隐藏隐私信息）" Style="{StaticResource EyebrowText}" Margin="0,12,0,6" />
+                                <TextBox x:Name="SharePreviewBox" IsReadOnly="True" AcceptsReturn="True" TextWrapping="Wrap"
+                                         Height="220" Padding="10" VerticalScrollBarVisibility="Auto"
+                                         FontFamily="Consolas, Cascadia Mono, Microsoft YaHei UI" FontSize="11.5"
+                                         Foreground="{DynamicResource TextBrush}"
+                                         Background="{DynamicResource SurfaceAltBrush}"
+                                         BorderBrush="{DynamicResource LineBrush}" BorderThickness="1" />
+                            </StackPanel>
+                        </Border>
+                    </StackPanel>
+
+                    <!-- ==================== 3. 存储与清理 ==================== -->
+                    <StackPanel x:Name="CleanupPanel" MaxWidth="980" HorizontalAlignment="Left" Visibility="Collapsed">
+                        <Border Style="{StaticResource CardTight}">
+                            <StackPanel>
+                                <Grid>
+                                    <StackPanel>
+                                        <TextBlock Text="存储与清理" Style="{StaticResource H2Text}" FontSize="13" />
+                                        <TextBlock Text="只清理启动器缓存、日志与下载残片；存档、模组、资源包、光影与备份不会在这里被删除。"
+                                                   Style="{StaticResource CaptionText}" Margin="0,4,0,0" TextWrapping="Wrap" />
+                                    </StackPanel>
+                                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Top">
+                                        <CheckBox x:Name="CleanupSelectAll" Content="全选" VerticalAlignment="Center" Margin="0,0,10,0"
+                                                  Click="CleanupSelectAll_Click" />
+                                        <Button Content="重新统计" Style="{StaticResource SecondaryButton}" Height="30"
+                                                Padding="12,0" Click="RescanCleanup_Click" />
+                                        <Button Content="清理所选" Style="{StaticResource PrimaryButton}" Height="30"
+                                                Padding="12,0" Margin="8,0,0,0" Click="CleanupSelected_Click" />
+                                    </StackPanel>
+                                </Grid>
+
+                                <TextBlock x:Name="CleanupSummary" Style="{StaticResource MutedText}" Margin="2,10,0,0" />
+                                <TextBlock x:Name="CleanupStatus" Style="{StaticResource MutedText}" Margin="2,6,0,0"
+                                           TextWrapping="Wrap" />
+
+                                <ItemsControl x:Name="CleanupList" Margin="0,12,0,0">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate>
+                                            <Border Style="{StaticResource CardTight}" Margin="0,0,0,8">
+                                                <Grid>
+                                                    <Grid.ColumnDefinitions>
+                                                        <ColumnDefinition Width="Auto" />
+                                                        <ColumnDefinition Width="*" />
+                                                        <ColumnDefinition Width="Auto" />
+                                                    </Grid.ColumnDefinitions>
+                                                    <CheckBox IsChecked="{Binding Selected, Mode=TwoWay}" VerticalAlignment="Center"
+                                                              Checked="CleanupSelection_Changed" Unchecked="CleanupSelection_Changed"
+                                                              Foreground="{DynamicResource TextSecondaryBrush}"
+                                                              ToolTip="勾选后会在「清理所选」时删除" />
+                                                    <StackPanel Grid.Column="1" Margin="10,0,10,0" VerticalAlignment="Center">
+                                                        <TextBlock Text="{Binding Title}" FontSize="13" FontWeight="SemiBold"
+                                                                   Foreground="{DynamicResource TextBrush}" />
+                                                        <TextBlock Text="{Binding Detail}" Style="{StaticResource CaptionText}"
+                                                                   TextWrapping="Wrap" Margin="0,3,0,0" />
+                                                        <TextBlock Text="{Binding DisplayPath}" Style="{StaticResource CaptionText}"
+                                                                   Margin="0,3,0,0" TextTrimming="CharacterEllipsis"
+                                                                   ToolTip="{Binding DisplayPath}" />
+                                                    </StackPanel>
+                                                    <StackPanel Grid.Column="2" VerticalAlignment="Center">
+                                                        <TextBlock Text="{Binding SizeText}" FontSize="13" FontWeight="SemiBold"
+                                                                   Foreground="{DynamicResource AccentTextBrush}"
+                                                                   HorizontalAlignment="Right" />
+                                                        <TextBlock Text="{Binding CountText}" Style="{StaticResource CaptionText}"
+                                                                   HorizontalAlignment="Right" Margin="0,2,0,0" />
+                                                    </StackPanel>
+                                                </Grid>
+                                            </Border>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+
+                                <TextBlock Style="{StaticResource CaptionText}" TextWrapping="Wrap" Margin="2,2,0,0"
+                                           Text="清理会直接删除文件，不进入回收站。建议先关闭游戏与正在进行的下载，避免文件被占用导致清理失败。分享报告（share-*.txt）不会被自动清理。" />
+                            </StackPanel>
+                        </Border>
+                    </StackPanel>
+
+                </Grid>
+            </ScrollViewer>
+        </Grid>
+    </Grid>
+</UserControl>

@@ -1,0 +1,479 @@
+/* ============================================================
+   DownloadPage · 下载 / 安装
+   类名统一 dl- 前缀，颜色、圆角、阴影全部使用 tokens.css 变量
+   ============================================================ */
+
+/* ---------- 最新版本快捷卡 ---------- */
+.dl-quick {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+  margin-bottom: 20px;
+}
+.dl-quickcard {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 14px 18px;
+  min-width: 0;
+}
+.dl-quickcard__main {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+.dl-quickcard__label {
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--text-3);
+}
+.dl-quickcard__version {
+  font-family: var(--font-display);
+  font-size: 23px;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  line-height: 1.25;
+}
+.dl-quickcard__meta {
+  font-size: 11px;
+  color: var(--text-3);
+  line-height: 1.5;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.dl-quickcard .btn {
+  margin-left: auto;
+  flex: none;
+}
+
+/* ---------- 两栏 ---------- */
+.dl-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 380px;
+  gap: 16px;
+  align-items: start;
+}
+.dl-side {
+  min-width: 0;
+}
+
+/* ---------- 版本列表 ---------- */
+.dl-listcard {
+  overflow: hidden;
+  min-width: 0;
+}
+.dl-listhead {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 14px;
+  border-bottom: 1px solid var(--border);
+  min-width: 0;
+}
+.dl-listhead .search {
+  min-width: 0;
+}
+.dl-listhead .segmented {
+  flex: none;
+}
+
+.dl-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 6px;
+  min-height: 280px;
+}
+
+.dl-row {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto 16px;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 12px;
+  border-radius: var(--radius);
+  color: var(--text);
+  text-align: left;
+  transition: background var(--dur) var(--ease);
+  min-width: 0;
+}
+.dl-row:hover {
+  background: var(--surface-2);
+}
+.dl-row[data-active="true"] {
+  background: var(--accent-softer);
+}
+.dl-row[data-active="true"]::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 10px;
+  bottom: 10px;
+  width: 3px;
+  border-radius: 0 3px 3px 0;
+  background: var(--accent);
+}
+.dl-row:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+.dl-row__main {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.dl-row__id {
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.dl-row__main .badge {
+  flex: none;
+  height: 18px;
+  font-size: 10px;
+}
+.dl-row__date {
+  font-size: 11px;
+  color: var(--text-3);
+  white-space: nowrap;
+}
+.dl-row__chev {
+  color: var(--text-4);
+  transition: color var(--dur), transform var(--dur);
+}
+.dl-row:hover .dl-row__chev {
+  color: var(--text-2);
+  transform: translateX(1px);
+}
+
+.dl-skeletonrow {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 11px 12px;
+}
+
+.dl-listfoot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 14px;
+  border-top: 1px solid var(--border);
+  font-size: 11px;
+  color: var(--text-4);
+}
+
+/* ---------- 右侧安装面板 ---------- */
+.dl-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 18px;
+  min-width: 0;
+}
+.dl-panel--empty {
+  padding: 12px 10px 16px;
+  gap: 0;
+}
+.dl-panel__head {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding-bottom: 14px;
+  border-bottom: 1px solid var(--border);
+}
+.dl-version {
+  font-family: var(--font-display);
+  font-size: 26px;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  line-height: 1.15;
+}
+.dl-versionmeta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 11.5px;
+  color: var(--text-3);
+}
+
+.dl-field {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  min-width: 0;
+}
+.dl-field__label {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-2);
+}
+.dl-field__hint {
+  min-width: 0;
+  font-size: 11px;
+  font-weight: 400;
+  color: var(--text-4);
+  text-align: right;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.dl-field .input,
+.dl-field .select {
+  width: 100%;
+}
+
+/* 六种安装方式：3 × 2 网格，避免 380px 面板内换行溢出 */
+.dl-methods .segmented {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  width: 100%;
+}
+.dl-methods .segmented button {
+  padding: 0 6px;
+}
+
+/* 图标选择 */
+.dl-icons {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 7px;
+}
+.dl-iconbtn {
+  position: relative;
+  aspect-ratio: 1 / 1;
+  padding: 0;
+  border-radius: var(--radius-sm);
+  overflow: hidden;
+  border: 2px solid transparent;
+  background: var(--surface-2);
+  transition: border-color var(--dur), transform var(--dur), background var(--dur);
+}
+.dl-iconbtn img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.dl-iconbtn:hover {
+  border-color: var(--border-strong);
+  transform: translateY(-1px);
+}
+.dl-iconbtn[data-active="true"] {
+  border-color: var(--accent);
+}
+.dl-iconbtn:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.dl-mem__hint {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-top: -2px;
+  font-size: 10.5px;
+  color: var(--text-4);
+}
+
+/* JVM 参数折叠 */
+.dl-jvm {
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface-2);
+  overflow: hidden;
+}
+.dl-jvm summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 12px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-2);
+  cursor: pointer;
+  list-style: none;
+}
+.dl-jvm summary::-webkit-details-marker {
+  display: none;
+}
+.dl-jvm summary::after {
+  content: "+";
+  flex: none;
+  font-family: var(--font-mono);
+  color: var(--text-4);
+}
+.dl-jvm[open] summary::after {
+  content: "−";
+}
+.dl-jvm[open] summary {
+  border-bottom: 1px solid var(--border);
+}
+.dl-jvm__body {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding: 10px 12px;
+}
+.dl-jvm__body code {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  line-height: 1.65;
+  color: var(--text-3);
+  word-break: break-all;
+  user-select: text;
+}
+.dl-jvm__body p {
+  margin: 0;
+  font-size: 11px;
+  line-height: 1.65;
+  color: var(--text-4);
+}
+
+/* 安装进度 */
+.dl-progress {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  padding: 12px;
+  border-radius: var(--radius);
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+}
+.dl-progress__top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--text-2);
+  min-width: 0;
+}
+.dl-progress__top .mono {
+  flex: none;
+  font-size: 11px;
+  color: var(--text-3);
+}
+.dl-steps {
+  display: flex;
+  gap: 4px;
+}
+.dl-step {
+  flex: 1;
+  min-width: 0;
+  padding: 5px 2px;
+  border-radius: var(--radius-sm);
+  background: var(--surface-3);
+  color: var(--text-4);
+  font-size: 10.5px;
+  text-align: center;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  transition: background var(--dur), color var(--dur);
+}
+.dl-step[data-state="done"] {
+  background: var(--green-soft);
+  color: var(--green);
+}
+.dl-step[data-state="active"] {
+  background: var(--accent-soft);
+  color: var(--accent-text);
+  font-weight: 600;
+}
+
+.dl-logs {
+  margin: 0;
+  padding: 10px 12px;
+  max-height: 94px;
+  overflow: auto;
+  border-radius: var(--radius);
+  border: 1px solid var(--border);
+  background: var(--surface-solid);
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  line-height: 1.7;
+  color: var(--text-3);
+  white-space: pre-wrap;
+  word-break: break-all;
+  user-select: text;
+}
+
+/* 底部操作 */
+.dl-panel__actions {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 2px;
+  padding-top: 14px;
+  border-top: 1px solid var(--border);
+}
+.dl-panel__hint {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  font-size: 10.5px;
+  line-height: 1.55;
+  color: var(--text-4);
+}
+.dl-panel__hint svg {
+  flex: none;
+  margin-top: 1px;
+}
+.dl-panel__hint--center {
+  align-items: center;
+  justify-content: center;
+  padding: 2px 8px 6px;
+}
+
+.dl-spin {
+  animation: dlSpin 0.9s linear infinite;
+}
+@keyframes dlSpin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* ---------- 页脚说明 ---------- */
+.dl-footnote {
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+  margin-top: 14px;
+  font-size: 11px;
+  line-height: 1.6;
+  color: var(--text-4);
+}
+.dl-footnote svg {
+  flex: none;
+  margin-top: 2px;
+}
+
+/* ---------- 窄窗口兜底（≥1280 主布局不变） ---------- */
+@media (max-width: 1180px) {
+  .dl-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .dl-quick {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

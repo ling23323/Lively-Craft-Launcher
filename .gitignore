@@ -1,0 +1,40 @@
+# .NET / WPF
+wpf/bin/
+wpf/obj/
+.wpfdata/
+.publish-wpf/
+dist-wpf/
+
+# 截图 / 调试 / 临时验证
+*.log
+shots/*.tmp
+.smokedata/
+.verifydata/
+.shotdata*/
+.tmp-verify/
+.tmp-core-verify/
+.ref-bhl/
+
+# 旧版 Electron（存档，不参与构建）
+legacy/electron/node_modules/
+legacy/electron/dist/
+legacy/electron/dist-electron/
+legacy/electron/release/
+legacy/electron/.tmp/
+
+.DS_Store
+
+# 本地参考实现（1/ 下为 Axolotl / BlockHelm / LCML 的源码与程序，仅作对照参考）
+# 它们各有自己的许可证，可能包含无许可证或第三方受限内容，绝不能被提交或随本项目分发。
+/1/
+BlockHelm-Launcher-master/
+Axolotl-main/
+LCML-release-main/
+.tmp-*/
+.qadata/
+.qabad/
+
+# 本地构建 / 发布产物
+*.publish/
+*.zip
+*.mrpack

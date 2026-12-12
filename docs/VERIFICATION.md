@@ -1,0 +1,1091 @@
+# 功能验证记录
+
+## 0.89.0 验证（2026-12-12）
+
+| 项目 | 结果 |
+| --- | --- |
+| 构建 -warnaserror | 0 警告 0 错误 |
+| 冒烟（33 页） | 33/33 通过 |
+| 绑定诊断 | 0 条警告 |
+| 发布 | 0 字节 / 0.89.0 |
+| 微软登录 | 未配置时回退内置公共客户端 ID（设备码接口已验证可返回 user_code） |
+| 拖拽登录 | 主窗口全局接收 authlib JSON/URL |
+
+
+## 0.88.0 验证（2026-12-12）
+
+| 项目 | 结果 |
+| --- | --- |
+| 构建 -warnaserror | 0 警告 0 错误 |
+| 冒烟（33 页） | 33/33 通过 |
+| 绑定诊断 | 0 条警告 |
+| 发布 | 1689883 字节 / 0.88.0 |
+| 重复下载 | 已安装版本改名后可安装新副本 |
+| 第三方登录 | 支持拖入 JSON / URL 文本填入认证服务器 |
+| 前置模组 | 缺少前置改为应用内模态，列出缺失/已安装 |
+| 崩溃报告 | 打开日志 / 复制报告 / 导出报告 |
+| 日志查看器 | 默认读取游戏 .minecraft/logs/latest.log |
+| 下载任务 | 版本安装与资源安装均登记，失败可重试 |
+| 皮肤/披风 | 隐藏皮肤库，支持选择并保存皮肤/披风到账户 |
+| 游戏目录 | 版本页改为单行紧凑工具栏，路径截断 |
+| 联机入口 | 顶部导航「联机」+ 版本子导航游戏分区 |
+| 下载安装面板 | 恢复加载器列表，去掉虚线框 |
+| 关于页 | 新增 GitHub 项目主页链接 |
+| 设置保存 | 恢复即改即存，移除底栏保存按钮 |
+| 启动器体积 | 框架依赖单文件约 1.7 MB，不支持单文件压缩 |
+
+
+## 0.88.0 验证（2026-12-12）
+
+| 项目 | 结果 |
+| --- | --- |
+| 构建 -warnaserror | 0 警告 0 错误 |
+| 冒烟（33 页） | 33/33 通过 |
+| 绑定诊断 | 0 条警告 |
+| 发布 | 1689371 字节 / 0.88.0 |
+
+版本号调整为 0.88.0；0.89–1.8 的功能与验证并入 0.87.0 变更记录。
+
+
+## 1.8.0 验证（2026-12-12）
+
+| 项目 | 结果 |
+| --- | --- |
+| 构建 -warnaserror | 0 警告 0 错误 |
+| 冒烟（33 页） | 33/33 通过 |
+| 绑定诊断 | 0 条警告 |
+| 发布 | 1689369 字节 / 1.8.0 |
+| 游戏配置 | 同步系统语言为默认开启开关 |
+
+
+## 1.7.0 验证（2026-12-12）
+
+| 项目 | 结果 |
+| --- | --- |
+| 构建 -warnaserror | 0 警告 0 错误 |
+| 冒烟（33 页） | 33/33 通过 |
+| 绑定诊断 | 0 条警告 |
+| 发布 | 1687833 字节 / 1.7.0 |
+
+整合包页隐藏实例选择器。
+
+
+## 1.6.0 验证（2026-12-12）
+
+| 项目 | 结果 |
+| --- | --- |
+| 构建 -warnaserror | 0 警告 0 错误 |
+| 冒烟（33 页） | 33/33 通过 |
+| 绑定诊断 | 0 条警告 |
+| 发布 | 1687833 字节 / 1.6.0 |
+
+Fabric 安装后自动询问安装 Fabric API，可跳过。
+
+
+## 1.5.0 验证（2026-12-12）
+
+| 项目 | 结果 |
+| --- | --- |
+| 构建 -warnaserror | 0 警告 0 错误 |
+| 冒烟（33 页） | 33/33 通过 |
+| 绑定诊断 | 0 条警告 |
+| 发布 | 1686297 字节 / 1.5.0 |
+| 游戏配置 | 新增游戏语言卡片与「同步系统语言」 |
+
+
+## 1.4.0 验证（2026-12-12）
+
+| 项目 | 结果 |
+| --- | --- |
+| 构建 -warnaserror | 0 警告 0 错误 |
+| 冒烟（33 页） | 33/33 通过 |
+| 绑定诊断 | 0 条警告 |
+| 发布 | 1684761 字节 / 1.4.0 |
+
+下载页版本列表/安装面板改为互斥整页；截图更新。
+
+
+## 1.3.0 验证（2026-12-12）
+
+| 项目 | 结果 |
+| --- | --- |
+| 构建 -warnaserror | 0 警告 0 错误 |
+| 冒烟（33 页） | 33/33 通过 |
+| 绑定诊断 | 0 条警告 |
+| 发布 | 1684761 字节 / 1.3.0 |
+| 资源来源弹层 | 构造测试通过（此前缺 SegmentGroup 样式） |
+
+
+## 1.2.0 验证（2026-12-12）
+
+| 项目 | 结果 |
+| --- | --- |
+| 构建 -warnaserror | 0 警告 0 错误 |
+| 冒烟（33 页） | 33/33 通过 |
+| 绑定诊断 | 0 条警告 |
+| 发布 | 1684249 字节 / 1.2.0 |
+| 真实启动 | dist-wpf/data 的 26.4-fabric：LAUNCH OK，进程 6 秒后仍在运行 |
+
+
+## 1.1.0 验证（2026-12-12）
+
+| 项目 | 结果 |
+| --- | --- |
+| 构建 -warnaserror | 0 警告 0 错误 |
+| 冒烟（33 页） | 33/33 通过 |
+| 绑定诊断 | 0 条警告 |
+| 发布 | 1684249 字节 / 1.1.0 |
+| 启动复测 | 仍失败（已取消启动），继续排查 |
+
+
+## 1.0.0 验证（2026-12-12）
+
+| 项目 | 结果 |
+| --- | --- |
+| 构建 -warnaserror | 0 警告 0 错误 |
+| 冒烟（33 页） | 33/33 通过 |
+| 绑定诊断 | 0 条警告 |
+| 发布 | 1683225 字节 / 1.0.0 |
+
+版本详情入口（头部按钮 / 行内箭头 / 双击）；版本页截图更新。
+
+
+## 0.99.0 验证（2026-12-12）
+
+| 项目 | 结果 |
+| --- | --- |
+| 构建 -warnaserror | 0 警告 0 错误 |
+| 冒烟（33 页） | 33/33 通过 |
+| 绑定诊断 | 0 条警告 |
+| 发布 | 1682715 字节 / 0.99.0 |
+
+版本列表行内新增详情入口；版本页截图更新。
+
+
+## 0.98.0 验证（2026-12-12）
+
+| 项目 | 结果 |
+| --- | --- |
+| 构建 -warnaserror | 0 警告 0 错误 |
+| 冒烟（33 页） | 33/33 通过 |
+| 绑定诊断 | 0 条警告 |
+| 发布 | 1,682,715 字节 / 0.98.0 |
+
+版本图标改为 PCL2 风格（草方块/纸片/铁砧等），截图目检生效。
+
+
+## 0.97.0 验证（2026-12-12）
+
+| 项目 | 结果 |
+| --- | --- |
+| 构建 -warnaserror | 0 警告 0 错误 |
+| 冒烟（33 页） | 33/33 通过 |
+| 绑定诊断 | 0 条警告 |
+| 发布 | 1,680,667 字节 / 0.97.0 |
+
+版本列表不再内嵌右侧详情；行内按钮/双击跳转版本设置页。
+
+
+## 0.96.0 验证（2026-12-12）
+
+| 项目 | 结果 |
+| --- | --- |
+| 构建 -warnaserror | 0 警告 0 错误 |
+| 冒烟（33 页） | 33/33 通过 |
+| 绑定诊断 | 0 条警告 |
+| 发布 | 1680155 字节 / 0.96.0 |
+
+下载安装改为点击后弹出加载器选择；冒烟通过。
+
+
+## 0.95.0 验证（2026-12-12）
+
+| 项目 | 结果 |
+| --- | --- |
+| 构建 -warnaserror | 0 警告 0 错误 |
+| 冒烟（33 页） | 33/33 通过 |
+| 绑定诊断 | 0 条警告 |
+| 发布 | 1678107 字节 / 0.95.0 |
+| 首次启动 | 主窗口正常显示（协议以应用内模态叠加） |
+
+
+## 0.94.0 验证（2026-12-12）
+
+### 崩溃分析实测（2026-12-12）
+
+- 传入 Java VM 启动错误 + 日志尾部，AnalyzeLaunchFailure 返回摘要（Could not create the Java Virtual Machine.）、1 条可能原因、4 条建议，分析规则生效。
+
+### 未完成的测试（需要外部条件）
+
+- NeoForge 完整安装：当前网络访问 maven.neoforged.net 超时，BMCLAPI 版本接口回退成功，但安装器镜像下载超过 10 分钟未完成；保留手动安装兜底。
+- 微软/第三方登录、皮肤上传/披风：需要真实账号授权与皮肤站 token。
+- 联机：需要另一台设备/局域网房主。
+
+
+| 项目 | 结果 |
+| --- | --- |
+| 构建 -warnaserror | 0 警告 0 错误 |
+| 冒烟（33 页） | 33/33 通过 |
+| 绑定诊断 | 0 条警告 |
+| 发布 | 1672987 字节 / 0.94.0 |
+| NeoForge | 官方 maven 不可达；已加 BMCLAPI 版本/安装器回退，完整安装未完成（镜像下载较慢） |
+
+
+## 0.93.0 验证（2026-12-12）
+
+### 下载安装与设置保存实测（2026-12-12）
+
+- 下载页完整安装（临时游戏目录）：选择 26.4 原版 → CanInstall=True → 安装完成并自动设为当前版本，实例数 +1，无错误。
+- 启动设置保存：修改内存 → IsDirty=True → 保存 → IsDirty=False、落盘 8192；再次修改后「不保存」还原为 8192，Store.Load 复核一致。
+- 启动：26.4 / 26.4-forge / 26.4-forge-67.0.2 / 26.4-Fabric 0.20.1 均 OK（前轮）。
+
+
+### 备份恢复与配置持久化实测（2026-12-12）
+
+- 备份创建：临时版本目录创建备份 228 字节；删除 mods/config 文件后恢复返回 2 个文件，`a.jar`、`b.txt` 均恢复。
+- 配置持久化：设置内存 4096 / 强调色 blush / 关闭到托盘 / 隐藏最近存档，`Store.Load()` 重新读取后全部保持。
+
+
+| 项目 | 结果 |
+| --- | --- |
+| 构建 -warnaserror | 0 警告 0 错误 |
+| 冒烟（33 页） | 33/33 通过 |
+| 绑定诊断 | 0 条警告 |
+| 发布 | 1670939 字节 / 0.93.0 |
+
+下载选中版本后的加载器列表页支持「返回版本列表」；版本设置加载器同样为列表。
+
+
+## 0.92.0 验证（2026-12-12）
+
+| 项目 | 结果 |
+| --- | --- |
+| 构建 -warnaserror | 0 警告 0 错误 |
+| 冒烟（33 页） | 33/33 通过 |
+| 绑定诊断 | 0 条警告 |
+| 发布 | 1670427 字节 / 0.92.0 |
+| 真实启动 | 26.4 原版、26.4-forge、26.4-forge-67.0.2：OK |
+| 真实备份 | D:\Code\1 创建/列表/删除成功，689,627 字节 |
+
+
+## 0.91.0 验证（2026-12-12）
+
+### 真实启动复测（2026-12-12）
+
+在 D:\Code\1 上以实例 `26.4-Fabric 0.20.1`（目录名带加载器后缀）+ 离线账户调用 LauncherService：安装/补全资源后返回 **LAUNCH OK**，游戏进程成功启动（测试后结束进程）。此前「无法访问 meta.fabricmc.net」的启动失败已修复。
+
+---
+
+
+| 项目 | 结果 |
+| --- | --- |
+| 构建 -warnaserror | 0 警告 0 错误 |
+| 冒烟（33 页） | 33/33 通过 |
+| 绑定诊断 | 0 条警告 |
+| 发布 | 1,670,427 字节 / 0.91.0 |
+| 真实安装测试 | D:\Code\1：PrepareLoader 成功返回 fabric-loader-0.20.1-26.4 |
+
+加载器选择改为列表；导入版本名带加载器后缀时的加载器元数据查询已修复。
+
+
+## 0.90.0 验证（2026-12-12）
+
+| 项目 | 结果 |
+| --- | --- |
+| 构建 -warnaserror | 0 警告 0 错误 |
+| 冒烟（33 页） | 33/33 通过 |
+| 绑定诊断 | 0 条警告 |
+| 发布 | 1,669,915 字节 / 0.90.0 |
+
+皮肤页 3D 预览、第三方皮肤站上传皮肤/披风；下载任务固定在下载页左下角；资源来源整合进下载页；游戏日志逐条分析。
+
+---
+
+
+## 0.30.0 验证（2026-12-11）
+
+| 项目 | 结果 |
+| --- | --- |
+| 构建 -warnaserror | 0 警告 0 错误 |
+| 冒烟（34 页） | 34/34 通过 |
+| 绑定诊断 | 0 条警告 |
+| 发布 | 1,508,635 字节 / 0.30.0 |
+
+---
+
+## 0.29.0 验证（2026-12-11）
+
+| 项目 | 结果 |
+| --- | --- |
+| 构建 -warnaserror | 0 警告 0 错误 |
+| 冒烟（34 页） | 34/34 通过 |
+| 绑定诊断 | 0 条警告 |
+| 发布 | 1,508,635 字节 / 0.29.0 |
+
+---
+
+## 0.28.0 验证（2026-12-11）
+
+| 项目 | 结果 |
+| --- | --- |
+| 构建 -warnaserror | 0 警告 0 错误 |
+| 冒烟（34 页） | 34/34 通过 |
+| 绑定诊断 | 0 条警告 |
+| 发布 | 1,508,635 字节 / 0.28.0 |
+
+账户/存档删除确认改为应用内弹层。
+
+---
+
+## 0.27.0 验证（2026-12-11）
+
+| 项目 | 结果 |
+| --- | --- |
+| 构建 -warnaserror | 0 警告 0 错误 |
+| 冒烟（34 页） | 34/34 通过 |
+| 绑定诊断 | 0 条警告 |
+| 发布 | 1,508,635 字节 / 0.27.0 |
+
+Java 上限兼容、备份同秒覆盖修复已通过构建与冒烟。
+
+---
+
+## 0.25.0 验证（2026-12-11）
+
+| 项目 | 结果 |
+| --- | --- |
+| 构建 -warnaserror | 0 警告 0 错误 |
+| 冒烟（34 页） | 34/34 通过 |
+| 绑定诊断 | 0 条警告 |
+
+---
+
+## 0.24.0 验证（2026-12-11）
+
+| 项目 | 结果 |
+| --- | --- |
+| 构建 -warnaserror | 0 警告 0 错误 |
+| 冒烟（34 页） | 34/34 通过 |
+| 绑定诊断 | 0 条警告 |
+
+修复：隐藏导航后的程序化跳转兜底。
+
+---
+
+## 0.23.0 验证（2026-12-11）
+
+| 项目 | 结果 |
+| --- | --- |
+| 构建 -warnaserror | 0 警告 0 错误 |
+| 页面冒烟（34 页） | 34/34 通过 |
+| WPF 绑定诊断 | 0 条绑定警告 |
+
+审计修复：自动更新配置持久化、远古版本 Java 8 判定。
+
+---
+
+## 0.21.0 验证（2026-12-11）
+
+| 项目 | 结果 |
+| --- | --- |
+| dotnet build -c Release -warnaserror | **0 警告 0 错误** |
+| 页面冒烟（33 页，新增皮肤页） | **33/33 通过** |
+| WPF 绑定诊断 | **0 条绑定警告** |
+| 发布单文件 | **1,487,131 字节** / 0.21.0 |
+
+皮肤页已纳入冒烟并截图（wpf-skin.png）；拖拽 PNG/设为头像依赖真实鼠标与账户，未做 UI 自动化。
+
+---
+
+## 0.20.0 验证（2026-12-11）
+
+| 项目 | 结果 |
+| --- | --- |
+| dotnet build -c Release -warnaserror | **0 警告 0 错误** |
+| 页面冒烟（32 页） | **32/32 通过** |
+| WPF 绑定诊断 | **0 条绑定警告** |
+| 发布单文件 | **1,472,795 字节** / 0.20.0 |
+
+0.18–0.20 变更均已通过上述构建/冒烟/绑定验证：自动更新默认关闭迁移、资源标签移到标题行、状态栏文字删除、窗口尺寸收紧。
+
+---
+
+## 0.17.0 验证（2026-12-11）
+
+| 项目 | 结果 |
+| --- | --- |
+| dotnet build -c Release -warnaserror | **0 警告 0 错误** |
+| 页面冒烟（32 页） | **32/32 通过** |
+| WPF 绑定诊断 | **0 条绑定警告** |
+| 发布单文件 | **1,472,283 字节** / 0.17.0 |
+
+工具页加入顶部导航；日志分析卡片头部改为两列布局，已截图目检不再重叠。
+
+---
+
+## 0.16.0 验证（2026-12-11）
+
+| 项目 | 结果 |
+| --- | --- |
+| dotnet build -c Release -warnaserror | **0 警告 0 错误** |
+| 页面冒烟（32 页，新增 5 个工具子页） | **32/32 通过** |
+| WPF 绑定诊断 | **0 条绑定警告** |
+| 发布单文件 | **1,472,283 字节** / 0.16.0 |
+
+工具页：日志分析 / 分享 / 存储清理 / 截图 / 投影；清理仅缓存/日志/残片并做白名单校验；投影删除有扩展名+目录校验。
+应用内弹层：资源详情、崩溃、Java 缺失、日志、消息/文本输入（静态签名保持，回退旧窗口）。
+已知待改进：工具页日志分析卡片头部按钮与说明重叠（下一轮修）；主页/标题栏暂无工具入口；皮肤页与资源分类未做。
+
+---
+
+## 0.15.0 验证（2026-12-11）
+
+| 项目 | 结果 |
+| --- | --- |
+| dotnet build -c Release -warnaserror | **0 警告 0 错误** |
+| dotnet publish 单文件 | **1,334,043 字节**，Version 0.15.0 |
+| 页面冒烟（27 页） | **27/27 通过** |
+| WPF 绑定诊断 | **0 条绑定警告** |
+| 运行日志异常 | 0 条 |
+
+截图：wpf-modal-account.png（添加账户弹层）、wpf-modal-login.png（微软设备码）、wpf-modal-launch-error.png（启动失败报告）、wpf-settings-appearance.png（风格/预设/滑杆）。
+
+---
+
+## 0.14.0 验证（2026-12-11）
+
+本轮修复首次协议、下载卡 4% 与取消、主页最近游戏/服务器、游戏目录下拉与窗口尺寸。
+
+| 项目 | 结果 |
+| --- | --- |
+| `dotnet build wpf/LivelyCraft.csproj -c Release -warnaserror` | **0 警告 0 错误** |
+| `dotnet publish -r win-x64 --self-contained false -p:PublishSingleFile=true` | **1,276,699 字节（约 1.22 MB）**，Version 0.14.0 |
+| 页面冒烟（27 页） | **27/27 通过**，stderr 为空 |
+| WPF 绑定诊断（`LCL_TRACE_BINDINGS=1`） | 未生成 `bindings.log`，即 **0 条绑定警告** |
+| `launcher.log` 异常 / 崩溃 | 0 条 |
+
+### 覆盖内容
+
+- 首次协议：显示协议期间使用 `OnExplicitShutdown`，同意后创建主窗口（避免「同意后需重开」）；自动化路径仍可跳过。
+- 下载取消：DownloadView 取消按钮 → CTS → LauncherService → GameInstaller/Downloader 全链路取消；下载器按字节上报进度并带 45 秒无进度看门狗。
+- 主页：移除游戏入口按钮，新增最近单人游戏（扫描各实例 saves/level.dat 按修改时间）与最近服务器（Store.Servers + 会话内排序）；
+  点击启动复用 `LaunchAsync(..., quickPlaySave)` / 服务器地址；冒烟确认页面与绑定正常。
+- 游戏目录：ComboBox 下拉项右侧 ✕ 删除该目录；`CanRemove` 防止删空。
+- 版本设置：概览快捷方式新增「游戏截图」入口（导航到 screenshot 页）。
+- 窗口：尺寸按工作区留边并限制最小值。
+
+### 未做自动化实测
+
+真实「同意协议 → 主窗口」点击、下载取消、无进度看门狗重试、最近存档/服务器启动依赖真实文件与网络，未做 UI 自动化；
+构建、冒烟、绑定诊断已覆盖渲染与绑定层。
+
+### 截图
+
+25 张截图更新为 0.14.0。
+
+### 如何复现
+
+```powershell
+D:\dotnet-sdk\dotnet.exe build wpf\LivelyCraft.csproj -c Release -warnaserror
+D:\dotnet-sdk\dotnet.exe publish wpf\LivelyCraft.csproj -c Release -r win-x64 --self-contained false -p:PublishSingleFile=true -o dist-wpf
+$env:LCL_TRACE_BINDINGS="1"
+powershell -ExecutionPolicy Bypass -File scripts\verify-pages.ps1
+```
+
+---
+
+## 0.13.0 验证（2026-12-11）
+
+本轮为实例设置独立页、主页入口合并、账户卡片交互、目录逐行删除、顶部提示、外观主题/背景、跨启动器联机说明。
+
+| 项目 | 结果 |
+| --- | --- |
+| `dotnet build wpf/LivelyCraft.csproj -c Release -warnaserror` | **0 警告 0 错误** |
+| `dotnet publish -r win-x64 --self-contained false -p:PublishSingleFile=true` | **1,260,827 字节（约 1.22 MB）**，Version 0.13.0 |
+| 页面冒烟（`scripts/verify-pages.ps1`，**27** 页） | **27/27 通过**，stderr 为空 |
+| WPF 绑定诊断（`LCL_TRACE_BINDINGS=1`） | 未生成 `bindings.log`，即 **0 条绑定警告** |
+| `launcher.log` 异常 / 崩溃 | 0 条 |
+
+新增「版本设置」独立页（页面数 26 → 27），实例详情与主页的「实例设置」均跳转到该页。
+
+### 覆盖内容
+
+- 版本设置页五个分区（概览/设置/修改/Mod 管理/导出）在冒烟中完成 XAML 解析、资源查找与绑定实例化，无绑定警告。
+- 主页合并后的当前实例卡片、账户卡片悬停/点击、实例列表逐行目录删除、顶部提示条、外观主题/背景、联机跨启动器卡片均参与冒烟。
+- 自动模组更新确认弹窗、目录行 ✕ 删除、自定义图标选择、跨启动器复制房间信息等交互依赖真实鼠标/剪贴板，未做 UI 自动化；代码路径与绑定已静态校验。
+
+### 截图
+
+25 张截图更新为 0.13.0：新增 `wpf-instance-settings.png`（版本设置页）、主页（入口合并 + 账户卡片）、实例页（逐行目录 ✕）、外观（主题/背景）。
+
+### 如何复现
+
+```powershell
+D:\dotnet-sdk\dotnet.exe build wpf\LivelyCraft.csproj -c Release -warnaserror
+D:\dotnet-sdk\dotnet.exe publish wpf\LivelyCraft.csproj -c Release -r win-x64 --self-contained false -p:PublishSingleFile=true -o dist-wpf
+$env:LCL_TRACE_BINDINGS="1"
+powershell -ExecutionPolicy Bypass -File scripts\verify-pages.ps1
+```
+
+---
+
+## 0.12.0 验证（2026-12-11）
+
+本轮为零账户、首次协议、全局进度/Toast、Fabric 镜像修复、截图页、加载器图标与按键捕获。
+
+| 项目 | 结果 |
+| --- | --- |
+| `dotnet build wpf/LivelyCraft.csproj -c Release -warnaserror` | **0 警告 0 错误** |
+| `dotnet publish -r win-x64 --self-contained false -p:PublishSingleFile=true` | **1,239,323 字节（约 1.18 MB）**，Version 0.12.0 |
+| 页面冒烟（`scripts/verify-pages.ps1`，**26** 页） | **26/26 通过**，stderr 为空 |
+| WPF 绑定诊断（`LCL_TRACE_BINDINGS=1`） | 未生成 `bindings.log`，即 **0 条绑定警告** |
+| `launcher.log` 异常 / 崩溃 | 0 条 |
+
+新增「游戏 → 游戏截图」页（页面数 25 → 26）。
+
+### 专项功能验证（20 项全部通过）
+
+临时工程通过 `ProjectReference` 引用工程，临时数据目录执行，验证后删除：
+
+- **零账户**：全新数据目录不再自动创建 ling；`ActiveAccount` 为 null；主页/状态栏显示「未添加账户」；账户页空态；添加后自动设为当前；可再删除到零。
+- **首次协议**：`AgreementAccepted` 默认 false、可持久化；自动化环境通过 `LCL_START_*`/`LCL_SKIP_AGREEMENT` 跳过。
+- **Fabric 镜像**：`meta.fabricmc.net/v2/...` → `bmclapi2.bangbang93.com/fabric-meta/v2/...`；auto 候选同时含官方与镜像；official 不改写；`maven.fabricmc.net` → BMCLAPI `/maven/`。
+- **全局进度**：`Begin/Report/End` 状态与事件、完成文案正确。
+- **刷新**：`DownloadViewModel.LoadAsync(bool force)` 存在。
+- **安装中断对账**：状态 `installing` 的实例在下次启动被改为 `error`。
+
+### 截图
+
+24 张截图更新为 0.12.0：新增 `wpf-agreement.png`（首次协议）、`wpf-accounts-empty.png`（零账户空态）、`wpf-screenshots.png`（游戏截图页，含示例截图）。
+
+### 未做自动化实测
+
+- Fabric/Quilt 真实联网下载（依赖网络）、拖拽导入 Toast 与全局进度卡的实际动画、按键捕获（真实键盘/鼠标）、截图放大/删除交互：均依赖真实输入或网络，未做 UI 自动化；相关代码路径已通过页面冒烟与静态检查。
+- 旧数据目录中此前版本自动创建的 `ling` 账户会在启动时清理（冒烟后 `.verifydata` 账户数由 1 变为 0）；用户自行添加的其他账户不受影响。
+
+### 如何复现
+
+```powershell
+D:\dotnet-sdk\dotnet.exe build wpf\LivelyCraft.csproj -c Release -warnaserror
+D:\dotnet-sdk\dotnet.exe publish wpf\LivelyCraft.csproj -c Release -r win-x64 --self-contained false -p:PublishSingleFile=true -o dist-wpf
+$env:LCL_TRACE_BINDINGS="1"
+powershell -ExecutionPolicy Bypass -File scripts\verify-pages.ps1
+```
+
+---
+
+## 0.11.0 验证（2026-12-11）
+
+本轮重做「设置 → 下载」与「联机」页面（参考成熟启动器结构），新增选项均接入真实行为。
+
+| 项目 | 结果 |
+| --- | --- |
+| `dotnet build wpf/LivelyCraft.csproj -c Release -warnaserror` | **0 警告 0 错误** |
+| `dotnet publish -r win-x64 --self-contained false -p:PublishSingleFile=true` | **1,197,851 字节（约 1.14 MB）**，Version 0.11.0 |
+| 页面冒烟（25 页） | **25/25 通过**，stderr 为空 |
+| WPF 绑定诊断（`LCL_TRACE_BINDINGS=1`） | 未生成 `bindings.log`，即 **0 条绑定警告** |
+| `launcher.log` 异常 / 崩溃 | 0 条 |
+
+### 专项功能验证（14 项全部通过）
+
+临时工程通过 `ProjectReference` 引用工程，临时数据目录执行，验证后删除：
+
+- **下载源分段**：默认 auto；切换镜像后代码为 bmclapi，旧文案字段同步。
+- **资源平台**：设置为 Modrinth 后资源页默认来源为 Modrinth。
+- **更新设置**：`AutoCheckModUpdates`、`ModUpdateChannel`（全部）持久化；缓存时间戳逻辑在关闭时不被写入。
+- **速度**：并发上限 64、限速 2048 KB/s 持久化；速度文本正确。
+- **网络代理**：HTTP 代理模式与地址持久化；`ApplyProxy()` 可应用（DefaultProxy 非空），切换为「不使用」不抛异常。
+- **代理状态**：`ProxyStatusText` 正常生成。
+
+### 截图
+
+21 张截图更新为 0.11.0：新增 `wpf-settings-download.png`、`wpf-join.png`、`wpf-join-diag.png`、`wpf-join-help.png`。
+
+### 未做自动化实测
+
+真实代理连通性（「测试代理」按钮需要可用代理）、联机组件下载/隧道实际连通、自动模组更新命中数量未实测；
+设置持久化、页面绑定、代理应用逻辑与冒烟已覆盖。
+
+### 如何复现
+
+```powershell
+D:\dotnet-sdk\dotnet.exe build wpf\LivelyCraft.csproj -c Release -warnaserror
+D:\dotnet-sdk\dotnet.exe publish wpf\LivelyCraft.csproj -c Release -r win-x64 --self-contained false -p:PublishSingleFile=true -o dist-wpf
+$env:LCL_TRACE_BINDINGS="1"
+powershell -ExecutionPolicy Bypass -File scripts\verify-pages.ps1
+```
+
+---
+
+## 0.10.0 验证（2026-12-11）
+
+本轮为帮助/隐藏/背景、实例设置弹窗、账户添加、启动失败报告、圆角与滚动优化。
+
+| 项目 | 结果 |
+| --- | --- |
+| `dotnet build wpf/LivelyCraft.csproj -c Release -warnaserror` | **0 警告 0 错误** |
+| `dotnet publish -r win-x64 --self-contained false -p:PublishSingleFile=true` | **1,157,915 字节（约 1.10 MB）**，Version 0.10.0 |
+| 页面冒烟（`scripts/verify-pages.ps1`，**25** 页） | **25/25 通过**，stderr 为空 |
+| WPF 绑定诊断（`LCL_TRACE_BINDINGS=1`） | 未生成 `bindings.log`，即 **0 条绑定警告** |
+| `launcher.log` 异常 / 崩溃 | 0 条 |
+
+新增「设置 → 帮助」页（页面数 24 → 25）。
+
+### 专项功能验证（19 项全部通过）
+
+临时工程通过 `ProjectReference` 引用工程，临时数据目录执行，验证后删除：
+
+- **游戏目录去重**：`gameDirs` 含「同一路径 + 结尾斜杠 + 大写 + 第二个目录」时，下拉只保留 2 项且当前目录在首位；`CanRemoveGameDir` 正确。
+- **导航隐藏 / 帮助**：`HideNavDownload=true` 时顶部无下载、账户保留；设置子项含 help；帮助页 `IsHelp` 且其它分组不同时显示。
+- **背景与隐藏设置**：背景模式 color、颜色 #112233、`HideNavAccounts` 均持久化；颜色预览非空。
+- **账户添加去重**：新增离线账户成功；同名离线账户再次添加不重复计数。
+- **启动失败报告规则**：缺失前置（Missing or unsupported mandatory dependencies）、模组冲突（Duplicate/Mixin）、Java 版本（UnsupportedClassVersionError）、内存（OutOfMemoryError）均能给出对应建议。
+- **平滑滚动**：`SmoothScroll` 附加属性可用。
+
+### 截图
+
+17 张截图更新为 0.10.0（新增 `wpf-settings-help.png` 帮助页）；圆角窗口/背景颜色在主页与外观截图中可见。
+
+### 未做自动化实测
+
+真实缺 Java 启动 → 下载 Java 的完整链路（需要网络下载 JDK）、启动失败报告窗口的实际弹出、拖拽提示与滚轮缓动依赖真实鼠标/进程事件，均未做 UI 自动化；
+规则匹配、设置持久化、页面绑定与冒烟已覆盖。
+
+### 如何复现
+
+```powershell
+D:\dotnet-sdk\dotnet.exe build wpf\LivelyCraft.csproj -c Release -warnaserror
+D:\dotnet-sdk\dotnet.exe publish wpf\LivelyCraft.csproj -c Release -r win-x64 --self-contained false -p:PublishSingleFile=true -o dist-wpf
+$env:LCL_TRACE_BINDINGS="1"
+powershell -ExecutionPolicy Bypass -File scripts\verify-pages.ps1
+```
+
+---
+
+## 0.9.0 验证（2026-12-11）
+
+本轮为交互打磨：统一主题对话框、实例多选批量操作、平滑滚动、拖拽提示动画、主页实例联动、实例详情二级菜单。
+
+| 项目 | 结果 |
+| --- | --- |
+| `dotnet build wpf/LivelyCraft.csproj -c Release -warnaserror` | **0 警告 0 错误** |
+| `dotnet publish -r win-x64 --self-contained false -p:PublishSingleFile=true` | **1,098,521 字节（约 1.05 MB）**，Version 0.9.0 |
+| 页面冒烟（`scripts/verify-pages.ps1`，24 页） | **24/24 通过**，stderr 为空 |
+| WPF 绑定诊断（`LCL_TRACE_BINDINGS=1`） | 未生成 `bindings.log`，即 **0 条绑定警告** |
+| `launcher.log` 异常 / 崩溃 | 0 条 |
+
+### 专项功能验证（17 项全部通过）
+
+临时工程通过 `ProjectReference` 引用工程，临时数据目录执行，验证后删除：
+
+- **主页版本选择联动**：默认选中活动实例；切换后左上角实例名 / 启动副标题更新，活动实例写入 `launcher.json`。
+- **实例详情二级菜单**：默认概览；切换 设置/内容/管理 时对应可见性正确；未知分区回概览。
+- **实例多选**：2 行同步后计数与文案正确；批量收藏 / 取消收藏生效且标签切换；清空多选复位。
+- **平滑滚动**：`SmoothScroll` 附加属性可设置/读取（全局样式已启用）。
+
+### 截图
+
+15 张界面截图更新为 0.9.0，新增 `wpf-message-dialog.png`（统一主题的「添加游戏目录」提示框，替代原系统 MessageBox）。
+
+### 未做自动化实测
+
+拖拽提示层与滚轮缓动依赖真实鼠标事件，未做 UI 自动化；已通过代码审查 + 页面冒烟确认 XAML/绑定无异常，
+动画开关关闭时会退回原生滚动/直接显示。
+
+### 如何复现
+
+```powershell
+D:\dotnet-sdk\dotnet.exe build wpf\LivelyCraft.csproj -c Release -warnaserror
+D:\dotnet-sdk\dotnet.exe publish wpf\LivelyCraft.csproj -c Release -r win-x64 --self-contained false -p:PublishSingleFile=true -o dist-wpf
+$env:LCL_TRACE_BINDINGS="1"
+powershell -ExecutionPolicy Bypass -File scripts\verify-pages.ps1
+```
+
+---
+
+## 0.8.0 验证（2026-12-11）
+
+本轮为导航重构 + 账户合并 + 动画/常用功能 + 全项目检查清理，仍然无 NuGet 依赖。
+
+| 项目 | 结果 |
+| --- | --- |
+| `dotnet build wpf/LivelyCraft.csproj -c Release -warnaserror` | **0 警告 0 错误** |
+| `dotnet publish -r win-x64 --self-contained false -p:PublishSingleFile=true` | **1,078,041 字节（约 1.03 MB）**，Version 0.8.0 |
+| 页面冒烟（`scripts/verify-pages.ps1`，**24** 页） | **24/24 通过**，stderr 为空 |
+| WPF 绑定诊断（`LCL_TRACE_BINDINGS=1`） | 未生成 `bindings.log`，即 **0 条绑定警告** |
+| `launcher.log` 异常 / 崩溃 | 0 条 |
+
+页面从 23 增加到 24：新增「设置 → 游戏配置」与「设置 → 联机」；账户页不再有子页（合并）。
+游戏五页通过 `LCL_START_PAGE=games` + `LCL_START_SUB` 走新的主页入口导航，仍被全覆盖。
+
+### 专项功能验证（20 项全部通过）
+
+临时工程通过 `ProjectReference` 引用 `wpf/LivelyCraft.csproj`，临时数据目录执行，验证后删除：
+
+- **导航结构**：顶部导航不再有 games，顺序为 home/instances/download/accounts/settings；账户无子页；设置含游戏配置与联机。
+- **主页入口**：可从主页打开联机页（Current=games、子项=join、子菜单 5 项）；设置里隐藏「联机」后主页立即不显示；
+  全部隐藏时 `HasAnyGameEntry=false`；全部隐藏后打开游戏页会回落到主页。
+- **新增设置**：界面动画开关 / 速度、JVM 预设、崩溃自动分析均写入 `launcher.json` 并可重新加载；
+  `UiScale` / `AutoUpdate` 等废弃字段已从模型删除。
+- **账户合并与删除**：合并页渲染 2 个账户；删除当前账户后只剩 1 个，活动账户自动切换到剩余账户。
+- **页面缓存**：从主页打开单人存档 → 设置 → 游戏配置 → 回主页 → 再进单人存档，导航状态与缓存页面均正确。
+
+### 截图
+
+15 张截图更新为 0.8.0：主页（无「游戏」导航 + 五入口 + 状态栏当前实例/账户）、合并后的账户页、
+设置 → 外观（界面动画 + 主页入口开关）、设置 → 游戏配置等。
+
+### 未做端到端实测
+
+真实启动游戏、导出启动脚本后脱离启动器运行、批量启用/禁用/清理对真实模组目录的影响未实测；
+命令组装、文件写入与导航状态由上述验证与页面冒烟覆盖。`GamesWindow` 仅保留给 `LCL_START_DIALOG` 开发辅助。
+
+### 如何复现
+
+```powershell
+D:\dotnet-sdk\dotnet.exe build wpf\LivelyCraft.csproj -c Release -warnaserror
+D:\dotnet-sdk\dotnet.exe publish wpf\LivelyCraft.csproj -c Release -r win-x64 --self-contained false -p:PublishSingleFile=true -o dist-wpf
+$env:LCL_TRACE_BINDINGS="1"
+powershell -ExecutionPolicy Bypass -File scripts\verify-pages.ps1
+```
+
+---
+
+## 0.7.0 验证（2026-12-11）
+
+本轮按用户需求调整导航 / 主页 / 实例 / 默认配置 / 单人存档，保持轻量化（无 NuGet 依赖）。
+
+| 项目 | 结果 |
+| --- | --- |
+| `dotnet build wpf/LivelyCraft.csproj -c Release -warnaserror` | **0 警告 0 错误** |
+| `dotnet publish -r win-x64 --self-contained false -p:PublishSingleFile=true` | **1,056,537 字节（约 1.01 MB）**，Version 0.7.0 |
+| 页面冒烟（`scripts/verify-pages.ps1`，25 → **23** 页） | **23/23 通过**，stderr 为空 |
+| WPF 绑定诊断（`LCL_TRACE_BINDINGS=1`） | 未生成 `bindings.log`，即 **0 条绑定警告** |
+| `launcher.log` 异常 / 崩溃 | 0 条 |
+
+> 页面数从 25 变为 23：按需求移除「下载 → 世界」与「实例 → 需要修复」两个入口（后者改为实例行尾的「修复」按钮）。
+
+### 新增功能验证（27 项全部通过）
+
+临时工程通过 `ProjectReference` 引用 `wpf/LivelyCraft.csproj`，在临时数据目录执行，验证后删除：
+
+- **导航**：顶部第一位「游戏」、第二位「主页」、启动页仍是主页；下载子项不含 world；实例子项不含 broken；保留「默认配置」。
+- **主页启动目标**：启动卡片列出全部实例；默认选中活动实例；副标题含版本与加载器；切换目标后副标题同步。
+- **实例修复按钮**：需要修复实例显示、正常实例不显示；设置关闭后不显示；开关持久化到 `launcher.json`。
+- **默认配置**：目标下拉 = 游戏根目录 + 2 个实例；默认选中活动实例；25 个按键行；读取现有 `key_key.*`；
+  按键写入实例 `options.txt`；切换到游戏根目录目标后保存会创建并写入根目录 `options.txt`；「恢复默认按键」生效。
+- **存档隐藏**：默认未隐藏 → Toggle 隐藏 → 重新加载仍隐藏 → 取消隐藏；隐藏列表持久化。
+- **设置开关**：`ShowInstanceRepair` 经 SettingsViewModel 写入并持久化。
+
+### 截图
+
+15 张截图全部更新为 0.7.0 界面（新增 `wpf-config.png`：默认配置的目标版本选择；按键绑定编辑器位于同页下方）。
+截图使用 `.shotdata3` 演示数据（2 个实例、3 个跨版本存档、1 个需修复实例），背景图截图使用 `.shotdata4` 的自制渐变图。
+
+### 未做端到端实测
+
+真实启动游戏（跨实例进入存档依赖 `--quickPlaySingleplayer`）、隐藏后重启游戏内表现、真实 Java 进程启动未实测；
+参数与文件写入路径已由上述验证覆盖。
+
+### 如何复现
+
+```powershell
+D:\dotnet-sdk\dotnet.exe build wpf\LivelyCraft.csproj -c Release -warnaserror
+D:\dotnet-sdk\dotnet.exe publish wpf\LivelyCraft.csproj -c Release -r win-x64 --self-contained false -p:PublishSingleFile=true -o dist-wpf
+$env:LCL_TRACE_BINDINGS="1"
+powershell -ExecutionPolicy Bypass -File scripts\verify-pages.ps1
+```
+
+---
+
+## 0.6.0 验证（2026-12-11）
+
+本轮为「合法性与缺陷修复」版本：对照 `1/` 下参考实现（BlockHelm GPL-3.0、Axolotl GPL-3.0-only；
+LCML 无许可证，仅黑盒对照）做四路只读审计后逐项修复，并保持轻量化（无 NuGet 依赖）。
+
+| 项目 | 结果 |
+| --- | --- |
+| `dotnet build wpf/LivelyCraft.csproj -c Release -warnaserror` | **0 警告 0 错误** |
+| `dotnet publish -r win-x64 --self-contained false -p:PublishSingleFile=true` | **1,042,201 字节（约 0.99 MB）**，Version 0.6.0 / LegalCopyright 含 GPL-3.0 与非官方声明 |
+| 直接编译（Roslyn，`Models` + `Services`） | 0 诊断（3 个子任务各自验证；整项目构建 0/0） |
+| 25 页面冒烟（`scripts/verify-pages.ps1`） | **25/25 通过**，stderr 为空 |
+| WPF 绑定诊断（`LCL_TRACE_BINDINGS=1`） | 未生成 `bindings.log`，即 **0 条绑定警告** |
+| 页面运行期间 `launcher.log` 异常 / 崩溃 | **0 条** |
+
+> 注：`games/*` 的 5 个页面此前因为顶部「游戏」导航缺失，实际都落在主页（烟测只检查窗口存在，所以一直"通过"）。
+> 0.6.0 恢复导航后，这 5 个页面才真正被覆盖；截图也同步为真实游戏页。
+
+### 逻辑与安全验证（43 项全部通过）
+
+临时验证工程通过 `ProjectReference` 引用 `wpf/LivelyCraft.csproj`，在临时数据目录执行，验证后删除。
+覆盖点：
+
+- **版本与 User-Agent**：`AppServices.Version == 0.6.0`；User-Agent 含真实版本且不再是 `0.1`。
+- **路径安全**：拒绝 `.` / `..` / `../evil` / 结尾点；`NormalizeSafeVersionId` 去空格；
+  `CombineInside` 拒绝越界、允许内部路径；实例名清洗不再返回 `..`、空名回退。
+- **配置损坏**：非法 JSON → 生成 `launcher.json.corrupt-*.bak`、`LoadWarning` 含备份路径、回落默认配置；
+  再次加载不再告警（正常配置不受影响）。
+- **并发保存**：32 次并发 `Save()` 后 `launcher.json` 仍可解析且 20 个实例全部保留；`SaveWithError()` 成功返回空串。
+- **账户令牌**：DPAPI 写入后 `auth.json` 不含明文 access / refresh token 且不是 JSON 起始字节；
+  读取往返一致；过期 / 未过期 / 离线账户判定正确。
+- **微软应用 ID**：空值与旧 Live SDK ID 均抛出可读中文提示；GUID 通过；真实请求设备码端点时
+  未注册应用返回可读错误（不泄露 `AADSTS` 原文），503 / 限流按"稍后重试"处理。
+- **servers.dat**：含 emoji 与中文的服务器名往返一致；超过 65535 字节的字符串抛 `InvalidDataException`。
+- **备份恢复**：含 `../escape.txt` 的恶意 zip 不会越界写入，安全条目正常恢复。
+- **平台规则**：x64 上不接受 `arch=arm64` 规则、接受 `x86_64` / `amd64`；`disallow arm64` 不影响 x64。
+- **其它**：自动内存 1–8 GB 且 256 MB 对齐；安装 / 启动阶段文案中文化；FRP 模板不再重复程序名。
+
+### 发布产物实测
+
+| 测试 | 结果 |
+| --- | --- |
+| `dist-wpf/LivelyCraftLauncher.exe` 启动 | 窗口正常，标题正确 |
+| 损坏 `launcher.json` 启动 | 配置备份为 `.bak`，主窗口先渲染、随后弹出「启动器配置」提示；关闭提示后主窗口正常 |
+| 正常配置二次启动 | `launcher.json` 哈希与修改时间均不变（不再每次启动重写配置） |
+| 发布目录内容 | 仅 `LivelyCraftLauncher.exe`，未包含 `1/` 参考实现或第三方组件 |
+
+### 本轮未做端到端实测（受账号 / 网络 / 时间限制）
+
+| 功能 | 原因 |
+| --- | --- |
+| 微软正版真实登录 | 需要用户自己的 Entra 应用 ID 与真实 Microsoft 账号完成设备码确认；已验证端点错误处理与协议步骤 |
+| 真实启动游戏 | 需要完整下载约 500 MB 资源；启动参数、令牌续期、跨线程回调按代码路径与单元验证 |
+| Forge / NeoForge 在线安装 | 需要联网拉取安装器；退出码 / 取消 / 清理逻辑已修复但未实跑 |
+| CurseForge 真实 API Key 链路 | 需要用户自己的 Key；分页 / 错误体 / 分发限制路径按离线解析与代码审查验证 |
+| 整合包开服端到端 | 需要下载服务端 jar 并运行；EULA 同意、端口更新、jar SHA1、Java 版本选择已验证代码路径 |
+
+### 如何复现
+
+```powershell
+D:\dotnet-sdk\dotnet.exe build wpf\LivelyCraft.csproj -c Release -warnaserror
+D:\dotnet-sdk\dotnet.exe publish wpf\LivelyCraft.csproj -c Release -r win-x64 --self-contained false -p:PublishSingleFile=true -o dist-wpf
+
+$env:LCL_TRACE_BINDINGS="1"
+powershell -ExecutionPolicy Bypass -File scripts\verify-pages.ps1
+
+# 截图（0.6.0 全部重新生成，含关于页许可声明）
+powershell -ExecutionPolicy Bypass -File scripts\wpf-shot.ps1 -Out wpf-home.png -Page home
+```
+
+---
+
+## 0.5.0 验证（2026-12-11）
+
+| 项目 | 结果 |
+| --- | --- |
+| `dotnet build -c Release -warnaserror` | **0 警告 0 错误** |
+| `dotnet publish` 单文件 | **1,003,801 字节（约 0.96 MB）**，版本 0.5.0 / LegalCopyright 含 GPL-3.0 |
+| 发布产物启动冒烟 | 窗口正常、stderr 干净 |
+| 25 页面冒烟 | **25/25 通过** |
+| WPF 绑定诊断（页面 + 资源详情窗口） | **0 条绑定警告** |
+| 页面运行异常 | 0 条 |
+
+### 新增功能验证（25 项全部通过，临时工程已删除）
+
+- **Modrinth 项目详情 / 版本列表**：真实 API（Sodium）返回项目、13 个 1.20.1 + Fabric 版本；版本字段
+  （下载地址、SHA1、游戏版本、加载器）完整；`InstallVersionAsync` 指定版本安装成功且 SHA1 一致。
+- **实例重命名**：受管目录 `versions/<旧名>` → `<新名>` 迁移（内容保留、旧目录消失）；重名拒绝且不破坏目录；
+  自定义目录只改显示名；非法名称（`../evil`）拒绝。
+- **整合包导出 `.mrpack`**：含 `modrinth.index.json`（formatVersion=1、minecraft 与 fabric-loader 依赖、
+  文件 path/hashes/downloads）与 `overrides/`（config、options.txt、无法在 Modrinth 找到的本地 jar）；
+  索引 / 覆盖计数与 zip 结构校验通过。
+- **CurseForge 版本映射**：文件 ID / 来源 / 游戏版本 / 加载器 / 仅 required 依赖 / 下载信息 / 文件大小
+  映射正确。
+- **资源详情窗口**：真实网络加载 Sodium（可浏览 308 个版本）、Run 绑定修复后无 XamlParseException，
+  截图见 `shots/wpf-resource-detail.png`。
+
+### 截图
+
+新增 `wpf-resource-detail.png`；其余 12 张截图同步为 0.5.0 界面。
+
+---
+
+## 0.4.1 质量检查（2026-12-11）
+
+### 构建与发布
+
+| 项目 | 结果 |
+| --- | --- |
+| `dotnet build wpf/LivelyCraft.csproj -c Release -warnaserror` | **0 警告 0 错误**（警告升级为错误仍然通过） |
+| `dotnet publish -r win-x64 --self-contained false -p:PublishSingleFile=true` | 成功，单文件 **946,457 字节（约 0.90 MB）** |
+| 发布产物版本 | FileVersion 0.4.1.0 / ProductVersion 0.4.1 / LegalCopyright 含 GPL-3.0 与非官方声明 |
+| 发布产物启动冒烟 | 窗口正常，stderr 干净 |
+| 发布目录内容 | 仅 `LivelyCraftLauncher.exe`，未包含参考源码或第三方包 |
+
+### 页面与运行时
+
+| 检查 | 结果 |
+| --- | --- |
+| 25 个页面冒烟（`scripts/verify-pages.ps1`） | **25/25 通过** |
+| WPF 数据绑定诊断（`LCL_TRACE_BINDINGS=1`） | 无 `bindings.log` 输出，即 **0 条绑定警告** |
+| 页面运行期间 launcher.log 异常/崩溃 | **0 条** |
+| 损坏 launcher.json 启动 | 正常启动（回退默认配置并补离线账户） |
+| 异常设置值（非法主题 / 强调色 / 下载源 / 负内存 / 非法游戏目录 / 无效背景图） | 首页、实例、设置页均正常启动，无异常 |
+| 便携模式首次运行（无 `LCL_DATA_DIR`） | 在 exe 同级生成 `data/launcher.json`，自动创建离线账户 |
+
+### 安装器实测
+
+| 测试 | 结果 |
+| --- | --- |
+| Forge 1.20.1 真实安装（Java 21） | **成功**：自动创建 `launcher_profiles.json`，安装器完成“Successfully installed client”，生成 `1.20.1-forge-47.4.28` 版本 JSON（含 inheritsFrom） |
+| NeoForge 1.21.1 | 未完成：`maven.neoforged.net` 在本机被网络重置（SSL 连接被关闭），两次重试均失败；与 Forge 共用同一代码路径 |
+| Fabric / Quilt 版本配置 | 0.2.0–0.4.0 已多次真实拉取验证（meta 接口） |
+
+### 安全加固验证（17 项全部通过）
+
+- 版本号拒绝 `../evil`、`..\evil`、`1.20.1/../../x`；接受 `1.20.1`、`fabric-loader-...`、带空格的旧版本号。
+- 实例名 `..` / 结尾点空格被清洗；空名回退；恶意实例名的目录始终位于 `<gameDir>/versions/` 之下。
+- 依赖/资源相对路径解析拒绝 `..`、Windows 绝对路径与空路径；资源对象必须为 40 位 SHA1。
+- `LaunchAsync` 与 `GameInstaller` 对非法版本号返回中文可读错误，不会进入联网下载。
+
+### 许可证与来源
+
+- 根目录 `LICENSE`（GPL-3.0）、`THIRD-PARTY-NOTICES.md` 已就位；README / ROADMAP 包含许可证与声明。
+- 代码扫描：本项目源码中**没有** BlockHelm 专有标识或复制片段；`BlockHelm-Launcher-master/` 仅本地参考并已加入 `.gitignore`。
+- 敏感信息扫描：无硬编码 API Key / 密码 / 令牌。
+
+### 如何复现
+
+```powershell
+# 严格构建 + 发布
+D:\dotnet-sdk\dotnet.exe build wpf\LivelyCraft.csproj -c Release -warnaserror
+D:\dotnet-sdk\dotnet.exe publish wpf\LivelyCraft.csproj -c Release -r win-x64 --self-contained false -p:PublishSingleFile=true -o dist-wpf
+
+# 页面冒烟 + 绑定诊断
+$env:LCL_TRACE_BINDINGS="1"
+powershell -ExecutionPolicy Bypass -File scripts\verify-pages.ps1
+
+# 损坏配置 / 便携模式可参考本轮验证方式（临时数据目录 + 启动窗口检查）
+```
+
+---
+
+## 0.4.0 增补验证（2026-12-11）
+
+| 项目 | 结果 |
+| --- | --- |
+| `dotnet build wpf/LivelyCraft.csproj -c Release` | **0 警告 0 错误** |
+| `dotnet publish -r win-x64 --self-contained false -p:PublishSingleFile=true` | 成功，单文件 **942,361 字节（约 0.90 MB）** |
+| 发布产物版本 | FileVersion 0.4.0.0 / ProductVersion 0.4.0 |
+| 发布产物启动冒烟（游戏页） | 窗口正常，stderr 干净 |
+| 页面冒烟 | **25/25 通过**（`scripts/verify-pages.ps1`） |
+
+### CurseForge 专项验证（16 项全部通过，临时工程已删除）
+
+- 未配置 API Key：`HasApiKey=false`，搜索抛出中文引导「请在设置 → 社区 → CurseForge API Key 中填写」。
+- 无效 Key：真实请求官方 API 返回 403，被转换为「API Key 无效或没有权限（HTTP 403）」可读错误。
+- 离线 JSON 解析：project id / 名称 / slug / 下载量 / 图标 / 分类 / 游戏版本 / 加载器；文件 SHA1 小写、
+  下载直链缺失时回退 `edge.forgecdn.net`、required 依赖去重、release 类型与文件大小。
+- 整合包：manifest.json 文件列表与 overrides 目录解析；overrides 解压成功且 `../` 路径越界被拒绝。
+- 设置持久化：CurseForge API Key 写入 launcher.json 并可重新加载。
+
+> 真实 API Key 的在线搜索 / 下载链路未实测（需要用户自己的 Key）；无 Key 路径、错误处理与解析逻辑已验证。
+
+### 0.4.0 功能验证（17 项全部通过，临时工程已删除）
+
+- Java 手动导入：`InspectExe` 识别本机 Java 27、拒绝不存在路径、`Prefer` 优先指定路径。
+- 实例前后置命令（真实执行 cmd）：成功返回 true、失败返回 false、命令工作目录为实例目录、输出写入 launcher.log。
+- 主题：dark/light 解析正确，system 解析为 light 或 dark（本机系统主题为深色，实测得到 dark）。
+- 强调色：key ↔ 中文标签往返正确，未知值回退粉色。
+- 背景图路径持久化；主题 / 强调色 / API Key / 前后置命令均通过 launcher.json 重新加载验证。
+
+### 视觉验证
+
+- `shots/wpf-home-bg.png`：自定义背景图 + 蓝色强调色实际生效。
+- `shots/wpf-settings-appearance.png`：跟随系统主题（当前深色）+ 强调色下拉。
+- `shots/wpf-settings-community.png`：CurseForge API Key 与状态提示。
+
+---
+
+## 0.3.0 验证记录（历史）
+
+验证日期：2026-12-11 · 版本 0.3.0 · 环境：Windows / .NET 10 SDK 10.0.405 / 本机检测到 4 个 Java（27 / 25 / 21 等）
+
+## 构建与发布
+
+| 项目 | 结果 |
+| --- | --- |
+| `dotnet build wpf/LivelyCraft.csproj -c Release` | **0 警告 0 错误** |
+| `dotnet publish -r win-x64 --self-contained false -p:PublishSingleFile=true` | 成功，单文件 **894,233 字节（约 0.87 MB）** |
+| 发布产物版本信息 | FileVersion 0.3.0.0 / ProductVersion 0.3.0 / ProductName Lively Craft Launcher |
+| 便携数据目录 | 首次运行在 exe 同级生成 `data/launcher.json`；不可写时回退 `%APPDATA%` |
+
+## 页面冒烟（25 个页面组合）
+
+`powershell -ExecutionPolicy Bypass -File scripts/verify-pages.ps1`
+
+全部页面窗口正常创建、stderr 为空：
+
+- 主页
+- 实例：全部 / 收藏 / 需要修复
+- 下载：原版 / 模组 / 整合包 / 资源包 / 光影 / 数据包 / 世界
+- 游戏：单人存档 / 联机 / 多开 / 开服 / 服务器列表（0.3.0 新增顶部导航）
+- 账户：账户列表 / 皮肤库
+- 设置：启动 / 下载 / 社区 / 外观 / 账户 / 联机 / 数据 / 关于
+
+> 本轮冒烟发现并修复了「游戏」页 `InitializeComponent` 期间的空引用崩溃（`TunnelMethod_SelectionChanged`），
+> 修复后 25/25 通过。
+
+## 核心逻辑验证（真实网络，28 项全部通过）
+
+临时控制台工程链接 `wpf/Models` 与 `wpf/Services` 源码后执行，验证完即删除。验证点：
+
+### servers.dat（未压缩 NBT）
+- 写出后首字节为 `0x0A`（TAG_Compound），中文名 / `host:port` / 顺序往返一致。
+- `ServersViewModel.ImportServersDat` 合并入服务器列表（2 条），`ExportServersDat` 写出后重新读取条目数一致。
+- 损坏文件被拒绝并给出可读错误。
+
+### 模组更新（真实 Modrinth API）
+- 下载 Sodium 1.20.1 Fabric 旧版本 jar 放入 mods，`CheckUpdatesAsync` 发现 1 个更新并指向最新文件与 SHA1。
+- `ApplyUpdateAsync` 下载新 jar、SHA1 校验通过、旧 jar 被删除；再次检查返回 0 个更新。
+
+### 完整性校验
+- `VerifyFiles=true`：大小相同但内容损坏的 jar 被 SHA1 校验发现并重新下载。
+- `VerifyFiles=false`：只按大小跳过（损坏文件保留），行为符合开关语义。
+
+### 启动参数
+- 窗口大小 1280×720 / 1920×1080 通过 `${resolution_width}/${resolution_height}` 生效，只出现一次 `--width`，不重复追加。
+- 默认 854×480；全屏追加 `--fullscreen`。
+- `launcher_version` 占位符为 `0.3.0`；服务器直连参数为 `--quickPlayMultiplayer host:port`。
+
+### 版本清单源
+- 「版本列表源 = 仅镜像」返回 104 个正式版（含 1.20.1），耗时约 1.9–2.6 s。
+- 「版本列表源 = 仅官方」同样可用；`release` 过滤只返回正式版。
+
+## 截图（0.3.0）
+
+`shots/wpf-home.png`、`wpf-instances.png`、`wpf-download.png`、`wpf-resources.png`、`wpf-accounts.png`、
+`wpf-games.png`、`wpf-servers.png`、`wpf-settings.png`、`wpf-logs.png`。
+
+截图脚本：`scripts/wpf-shot.ps1`（支持 `-Page`、`-Sub`、`-Dialog logs|games`、`-WindowTitle`）。
+
+## 未做端到端实测（受环境 / 账号 / 第三方依赖限制）
+
+| 功能 | 原因 |
+| --- | --- |
+| 真实启动游戏（0.3.0 回归） | 需完整安装约 500 MB 资源并使用 Java 21；0.2.0 已用本机 Fabric 1.21.11 验证过启动画面 |
+| 微软正版登录 | 需要真实 Microsoft 账号完成设备码确认 |
+| 第三方 Yggdrasil 登录 | 需要 LittleSkin 等第三方认证服务器账号 |
+| 整合包一键开服下载 | 需要下载 server jar，受带宽限制 |
+| 联机公网隧道 | 需要 FRP / VoxLink / 陶瓦 第三方程序与服务端 |
+| 模组更新 UI 点击流 | 服务层已真实网络验证；UI 弹窗需人工点选 |
+| CurseForge 来源 | 未接入（需要用户 API Key，界面已明确提示） |
+| 启动器自动更新 | 未实现（需要正式发布地址） |
+
+## 复验方式
+
+```powershell
+# 构建 / 发布
+D:\dotnet-sdk\dotnet.exe build wpf\LivelyCraft.csproj -c Release
+D:\dotnet-sdk\dotnet.exe publish wpf\LivelyCraft.csproj -c Release -r win-x64 --self-contained false -p:PublishSingleFile=true -o dist-wpf
+
+# 页面冒烟（26 页）
+powershell -ExecutionPolicy Bypass -File scripts\verify-pages.ps1
+
+# 单页截图
+powershell -ExecutionPolicy Bypass -File scripts\wpf-shot.ps1 -Out wpf-home.png -Page home
+powershell -ExecutionPolicy Bypass -File scripts\wpf-shot.ps1 -Out wpf-logs.png -Page settings -Sub about -Dialog logs -WindowTitle 日志查看器
+
+# 日志查看器 / 游戏窗口（开发辅助）
+$env:LCL_DATA_DIR=".wpfdata"; $env:LCL_START_DIALOG="logs"; .\wpf\bin\Release\net10.0-windows\LivelyCraftLauncher.exe
+```

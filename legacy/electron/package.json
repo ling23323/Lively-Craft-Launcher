@@ -1,0 +1,87 @@
+{
+  "name": "lively-craft-launcher",
+  "productName": "Lively Craft Launcher",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Lively Craft Launcher - 一个轻快、完整、可扩展的 Minecraft 启动器",
+  "author": "Lively Craft",
+  "license": "GPL-3.0-only",
+  "main": "dist-electron/main.js",
+  "scripts": {
+    "dev": "node scripts/dev.mjs",
+    "dev:web": "vite",
+    "build": "node scripts/build.mjs",
+    "build:renderer": "vite build",
+    "build:electron": "node scripts/build-electron.mjs",
+    "preview": "vite preview --port 5199 --strictPort",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "shots": "node scripts/shots.mjs",
+    "test": "node scripts/test.mjs core",
+    "test:install": "node scripts/test.mjs install",
+    "test:launch": "node scripts/test.mjs launch",
+    "fetch:electron": "node scripts/fetch-electron.mjs",
+    "dist": "node scripts/build.mjs && electron-builder --win --x64",
+    "start": "electron ."
+  },
+  "dependencies": {
+    "adm-zip": "^0.5.16",
+    "lucide-react": "^1.89.0"
+  },
+  "build": {
+    "appId": "com.livelycraft.launcher",
+    "productName": "Lively Craft Launcher",
+    "copyright": "Copyright © 2026 Lively Craft",
+    "directories": {
+      "output": "release",
+      "buildResources": "build"
+    },
+    "files": [
+      "dist/**/*",
+      "dist-electron/**/*",
+      "package.json"
+    ],
+    "extraResources": [
+      {
+        "from": "build/icon.png",
+        "to": "icon.png"
+      }
+    ],
+    "asar": true,
+    "compression": "maximum",
+    "electronLanguages": [
+      "zh-CN",
+      "en-US"
+    ],
+    "afterPack": "scripts/after-pack.cjs",
+    "win": {
+      "target": [
+        "nsis"
+      ],
+      "icon": "build/icon.png",
+      "signAndEditExecutable": false,
+      "artifactName": "LivelyCraftLauncher-${version}-setup.${ext}"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "shortcutName": "Lively Craft Launcher",
+      "deleteAppDataOnUninstall": false
+    }
+  },
+  "devDependencies": {
+    "@types/adm-zip": "^0.5.7",
+    "@types/node": "^22.10.0",
+    "@types/react": "^18.3.12",
+    "@types/react-dom": "^18.3.1",
+    "@vitejs/plugin-react": "^4.3.4",
+    "electron": "^45.7.0",
+    "electron-builder": "^25.1.8",
+    "esbuild": "^0.24.0",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1",
+    "typescript": "^5.7.2",
+    "vite": "^5.4.11"
+  }
+}
