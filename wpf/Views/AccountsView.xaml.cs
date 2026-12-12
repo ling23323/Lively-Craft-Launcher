@@ -54,7 +54,10 @@ public partial class AccountsView : UserControl
 
     /// <summary>「＋ 添加账户」：在主窗口内置模态层里打开账户类型选择器，成功后统一由 ViewModel 写入配置。</summary>
     private void OpenSkinPage_Click(object sender, RoutedEventArgs e)
-        => (Window.GetWindow(this) as MainWindow)?.NavigateTo("skin");
+    {
+        if (Window.GetWindow(this) is not MainWindow main) return;
+        InAppDialog.TryShowBlocking(main, new SkinQuickView(_store), "\u76AE\u80A4\u4E0E\u62AB\u98CE", out _);
+    }
 
     private async void AddAccount_Click(object sender, RoutedEventArgs e)
     {

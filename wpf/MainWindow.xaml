@@ -26,7 +26,7 @@
             <Grid.RowDefinitions>
                 <RowDefinition Height="48" />
                 <RowDefinition Height="*" />
-                <RowDefinition Height="24" />
+                <RowDefinition Height="0" />
             </Grid.RowDefinitions>
 
             <!-- 自定义背景图（设置 → 外观 → 背景：跟随主题 / 纯色 / 图片） -->
@@ -64,7 +64,6 @@
                     </StackPanel>
                     <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
                         <Button Content="—" Style="{StaticResource GhostButton}" Width="36" Height="28" Click="Minimize_Click" />
-                        <Button x:Name="MaxButton" Content="□" Style="{StaticResource GhostButton}" Width="36" Height="28" Click="Maximize_Click" />
                         <Button Content="×" Style="{StaticResource GhostButton}" Width="36" Height="28" Click="Close_Click" />
                     </StackPanel>
                 </Grid>
@@ -112,7 +111,15 @@
                 </ContentControl>
             </Grid>
 
-            <!-- 全局进度卡片：启动 / 安装 / 修复等跨页面任务的左下角进度，浮在状态栏上方；不参与命中测试 -->
+            <!-- 运行中的版本：左下角悬浮按钮，点击打开运行列表 -->
+            <Button x:Name="RunningGamesButton" Grid.Row="2" Panel.ZIndex="61"
+                    HorizontalAlignment="Left" VerticalAlignment="Bottom" Width="246" Margin="16,0,0,64"
+                    Height="36" Style="{StaticResource SecondaryButton}" Click="RunningGames_Click"
+                    Visibility="Collapsed">
+                <TextBlock x:Name="RunningGamesText" FontSize="11.5" TextTrimming="CharacterEllipsis" />
+            </Button>
+
+                        <!-- 全局进度卡片：启动 / 安装 / 修复等跨页面任务的左下角进度，浮在状态栏上方；不参与命中测试 -->
             <Border x:Name="GlobalProgressCard" Grid.Row="2" Panel.ZIndex="60"
                     HorizontalAlignment="Left" VerticalAlignment="Bottom"
                     Width="246" Margin="16,0,0,12" Padding="12,9,12,10"
@@ -198,7 +205,7 @@
                             <TextBlock x:Name="ModalTitle" Style="{StaticResource H2Text}" FontSize="15"
                                        Margin="0,0,44,0" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"
                                        Visibility="Collapsed" />
-                            <Button Content="×" Style="{StaticResource GhostButton}" Width="34" Height="30"
+                            <Button Content="×" Style="{StaticResource ModalCloseButton}"
                                     HorizontalAlignment="Right" VerticalAlignment="Center"
                                     ToolTip="关闭（Esc）" Click="ModalClose_Click" />
                         </Grid>
@@ -215,7 +222,7 @@
             </Border>
 
             <!-- 状态栏 -->
-            <Grid Grid.Row="2" Background="{DynamicResource GlassBrush}">
+            <Grid Grid.Row="2" Background="{DynamicResource GlassBrush}" Visibility="Collapsed">
                 <Border BorderBrush="{DynamicResource LineBrush}" BorderThickness="0,1,0,0" />
                 <Grid Margin="16,0">
                     <StackPanel Orientation="Horizontal" VerticalAlignment="Center">

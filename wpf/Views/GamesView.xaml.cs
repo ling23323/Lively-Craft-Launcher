@@ -182,6 +182,13 @@ public partial class GamesView : UserControl
     /// 扫描所有版本（以及游戏根目录）的 saves 文件夹：有效存档 = 含 level.dat 的目录，
     /// 同一完整路径只显示一次；勾选「显示已隐藏」时才会加入被隐藏的存档。
     /// </summary>
+    private void SaveProperties_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not FrameworkElement { Tag: SaveItem item }) return;
+        if (Window.GetWindow(this) is not MainWindow main) return;
+        InAppDialog.TryShowBlocking(main, new SavePropertiesView(item.Path), "存档属性", out _);
+    }
+
     private void ToggleSaveFavorite_Click(object sender, RoutedEventArgs e)
     {
         if (sender is not FrameworkElement { Tag: SaveItem item }) return;
@@ -256,6 +263,8 @@ public partial class GamesView : UserControl
 
                 var name = Path.GetFileName(fullPath);
                 var info = new FileInfo(levelFile);
+                var isFavorite = (_store.Data.FavoriteSavePaths ??= new()).Contains(fullPath);
+                if (OnlyFavoriteSavesBox?.IsChecked == true && !isFavorite) continue;
                 _saves.Add(new SaveItem
                 {
                     Name = name,
@@ -263,7 +272,7 @@ public partial class GamesView : UserControl
                     Instance = instance,
                     InstanceName = label,
                     IsHidden = isHidden,
-                    IsFavorite = (_store.Data.FavoriteSavePaths ??= new()).Contains(fullPath),
+                    IsFavorite = isFavorite,
                     Time = info.LastWriteTime,
                     TimeText = info.LastWriteTime.ToString("yyyy-MM-dd HH:mm"),
                     Initial = name.Length > 0 ? name[..1].ToUpperInvariant() : "?",
@@ -1376,6 +1385,7 @@ public partial class GamesView : UserControl
             ServerStatus.Text = "正在启动服务端…";
             var started = AppServices.Server.Start(memory);
             ServerStatus.Text = started ? "服务端已启动。" : "启动失败：服务端可能已经在运行。";
+            if (ServerMainButton is not null) ServerMainButton.Content = started ? "取消" : "部署并启动";
             UpdateServerDirectory();
         }
         catch (Exception ex)
@@ -1384,7 +1394,19 @@ public partial class GamesView : UserControl
         }
     }
 
-    private void StopServer_Click(object sender, RoutedEventArgs e)
+    private void ToggleServer_Click(object sender, RoutedEventArgs e)
+    {
+        if (AppServices.Server.IsRunning)
+        {
+            AppServices.Server.Stop();
+            ServerStatus.Text = "已发送停止指令。";
+            ServerMainButton.Content = "部署并启动";
+            return;
+        }
+        DeployServer_Click(sender, e);
+    }
+
+        private void StopServer_Click(object sender, RoutedEventArgs e)
     {
         AppServices.Server.Stop();
         ServerStatus.Text = "已发送停止指令。";

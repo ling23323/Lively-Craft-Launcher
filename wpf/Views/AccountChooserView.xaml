@@ -121,9 +121,6 @@
             <TextBlock x:Name="ErrorText" Style="{StaticResource MutedText}"
                        Foreground="{DynamicResource RedBrush}" Margin="0,2,0,0" TextWrapping="Wrap"
                        Visibility="Collapsed" />
-
-            <Button Content="取消" Style="{StaticResource GhostButton}" Width="88" Height="32"
-                    HorizontalAlignment="Right" Margin="0,8,0,0" Click="Cancel_Click" />
         </StackPanel>
 
         <!-- 内联离线账户：不再额外弹出一个窗口 -->
@@ -148,9 +145,6 @@
             </Grid.RowDefinitions>
             <Grid>
                 <TextBlock Text="登录" Style="{StaticResource H2Text}" FontSize="15" VerticalAlignment="Center" />
-                <Button Content="&lt;" Style="{StaticResource GhostButton}" Width="32" Height="30"
-                        HorizontalAlignment="Right" VerticalAlignment="Center" Click="Back_Click"
-                        ToolTip="返回上一步选择账户类型" />
             </Grid>
             <ContentControl x:Name="LoginHost" Grid.Row="1" Margin="0,10,0,0"
                             HorizontalContentAlignment="Stretch" VerticalContentAlignment="Top" />

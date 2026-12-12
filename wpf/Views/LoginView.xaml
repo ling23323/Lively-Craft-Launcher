@@ -62,7 +62,7 @@
             <TextBlock x:Name="HeaderTitle" Text="登录账户" Style="{StaticResource H1Text}" FontSize="22" />
             <TextBlock x:Name="HeaderSubtitle" Text="点击「获取设备码」后会打开浏览器，在网页里输入设备码即可完成登录。"
                        Style="{StaticResource MutedText}" Margin="0,6,0,0" TextWrapping="Wrap" />
-                    <Border Style="{StaticResource SegmentGroup}" HorizontalAlignment="Left" Margin="0,12,0,0">
+                    <Border Style="{StaticResource SegmentGroup}" HorizontalAlignment="Left" Margin="0,12,0,0" Visibility="Collapsed">
                 <StackPanel Orientation="Horizontal">
                     <RadioButton x:Name="MsTab" Content="微软正版" Style="{StaticResource SegmentButton}"
                                  GroupName="LoginMethod" Height="28" Padding="14,0" Checked="MsTab_Checked" />

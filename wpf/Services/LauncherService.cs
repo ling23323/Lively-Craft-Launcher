@@ -1167,7 +1167,55 @@ public sealed class LauncherService
     }
 
     /// <summary>某个版本是否仍在运行（用于阻止重复启动；多开需显式允许）。</summary>
-    public bool IsInstanceRunning(string instanceId)
+    /// <summary>当前所有仍在运行的版本 ID（同一版本可重复）。</summary>
+    public IReadOnlyList<string> RunningInstanceIds
+    {
+        get
+        {
+            lock (_runningInstances)
+            {
+                var ids = new List<string>();
+                foreach (var pair in _runningInstances.ToList())
+                {
+                    try
+                    {
+                        var process = System.Diagnostics.Process.GetProcessById(pair.Key);
+                        if (process.HasExited) { _runningInstances.Remove(pair.Key); continue; }
+                        ids.Add(pair.Value);
+                    }
+                    catch
+                    {
+                        _runningInstances.Remove(pair.Key);
+                    }
+                }
+                return ids;
+            }
+        }
+    }
+
+    /// <summary>关闭某个版本的所有游戏进程。</summary>
+    public void KillInstance(string instanceId)
+    {
+        var pids = new List<int>();
+        lock (_runningInstances)
+        {
+            foreach (var pair in _runningInstances.Where(pair => pair.Value == instanceId)) pids.Add(pair.Key);
+        }
+        foreach (var pid in pids)
+        {
+            try
+            {
+                using var process = System.Diagnostics.Process.GetProcessById(pid);
+                if (!process.HasExited) process.Kill(entireProcessTree: true);
+            }
+            catch
+            {
+                // 进程已退出。
+            }
+        }
+    }
+
+        public bool IsInstanceRunning(string instanceId)
     {
         if (string.IsNullOrWhiteSpace(instanceId)) return false;
         lock (_runningInstances)

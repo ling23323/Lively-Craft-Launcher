@@ -194,8 +194,7 @@
                                                Foreground="{DynamicResource AccentTextBrush}" />
                                 </Border>
                                 <Border CornerRadius="18" ClipToBounds="True">
-                                    <Image Source="{Binding ActiveAccount.Avatar}" Stretch="UniformToFill"
-                                           RenderOptions.BitmapScalingMode="HighQuality" />
+                                    <Image Source="{Binding ActiveAccount.Avatar}" Stretch="UniformToFill" RenderOptions.BitmapScalingMode="NearestNeighbor" />
                                 </Border>
                                 <Border Width="13" Height="13" CornerRadius="7" Margin="0,0,-2,-2"
                                         HorizontalAlignment="Right" VerticalAlignment="Bottom" BorderThickness="2"
@@ -316,7 +315,7 @@
                                                                                        Foreground="{DynamicResource AccentTextBrush}" />
                                                                         </Border>
                                                                         <Border CornerRadius="9" ClipToBounds="True">
-                                                                            <Image Source="{Binding Avatar}" Stretch="UniformToFill" />
+                                                                            <Image Source="{Binding Avatar}" Stretch="UniformToFill" RenderOptions.BitmapScalingMode="NearestNeighbor" />
                                                                         </Border>
                                                                     </Grid>
                                                                     <StackPanel Grid.Column="1" Margin="9,0,8,0"
@@ -333,11 +332,6 @@
                                                                             Visibility="{Binding IsActive, Converter={StaticResource BoolToVisibility}}">
                                                                         <TextBlock Text="当前" />
                                                                     </Border>
-                                                                    <TextBlock Grid.Column="2" Text="设为当前"
-                                                                               Style="{StaticResource CaptionText}"
-                                                                               Foreground="{DynamicResource AccentTextBrush}"
-                                                                               VerticalAlignment="Center"
-                                                                               Visibility="{Binding IsActive, Converter={StaticResource NotBoolToVisibility}}" />
                                                                 </Grid>
                                                             </Border>
                                                         </DataTemplate>
@@ -345,10 +339,6 @@
                                                 </ItemsControl>
                                             </ScrollViewer>
                                             <Border Height="1" Background="{DynamicResource LineBrush}" Margin="6" />
-                                            <Button Content="＋ 添加账户" Style="{StaticResource GhostButton}"
-                                                    Height="30" Margin="2,0,2,2"
-                                                    ToolTip="添加离线 / 微软 / 第三方账户"
-                                                    Click="AddAccountFromPopup_Click" />
                                         </StackPanel>
                                     </Border>
                                 </Popup>
@@ -372,10 +362,7 @@
                                     <Button Content="＋ 添加账户" Style="{StaticResource PrimaryButton}" Height="34"
                                             Width="140" ToolTip="添加离线账户、微软正版账户或第三方账户"
                                             Click="AddAccount_Click" />
-                                    <Button Content="浏览皮肤库" Style="{StaticResource SecondaryButton}" Height="34"
-                                            Width="120" Margin="8,0,0,0"
-                                            ToolTip="先看看本地皮肤库（添加账户后才能设为头像）"
-                                            Click="OpenSkins_Click" />
+
                                 </StackPanel>
                             </StackPanel>
                         </Grid>
@@ -417,7 +404,7 @@
                                                            Foreground="{DynamicResource AccentTextBrush}" />
                                             </Border>
                                             <Border CornerRadius="12" ClipToBounds="True">
-                                                <Image Source="{Binding Avatar}" Stretch="UniformToFill" />
+                                                <Image Source="{Binding Avatar}" Stretch="UniformToFill" RenderOptions.BitmapScalingMode="NearestNeighbor" />
                                             </Border>
                                         </Grid>
 
@@ -450,18 +437,6 @@
                                         <!-- 行尾操作：默认透明，悬停 / 键盘聚焦时显示 -->
                                         <StackPanel x:Name="RowActions" Grid.Column="2" Orientation="Horizontal"
                                                     VerticalAlignment="Center" Opacity="0">
-                                            <Button Click="SetActive_Click" ToolTip="把这个账户设为当前账户">
-                                                <Button.Style>
-                                                    <Style TargetType="Button" BasedOn="{StaticResource RowActionPrimary}">
-                                                        <Style.Triggers>
-                                                            <DataTrigger Binding="{Binding IsActive}" Value="True">
-                                                                <Setter Property="Visibility" Value="Collapsed" />
-                                                            </DataTrigger>
-                                                        </Style.Triggers>
-                                                    </Style>
-                                                </Button.Style>
-                                                <TextBlock Text="设为当前" />
-                                            </Button>
                                             <Button Content="重命名" Style="{StaticResource RowAction}"
                                                     Click="Rename_Click"
                                                     ToolTip="重命名离线账户（会重新生成离线 UUID）"

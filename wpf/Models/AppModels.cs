@@ -73,7 +73,7 @@ public sealed class Settings
     public string GameArgs { get; set; } = "";
     // 下载源：official / bmclapi / auto（优先官方，失败后自动换镜像）
     public string DownloadSource { get; set; } = "auto";
-    public int MaxConcurrent { get; set; } = 16;
+    public int MaxConcurrent { get; set; } = 32;
     public bool VerifyFiles { get; set; } = true;
 
     // ---------- 启动选项 ----------

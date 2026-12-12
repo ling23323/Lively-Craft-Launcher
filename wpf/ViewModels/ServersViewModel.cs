@@ -92,6 +92,11 @@ public sealed class ServersViewModel : PageVmBase
 
     public ObservableCollection<ServerRow> Servers { get; } = new();
 
+    /// <summary>添加服务器时选择的版本 ID。</summary>
+    public string? NewInstanceId { get; set; }
+
+    public IReadOnlyList<Instance> InstancesForServer => _store.Instances.Where(i => i is not null).ToList();
+
     /// <summary>按搜索框 / 「仅看收藏」筛选后的服务器（与 Servers 共用同一批 ServerRow 对象）。</summary>
     public ObservableCollection<ServerRow> VisibleServers { get; } = new();
 
@@ -476,7 +481,7 @@ public sealed class ServersViewModel : PageVmBase
             Address = host,
             Port = port,
             Status = "unknown",
-            InstanceId = _store.ActiveInstance?.Id,
+            InstanceId = string.IsNullOrWhiteSpace(NewInstanceId) ? _store.ActiveInstance?.Id : NewInstanceId,
             AddedAt = DateTimeOffset.Now.ToUnixTimeMilliseconds(),
         };
         try

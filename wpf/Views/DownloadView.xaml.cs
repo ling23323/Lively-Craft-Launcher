@@ -56,15 +56,7 @@ public partial class DownloadView : UserControl
 
                 private async void Install_Click(object sender, RoutedEventArgs e)
     {
-        // 原版不需要选加载器：面板里已选原版时直接安装。
-        if (!_vm.IsInstalled && !string.Equals(_vm.LoaderKey, "vanilla", StringComparison.OrdinalIgnoreCase)
-            && MainWindow.Current is { } host)
-        {
-            var view = new LoaderChoiceView(_vm.LoaderOptions, _vm.SelectedLoader, _vm.SelectedTitle);
-            if (!InAppDialog.TryShowBlocking(host, view, "选择加载器", out var result) || result is not true)
-                return;
-            if (view.SelectedLoader is { } loader) _vm.SelectedLoader = loader;
-        }
+        // 加载器已在面板里选择，点击开始安装直接安装。
         await _vm.InstallAsync();
     }
 

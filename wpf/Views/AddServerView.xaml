@@ -13,6 +13,10 @@
         <TextBlock Text="地址" Style="{StaticResource CaptionText}" Margin="0,12,0,4" />
         <TextBox x:Name="AddressBox" Style="{StaticResource GlassTextBox}" />
 
+        <TextBlock Text="使用版本" Style="{StaticResource CaptionText}" Margin="0,12,0,4" />
+        <ComboBox x:Name="VersionBox" Style="{StaticResource GlassComboBox}"
+                  DisplayMemberPath="Name" SelectedValuePath="Id" />
+
         <TextBlock x:Name="ErrorText" Style="{StaticResource CaptionText}" Foreground="{DynamicResource RedBrush}"
                    Margin="0,8,0,0" TextWrapping="Wrap" Visibility="Collapsed" />
 

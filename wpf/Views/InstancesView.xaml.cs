@@ -134,7 +134,38 @@ public partial class InstancesView : UserControl
 
     /* ---------------- 多选批量操作 ---------------- */
 
-    private async void BatchLaunch_Click(object sender, RoutedEventArgs e) => await _vm.LaunchSelectedAsync();
+    private async void BatchLaunch_Click(object sender, RoutedEventArgs e)
+    {
+        var count = _vm.MultiSelectedCount;
+        if (count == 0) return;
+        if (!MessageDialog.Confirm(Window.GetWindow(this), "批量启动",
+                $"将依次启动选中的 {count} 个版本，确定继续吗？", "开始启动", "取消"))
+        {
+            return;
+        }
+        await _vm.LaunchSelectedAsync();
+    }
+
+        private void RowFavorite_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not FrameworkElement { Tag: InstanceRow row }) return;
+        _vm.Selected = row;
+        _vm.ToggleFavoriteSelected();
+    }
+
+    private void RowDelete_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not FrameworkElement { Tag: InstanceRow row }) return;
+        _vm.Selected = row;
+        _vm.DeleteSelected();
+    }
+
+    private async void RowLaunch_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not FrameworkElement { Tag: InstanceRow row }) return;
+        _vm.Selected = row;
+        await _vm.LaunchAsync();
+    }
 
     private void BatchFavorite_Click(object sender, RoutedEventArgs e) => _vm.ToggleFavoriteSelected();
 
@@ -165,7 +196,6 @@ public partial class InstancesView : UserControl
         if (ItemsControl.ContainerFromElement(InstanceList, (DependencyObject)e.OriginalSource) is not ListBoxItem { DataContext: InstanceRow row })
             return;
         _vm.Selected = row;
-        OpenDetailPage();
     }
 
     private static T? FindAncestor<T>(DependencyObject? current) where T : DependencyObject
@@ -181,6 +211,41 @@ public partial class InstancesView : UserControl
         private void InstanceList_MouseDoubleClick(object sender, System.Windows.Input.MouseButtonEventArgs e)
     {
         if (_vm.Selected is not null) OpenDetailPage();
+    }
+
+    private void JavaPicker_Click(object sender, RoutedEventArgs e)
+    {
+        var menu = new ContextMenu();
+        var auto = new MenuItem { Header = "自动选择（推荐）", IsCheckable = true, IsChecked = string.IsNullOrWhiteSpace(AppServices.Store.Settings.JavaPath) };
+        auto.Click += (_, _) =>
+        {
+            AppServices.Store.Settings.JavaPath = "";
+            AppServices.Store.Save();
+            _vm.Reload();
+        };
+        menu.Items.Add(auto);
+        var group = new MenuItem { Header = "检测到的 Java" };
+        foreach (var runtime in AppServices.Java.Detect())
+        {
+            var item = new MenuItem
+            {
+                Header = $"Java {runtime.Major} · {runtime.Vendor}\n{runtime.Path}",
+                IsCheckable = true,
+                IsChecked = string.Equals(AppServices.Store.Settings.JavaPath, runtime.Path, StringComparison.OrdinalIgnoreCase),
+            };
+            var path = runtime.Path;
+            item.Click += (_, _) =>
+            {
+                AppServices.Store.Settings.JavaPath = path;
+                AppServices.Store.Save();
+                _vm.Reload();
+            };
+            group.Items.Add(item);
+        }
+        if (group.Items.Count == 0) group.Items.Add(new MenuItem { Header = "未检测到 Java", IsEnabled = false });
+        menu.Items.Add(group);
+        menu.PlacementTarget = sender as UIElement;
+        menu.IsOpen = true;
     }
 
     private void OpenDetailPage_Click(object sender, RoutedEventArgs e) => OpenDetailPage();

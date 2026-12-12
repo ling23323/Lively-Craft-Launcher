@@ -84,6 +84,7 @@ public partial class SkinView : UserControl
         if (account is null) { SetImportStatus("先添加并选择一个账户，再保存皮肤。", warning: true); return; }
         if (skin is null) { SetImportStatus("先选择一张皮肤图片。", warning: true); return; }
         account.SkinPath = skin.FilePath;
+        account.AvatarPath = skin.FilePath;
         _store.Save();
         SetImportStatus($"已保存皮肤到账户「{account.Name}」。", warning: false);
     }

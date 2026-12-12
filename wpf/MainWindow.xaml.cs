@@ -42,12 +42,12 @@ public partial class MainWindow : Window
     {
         InitializeComponent();
         Current = this;
-        AllowDrop = true;
-        DragOver += Global_DragOver;
-        Drop += Global_Drop;
         // 内容层圆角裁剪：窗口尺寸变化时重新生成裁剪区域（最大化时取消裁剪）
         WindowSurface.SizeChanged += (_, _) => UpdateWindowSurfaceClip();
         _vm = new ShellViewModel(AppServices.Store);
+        AppServices.Launcher.Launched += _ => Dispatcher.BeginInvoke(new Action(UpdateRunningGamesButton));
+        AppServices.Launcher.Exited += _ => Dispatcher.BeginInvoke(new Action(UpdateRunningGamesButton));
+        UpdateRunningGamesButton();
         DataContext = _vm;
         AppServices.Launcher.LogReceived += (line, _) =>
         {
@@ -190,7 +190,6 @@ public partial class MainWindow : Window
         }
         StateChanged += (_, _) =>
         {
-            MaxButton.Content = WindowState == WindowState.Maximized ? "❐" : "□";
             UpdateWindowSurfaceClip();
         };
         // 模态卡片最大高度跟随窗口尺寸：小窗口 / 最大化切换时卡片不会被裁掉（内容区自身可滚动）。
@@ -241,7 +240,21 @@ public partial class MainWindow : Window
     private static bool IsGameSubKey(string? key)
         => key is "saves" or "servers" or "join" or "multi" or "server" or "screenshots";
 
-    private void DownloadTasksNav_Click(object sender, RoutedEventArgs e) => NavigateTo("download-tasks");
+    private void UpdateRunningGamesButton()
+    {
+        if (RunningGamesButton is null) return;
+        var count = AppServices.Launcher.RunningInstanceIds.Distinct().Count();
+        RunningGamesButton.Visibility = count > 0 ? Visibility.Visible : Visibility.Collapsed;
+        RunningGamesText.Text = $"▶ 运行中 {count} 个版本 · 点击查看";
+    }
+
+    private void RunningGames_Click(object sender, RoutedEventArgs e)
+    {
+        if (MainWindow.Current is not { } host) return;
+        InAppDialog.TryShowBlocking(host, new RunningGamesView(), "运行中的版本", out _);
+    }
+
+        private void DownloadTasksNav_Click(object sender, RoutedEventArgs e) => NavigateTo("download-tasks");
 
         private void GlobalProgressCard_MouseLeftButtonUp(object sender, System.Windows.Input.MouseButtonEventArgs e)
         => NavigateTo("download-tasks");
@@ -431,12 +444,9 @@ public partial class MainWindow : Window
         }
     }
 
-    private async void Global_Drop(object sender, DragEventArgs e)
+    /// <summary>拖入 authlib-injector 配置/URL：打开第三方登录并预填服务器。</summary>
+    private async Task BeginThirdPartyLoginAsync(string server)
     {
-        var server = ExtractThirdPartyServer(e.Data);
-        if (string.IsNullOrWhiteSpace(server)) return;
-        e.Handled = true;
-
         var login = new LoginView(AppServices.Store, 1);
         login.SetThirdPartyServer(server);
         login.Completed += account => CloseModal(account);
@@ -451,7 +461,7 @@ public partial class MainWindow : Window
         NavigateTo("accounts");
     }
 
-    private static string? ExtractThirdPartyServer(IDataObject data)
+        private static string? ExtractThirdPartyServer(IDataObject data)
     {
         try
         {

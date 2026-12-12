@@ -226,11 +226,11 @@
             <Grid Grid.Row="1" Margin="0,12,0,0">
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="*" />
-                    <ColumnDefinition Width="340" />
+                    <ColumnDefinition Width="0" />
                 </Grid.ColumnDefinitions>
 
                 <!-- 列表卡片 -->
-                <Border Style="{StaticResource Card}" Padding="16" Margin="0,0,16,0">
+                <Border Style="{StaticResource Card}" Padding="16" Margin="0">
                     <Grid>
                         <Grid.RowDefinitions>
                             <RowDefinition Height="Auto" />
@@ -362,7 +362,7 @@
                                 </Border>
                                 <TextBlock Text="还没有服务器" Style="{StaticResource H2Text}" HorizontalAlignment="Center"
                                            Margin="0,12,0,0" />
-                                <TextBlock Text="在右侧填写名称与地址，添加后会自动检测在线状态与延迟。"
+                                <TextBlock Text="点击页面上方「添加服务器」，添加后会自动检测在线状态与延迟。"
                                            Style="{StaticResource MutedText}" HorizontalAlignment="Center" Margin="0,6,0,0"
                                            TextWrapping="Wrap" MaxWidth="280" TextAlignment="Center" />
                             </StackPanel>
@@ -386,7 +386,7 @@
                 </Border>
 
                 <!-- 右侧：添加 / 编辑表单 + 联机状态 -->
-                <StackPanel Grid.Column="1">
+                <StackPanel Grid.Column="1" Visibility="Collapsed">
                     <Border Style="{StaticResource Card}" Padding="18"
                             Visibility="{Binding IsEditing, Converter={StaticResource BoolToVisibility}}">
                         <StackPanel>

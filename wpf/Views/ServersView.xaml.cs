@@ -45,12 +45,21 @@ public partial class ServersView : UserControl
     private void OpenAddServer_Click(object sender, RoutedEventArgs e)
     {
         if (MainWindow.Current is not { } host) return;
-        var view = new AddServerView((name, address) =>
+        var view = new AddServerView(_vm.InstancesForServer, (name, address, instanceId) =>
         {
-            _vm.NewName = name;
-            _vm.NewAddress = address;
-            _vm.Add();
-            return _vm.AddError ?? "";
+            try
+            {
+                _vm.NewName = name;
+                _vm.NewAddress = address;
+                _vm.NewInstanceId = instanceId;
+                _vm.Add();
+                return _vm.AddError ?? "";
+            }
+            catch (Exception ex)
+            {
+                AppServices.Log("添加服务器失败：" + ex);
+                return "添加服务器失败：" + ex.Message;
+            }
         });
         InAppDialog.TryShowBlocking(host, view, "添加服务器", out _);
     }

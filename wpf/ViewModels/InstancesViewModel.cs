@@ -107,6 +107,8 @@ public sealed class InstanceRow : PageVmBase
         : PageUi.ShortPath(Instance.JavaPath, 36);
     public string CreatedText => PageUi.FormatPlayed(Instance.CreatedAt, "未知");
     public bool Favorite => Instance.Favorite;
+    public string FavoriteGlyph => Instance.Favorite ? "★" : "☆";
+    public string FavoriteActionText => Instance.Favorite ? "取消收藏" : "收藏";
 
     /// <summary>是否是 OptiFine 版本（版本设置里会显示手动安装提示）。</summary>
     public bool IsOptiFine => IsOptiFineLoader(Instance.Loader);
@@ -236,7 +238,7 @@ public sealed class InstancesViewModel : PageVmBase
     // ---------- 页头 ----------
     public string Title => _sub switch
     {
-        "favorite" => "收藏版本",
+        "favorite" => "收藏",
         _ => "版本",
     };
 
@@ -246,7 +248,9 @@ public sealed class InstancesViewModel : PageVmBase
         _ => "管理你的游戏版本：启动、查看目录、创建新的版本。",
     };
 
-    public string JavaText => _javaText;
+    public string JavaText => string.IsNullOrWhiteSpace(_store.Settings.JavaPath)
+        ? _javaText
+        : "手动 · " + PageUi.ShortPath(_store.Settings.JavaPath, 32);
 
     // ---------- 游戏目录（页头工具条） ----------
     /// <summary>已添加的游戏目录（多选一，当前选中的就是主目录）。</summary>

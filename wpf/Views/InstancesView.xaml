@@ -252,11 +252,8 @@
                 <TextBlock Text="{Binding Subtitle}" Style="{StaticResource BodyText}" Margin="0,6,0,0" />
             </StackPanel>
             <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
-                <Border Style="{StaticResource Badge}" Margin="0,0,10,0" Padding="10,5">
-                    <TextBlock Text="{Binding JavaText}" />
-                </Border>
-                <Button Content="打开详情" Style="{StaticResource GhostButton}" Height="36" Width="96"
-                        Margin="0,0,8,0" Click="OpenDetailPage_Click" ToolTip="打开所选版本的详情页" />
+                <Button Content="{Binding JavaText}" Style="{StaticResource GhostButton}" Height="30" Padding="10,0"
+                        Margin="0,0,10,0" Click="JavaPicker_Click" ToolTip="点击切换 Java；默认自动选择" />
                             <Button Content="新建版本" Style="{StaticResource PrimaryButton}" Height="36" Width="112"
                         Click="New_Click" Visibility="{Binding ShowCreateButton, Converter={StaticResource BoolToVisibility}}" />
             </StackPanel>
@@ -374,8 +371,7 @@
                     <!-- 多选批量操作条：列表里选中版本后出现（Ctrl / Shift 扩展选择） -->
                     <Border Grid.Row="1" Margin="0,10,0,0" Padding="10,6" CornerRadius="11"
                             Background="{DynamicResource AccentSoftBrush}"
-                            BorderBrush="{DynamicResource AccentBrush}" BorderThickness="1"
-                            Visibility="{Binding HasMultiSelection, Converter={StaticResource BoolToVisibility}}">
+                            BorderBrush="{DynamicResource AccentBrush}" BorderThickness="1" Visibility="Collapsed">
                         <Grid>
                             <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                                 <TextBlock Text="{Binding MultiSelectionText}" FontSize="11.5" FontWeight="SemiBold"
@@ -464,9 +460,16 @@
                                                    HorizontalAlignment="Right" Foreground="{DynamicResource TextSecondaryBrush}" />
                                         <TextBlock Text="{Binding LastPlayedText}" Style="{StaticResource CaptionText}"
                                                    HorizontalAlignment="Right" Margin="0,3,0,0" />
-                                        <Button Content="›" Style="{StaticResource GhostButton}" Width="24" Height="24"
-                                                Margin="0,4,0,0" HorizontalAlignment="Right" Tag="{Binding}"
-                                                Click="OpenDetail_Click" ToolTip="打开版本详情页" />
+                                        <Button Content="开始游戏" Style="{StaticResource PrimaryButton}" Height="24" Padding="10,0"
+                                                Margin="0,4,0,0" HorizontalAlignment="Right" FontSize="11.5"
+                                                Tag="{Binding}" Click="RowLaunch_Click" ToolTip="启动这个版本" />
+                                        <Button Content="{Binding FavoriteActionText}" Style="{StaticResource GhostButton}" Height="24" Padding="8,0"
+                                                Margin="0,4,0,0" HorizontalAlignment="Right" FontSize="11"
+                                                Tag="{Binding}" Click="RowFavorite_Click" ToolTip="收藏 / 取消收藏" />
+                                        <Button Content="删除" Style="{StaticResource GhostButton}" Height="24" Padding="8,0"
+                                                Margin="0,4,0,0" HorizontalAlignment="Right" FontSize="11"
+                                                Foreground="{DynamicResource RedBrush}" Tag="{Binding}" Click="RowDelete_Click"
+                                                ToolTip="从启动器删除这个版本" />
                                         <Button Content="修复" Style="{StaticResource GhostButton}" Height="24" Padding="10,0"
                                                 Margin="0,5,0,0" HorizontalAlignment="Right"
                                                 Foreground="{DynamicResource RedBrush}"
@@ -474,9 +477,6 @@
                                                 Tag="{Binding}" Click="RepairInstance_Click"
                                                 Visibility="{Binding ShowRepairAction, Converter={StaticResource BoolToVisibility}}" />
                                     </StackPanel>
-                                    <Button Grid.Column="3" Content="›" Style="{StaticResource GhostButton}"
-                                            Width="26" Height="26" VerticalAlignment="Center" Margin="8,0,0,0"
-                                            Tag="{Binding}" Click="OpenDetail_Click" ToolTip="打开版本详情页" />
                                 </Grid>
                             </DataTemplate>
                         </ListBox.ItemTemplate>

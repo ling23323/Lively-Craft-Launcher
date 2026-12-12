@@ -1,5 +1,6 @@
 using System.Collections.ObjectModel;
 using System.IO;
+using System.Windows;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using LivelyCraft.Models;
@@ -16,7 +17,7 @@ public sealed class AccountRow
     public string Name => Account.Name;
     public string Initial => string.IsNullOrWhiteSpace(Account.Name) ? "?" : Account.Name[..1].ToUpperInvariant();
     public string Uuid => Account.Uuid;
-    public ImageSource? Avatar => PageImages.Load(Account.AvatarPath);
+    public ImageSource? Avatar => PageImages.LoadHead(Account.SkinPath ?? Account.AvatarPath);
 
     public string TypeLabel => Account.Type switch
     {
@@ -470,7 +471,50 @@ internal static class PageImages
     // 头像/皮肤缩略图缓存：账户列表反复刷新时避免重复解码同一文件。
     private static readonly Dictionary<string, (DateTime Stamp, ImageSource Image)> Cache = new(StringComparer.OrdinalIgnoreCase);
 
-    public static ImageSource? Load(string? path)
+    /// <summary>从皮肤 PNG 合成头部（底层 + 帽子层）并放大，作为账户头像。</summary>
+    public static ImageSource? LoadHead(string? path)
+    {
+        if (string.IsNullOrWhiteSpace(path)) return null;
+        try
+        {
+            if (!File.Exists(path)) return null;
+            var stamp = File.GetLastWriteTimeUtc(path);
+            var key = "head:" + path;
+            if (Cache.TryGetValue(key, out var cached) && cached.Stamp == stamp) return cached.Image;
+            var full = Load(path) as BitmapSource;
+            if (full is not null && full.PixelWidth >= 64 && full.PixelHeight >= 16)
+            {
+                var basePixels = new byte[8 * 8 * 4];
+                var hatPixels = new byte[8 * 8 * 4];
+                full.CopyPixels(new Int32Rect(8, 8, 8, 8), basePixels, 8 * 4, 0);
+                if (full.PixelHeight >= 16 && full.PixelWidth >= 48)
+                {
+                    full.CopyPixels(new Int32Rect(40, 8, 8, 8), hatPixels, 8 * 4, 0);
+                    for (var i = 0; i < basePixels.Length; i += 4)
+                    {
+                        var a = hatPixels[i + 3] / 255.0;
+                        basePixels[i] = (byte)(hatPixels[i] * a + basePixels[i] * (1 - a));
+                        basePixels[i + 1] = (byte)(hatPixels[i + 1] * a + basePixels[i + 1] * (1 - a));
+                        basePixels[i + 2] = (byte)(hatPixels[i + 2] * a + basePixels[i + 2] * (1 - a));
+                        basePixels[i + 3] = (byte)Math.Max(basePixels[i + 3], hatPixels[i + 3]);
+                    }
+                }
+                var head = BitmapSource.Create(8, 8, 96, 96, PixelFormats.Bgra32, null, basePixels, 8 * 4);
+                var scaled = new TransformedBitmap(head, new ScaleTransform(8, 8));
+                scaled.Freeze();
+                if (Cache.Count > 256) Cache.Clear();
+                Cache[key] = (stamp, scaled);
+                return scaled;
+            }
+        }
+        catch
+        {
+            // 损坏/尺寸异常的皮肤文件回退为整图。
+        }
+        return Load(path);
+    }
+
+        public static ImageSource? Load(string? path)
     {
         if (string.IsNullOrWhiteSpace(path)) return null;
         try

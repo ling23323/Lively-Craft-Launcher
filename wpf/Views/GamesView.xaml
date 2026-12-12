@@ -30,6 +30,9 @@
                                       Foreground="{DynamicResource TextSecondaryBrush}" VerticalAlignment="Center"
                                       Margin="0,0,10,0" ToolTip="勾选后显示被隐藏的存档，可随时取消隐藏。"
                                       Checked="ShowHiddenSaves_Changed" Unchecked="ShowHiddenSaves_Changed" />
+                            <CheckBox x:Name="OnlyFavoriteSavesBox" Content="仅看收藏" FontSize="12" Cursor="Hand"
+                                      Foreground="{DynamicResource TextSecondaryBrush}" VerticalAlignment="Center"
+                                      Margin="0,0,10,0" Checked="ShowHiddenSaves_Changed" Unchecked="ShowHiddenSaves_Changed" />
                             <Button Content="导入存档" Style="{StaticResource GhostButton}" Margin="0,0,8,0"
                                     Click="ImportSave_Click" />
                             <Button Content="打开存档文件夹" Style="{StaticResource GhostButton}"
@@ -269,6 +272,33 @@
                             </StackPanel>
                         </Border>
 
+                        <!-- 跨启动器联机：局域网直连 + 陶瓦房间码（与 PCL CE / HMCL 互通） -->
+                        <Border Style="{StaticResource Card}" Padding="20" Margin="0,12,0,0">
+                            <StackPanel>
+                                <Grid>
+                                    <TextBlock Text="联机组件与跨启动器联机" Style="{StaticResource H2Text}" VerticalAlignment="Center" />
+                                    <Border Style="{StaticResource BlueBadge}" HorizontalAlignment="Right">
+                                        <TextBlock Text="PCL CE / HMCL" />
+                                    </Border>
+                                </Grid>
+                                <TextBlock Text="联机组件：FRP / VoxLink / 陶瓦，可在下方选择程序；局域网直连无需组件。" Style="{StaticResource MutedText}" Margin="0,8,0,0" TextWrapping="Wrap" />
+                                <TextBlock Text="局域网：在同一个网络下，PCL CE、HMCL 或官方启动器都能在「多人游戏 → 直接连接」里填本机地址加入，不需要额外组件。"
+                                           Style="{StaticResource MutedText}" Margin="0,8,0,0" TextWrapping="Wrap" />
+                                <TextBlock Text="公网：用「陶瓦（Terracotta）」房间码，与 PCL CE / HMCL 的联机大厅互通；双方要填同一个房间码（或服务器地址），并保持游戏版本与模组一致。"
+                                           Style="{StaticResource MutedText}" Margin="0,6,0,0" TextWrapping="Wrap" />
+                                <StackPanel Orientation="Horizontal" Margin="0,12,0,0">
+                                    <Button Content="使用陶瓦房间码" Style="{StaticResource SecondaryButton}"
+                                            Click="UseTerracotta_Click"
+                                            ToolTip="把「联机方式」切到陶瓦，并确保参数模板带 {code} 占位符。" />
+                                    <Button Content="复制房间信息" Style="{StaticResource GhostButton}" Margin="8,0,0,0"
+                                            Click="CopyRoomInfo_Click"
+                                            ToolTip="复制房间码、本机地址、端口和当前版本的版本 / 加载器，方便发给别的启动器的朋友。" />
+                                </StackPanel>
+                                <TextBlock x:Name="InteropStatus" Style="{StaticResource CaptionText}" Margin="0,8,0,0"
+                                           TextWrapping="Wrap"
+                                           Text="接入方式只有两种：局域网直连，或双方用陶瓦房间码；启动器本身不运营联机大厅服务器。" />
+                            </StackPanel>
+                        </Border>
                         <Border Style="{StaticResource Card}" Padding="20" Margin="0,12,0,0">
                             <StackPanel>
                                 <TextBlock Text="联机组件设置" Style="{StaticResource H2Text}" />
@@ -304,33 +334,6 @@
                             </StackPanel>
                         </Border>
 
-                        <!-- 跨启动器联机：局域网直连 + 陶瓦房间码（与 PCL CE / HMCL 互通） -->
-                        <Border Style="{StaticResource Card}" Padding="20" Margin="0,12,0,0">
-                            <StackPanel>
-                                <Grid>
-                                    <TextBlock Text="联机组件与跨启动器联机" Style="{StaticResource H2Text}" VerticalAlignment="Center" />
-                                    <Border Style="{StaticResource BlueBadge}" HorizontalAlignment="Right">
-                                        <TextBlock Text="PCL CE / HMCL" />
-                                    </Border>
-                                </Grid>
-                                <TextBlock Text="联机组件：FRP / VoxLink / 陶瓦，可在下方选择程序；局域网直连无需组件。" Style="{StaticResource MutedText}" Margin="0,8,0,0" TextWrapping="Wrap" />
-                                <TextBlock Text="局域网：在同一个网络下，PCL CE、HMCL 或官方启动器都能在「多人游戏 → 直接连接」里填本机地址加入，不需要额外组件。"
-                                           Style="{StaticResource MutedText}" Margin="0,8,0,0" TextWrapping="Wrap" />
-                                <TextBlock Text="公网：用「陶瓦（Terracotta）」房间码，与 PCL CE / HMCL 的联机大厅互通；双方要填同一个房间码（或服务器地址），并保持游戏版本与模组一致。"
-                                           Style="{StaticResource MutedText}" Margin="0,6,0,0" TextWrapping="Wrap" />
-                                <StackPanel Orientation="Horizontal" Margin="0,12,0,0">
-                                    <Button Content="使用陶瓦房间码" Style="{StaticResource SecondaryButton}"
-                                            Click="UseTerracotta_Click"
-                                            ToolTip="把「联机方式」切到陶瓦，并确保参数模板带 {code} 占位符。" />
-                                    <Button Content="复制房间信息" Style="{StaticResource GhostButton}" Margin="8,0,0,0"
-                                            Click="CopyRoomInfo_Click"
-                                            ToolTip="复制房间码、本机地址、端口和当前版本的版本 / 加载器，方便发给别的启动器的朋友。" />
-                                </StackPanel>
-                                <TextBlock x:Name="InteropStatus" Style="{StaticResource CaptionText}" Margin="0,8,0,0"
-                                           TextWrapping="Wrap"
-                                           Text="接入方式只有两种：局域网直连，或双方用陶瓦房间码；启动器本身不运营联机大厅服务器。" />
-                            </StackPanel>
-                        </Border>
                     </StackPanel>
                 </Grid>
             </ScrollViewer>
@@ -910,10 +913,8 @@
                             </Border>
 
                             <StackPanel Orientation="Horizontal" Margin="0,14,0,0">
-                                <Button Content="部署并启动" Style="{StaticResource PrimaryButton}" Height="36"
-                                        Padding="16,0" Click="DeployServer_Click" />
-                                <Button Content="停止" Style="{StaticResource SecondaryButton}" Height="36"
-                                        Margin="8,0,0,0" Padding="16,0" Click="StopServer_Click" />
+                                <Button x:Name="ServerMainButton" Content="部署并启动" Style="{StaticResource PrimaryButton}" Height="36"
+                                        Padding="16,0" Click="ToggleServer_Click" />
                             </StackPanel>
 
                             <TextBlock x:Name="ServerStatus" Style="{StaticResource CaptionText}" Margin="0,10,0,0"

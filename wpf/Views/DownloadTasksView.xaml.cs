@@ -505,6 +505,12 @@ public partial class DownloadTasksView : UserControl, INotifyPropertyChanged
     }
 
     /// <summary>清除已完成 / 失败 / 已取消的任务记录（进行中的不受影响）。</summary>
+    private void CustomDownload_Click(object sender, RoutedEventArgs e)
+    {
+        if (Window.GetWindow(this) is not MainWindow host) return;
+        InAppDialog.TryShowBlocking(host, new CustomDownloadView(), "下载自定义文件", out _);
+    }
+
     private void ClearFinished_Click(object sender, RoutedEventArgs e) => DownloadTaskRegistry.ClearFinished();
 
     /// <summary>页头「打开下载页」：回到发起安装的下载页。</summary>

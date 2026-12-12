@@ -1,0 +1,39 @@
+<UserControl x:Class="LivelyCraft.Views.RunningGamesView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             Background="Transparent">
+    <StackPanel MinWidth="440" MaxWidth="520">
+        <TextBlock Text="运行中的版本" Style="{StaticResource H1Text}" FontSize="24" />
+        <TextBlock Text="点击停止可关闭对应版本的游戏进程。" Style="{StaticResource MutedText}"
+                   Margin="0,6,0,0" TextWrapping="Wrap" />
+
+        <ItemsControl x:Name="List" Margin="0,14,0,0">
+            <ItemsControl.ItemTemplate>
+                <DataTemplate>
+                    <Border Style="{StaticResource CardTight}" Margin="0,0,0,8">
+                        <Grid>
+                            <StackPanel VerticalAlignment="Center">
+                                <TextBlock Text="{Binding Name}" FontSize="13" FontWeight="SemiBold"
+                                           Foreground="{DynamicResource TextBrush}" />
+                                <TextBlock Text="{Binding Detail}" Style="{StaticResource CaptionText}" Margin="0,3,0,0" />
+                            </StackPanel>
+                            <Button Content="停止" Style="{StaticResource GhostButton}" Height="28" Padding="12,0"
+                                    HorizontalAlignment="Right" VerticalAlignment="Center"
+                                    Foreground="{DynamicResource RedBrush}" Tag="{Binding Id}"
+                                    Click="Stop_Click" />
+                        </Grid>
+                    </Border>
+                </DataTemplate>
+            </ItemsControl.ItemTemplate>
+        </ItemsControl>
+
+        <TextBlock x:Name="EmptyText" Text="当前没有运行中的版本。" Style="{StaticResource MutedText}"
+                   Margin="0,10,0,0" Visibility="Collapsed" />
+
+        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,14,0,0">
+            <Button Content="关闭" Style="{StaticResource GhostButton}" Height="34" Click="Close_Click" />
+            <Button Content="全部停止" Style="{StaticResource SecondaryButton}" Height="34" Margin="8,0,0,0"
+                    Click="StopAll_Click" />
+        </StackPanel>
+    </StackPanel>
+</UserControl>

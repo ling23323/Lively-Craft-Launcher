@@ -372,9 +372,14 @@
                                              IsEnabled="{Binding CanEdit}"
                                              Text="{Binding InstanceName, UpdateSourceTrigger=PropertyChanged}" />
                                 </StackPanel>
-                                <Button Grid.Column="2" Content="{Binding InstallButtonText}" Style="{StaticResource PrimaryButton}"
-                                        Width="104" Height="34" Margin="10,0,0,0" VerticalAlignment="Center"
-                                        Click="Install_Click" IsEnabled="{Binding CanInstall}" />
+                                <Grid Grid.Column="2" Margin="10,0,0,0" VerticalAlignment="Center">
+                                    <Button Content="{Binding InstallButtonText}" Style="{StaticResource PrimaryButton}"
+                                            Width="104" Height="34" Click="Install_Click" IsEnabled="{Binding CanInstall}"
+                                            Visibility="{Binding IsInstalling, Converter={StaticResource NotBoolToVisibility}}" />
+                                    <Button Content="取消" Style="{StaticResource GhostButton}"
+                                            Width="104" Height="34" Click="CancelInstall_Click"
+                                            Visibility="{Binding IsInstalling, Converter={StaticResource BoolToVisibility}}" />
+                                </Grid>
                             </Grid>
 
                             <Border Height="1" Background="{DynamicResource LineBrush}" Margin="0,14,0,0" />
