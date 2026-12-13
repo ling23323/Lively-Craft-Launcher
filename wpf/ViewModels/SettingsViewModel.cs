@@ -400,6 +400,8 @@ public sealed class SettingsViewModel : PageVmBase
     public void SwitchSub(string sub)
     {
         var normalized = string.IsNullOrWhiteSpace(sub) ? "launch" : sub;
+        // 旧的 "community" 子页已合并进「下载」：未知/过期 key 一律回落到「启动」。
+        if (normalized is not ("launch" or "download" or "appearance" or "account" or "join" or "data" or "help" or "about")) normalized = "launch";
         if (string.Equals(_sub, normalized, StringComparison.Ordinal)) return;
         _sub = normalized;
         OnPropertyChanged(string.Empty);
@@ -409,7 +411,6 @@ public sealed class SettingsViewModel : PageVmBase
 
     public bool IsLaunch => _sub == "launch";
     public bool IsDownload => _sub == "download";
-    public bool IsCommunity => _sub == "community";
     public bool IsAppearance => _sub == "appearance";
     public bool IsAccount => _sub == "account";
     public bool IsJoin => _sub == "join";
@@ -421,7 +422,6 @@ public sealed class SettingsViewModel : PageVmBase
     {
         "launch" => "启动设置",
         "download" => "下载设置",
-        "community" => "社区资源",
         "appearance" => "外观",
         "account" => "账户设置",
         "join" => "联机设置",
@@ -434,9 +434,8 @@ public sealed class SettingsViewModel : PageVmBase
     public string Subtitle => _sub switch
     {
         "launch" => "内存、Java、启动行为与参数，修改后点右下角「保存」生效。",
-        "download" => "下载源、速度与网络。",
-        "community" => "社区资源来源与文件命名方式。",
-        "appearance" => "外观预设、背景、界面风格、主页布局与功能隐藏。",
+        "download" => "下载源、速度、网络、资源平台与模组更新。",
+        "appearance" => "外观预设、背景与面板、风格与主题、主页与动效。",
         "account" => "登录相关配置。",
         "join" => "联机方式与隧道说明。",
         "data" => "游戏目录与启动器数据位置。",
@@ -452,33 +451,6 @@ public sealed class SettingsViewModel : PageVmBase
     }
 
     public bool HasStatus => !string.IsNullOrWhiteSpace(StatusText);
-
-    private bool _hasUnsavedSettings;
-
-    /// <summary>非「启动」页是否有未保存的设置（所有设置页统一点底栏保存写入）。</summary>
-    public bool HasUnsavedSettings
-    {
-        get => _hasUnsavedSettings;
-        private set
-        {
-            if (!Set(ref _hasUnsavedSettings, value)) return;
-            OnPropertyChanged(nameof(FooterStatusText));
-        }
-    }
-
-    public string FooterStatusText => IsLaunch
-        ? StartupStatusText
-        : (HasUnsavedSettings ? "有未保存的设置，点「保存」写入配置。" : "设置已保存。修改后点「保存」写入配置文件。");
-
-    /// <summary>设置页统一保存：把当前内存中的设置写入配置文件。</summary>
-    public void CommitSettings()
-    {
-        _store.Save();
-        HasUnsavedSettings = false;
-        StatusText = "设置已保存。";
-        OnPropertyChanged(nameof(FooterStatusText));
-        AppServices.NotifySettingsChanged();
-    }
 
     private void Save(string? message = null)
     {
@@ -1451,7 +1423,7 @@ public sealed class SettingsViewModel : PageVmBase
     }
 
     // ---------- 主页入口 ----------
-    /// <summary>主页游戏入口的显示开关（单人存档 / 服务器列表 / 联机 / 多开 / 开服）。</summary>
+    /// <summary>主页游戏入口的显示开关（单人存档 / 服务器列表 / 联机 / 多开）。</summary>
     public bool ShowHomeSaves
     {
         get => _store.Settings.ShowHomeSaves;
@@ -1474,12 +1446,6 @@ public sealed class SettingsViewModel : PageVmBase
     {
         get => _store.Settings.ShowHomeMulti;
         set => SetHomeEntry(value, v => _store.Settings.ShowHomeMulti = v, "多开", nameof(ShowHomeMulti));
-    }
-
-    public bool ShowHomeServer
-    {
-        get => _store.Settings.ShowHomeServer;
-        set => SetHomeEntry(value, v => _store.Settings.ShowHomeServer = v, "开服", nameof(ShowHomeServer));
     }
 
     private void SetHomeEntry(bool value, Action<bool> setter, string label, string propertyName)
@@ -2543,7 +2509,7 @@ public sealed class SettingsViewModel : PageVmBase
         Notify(nameof(HasHelpResults), nameof(HelpResultText), nameof(HelpEmptyHint));
     }
 
-    /// <summary>帮助页的全部主题卡片：原「帮助」页的 6 张说明卡，内容与链接保持不变。</summary>
+    /// <summary>帮助页的全部主题卡片：原「帮助」页的 6 张说明卡，内容与链接基本保持不变。</summary>
     private static IReadOnlyList<HelpSection> BuildHelpSections() => new List<HelpSection>
     {
         new()
@@ -2625,18 +2591,17 @@ public sealed class SettingsViewModel : PageVmBase
         new()
         {
             Icon = "🌐",
-            Title = "联机与开服",
+            Title = "联机",
             Paragraphs = new[]
             {
-                "联机页支持 FRP / VoxLink / 陶瓦 等隧道程序：选择可执行文件、填写参数模板后由启动器启动并转发日志。开服页可以一键准备服务端，需要你自行同意 Minecraft EULA。",
+                "联机页支持 FRP / VoxLink / 陶瓦 等隧道程序：选择可执行文件、填写参数模板后由启动器启动并转发日志。启动器不负责搭建服务端；需要开服请使用独立的服务端程序。",
                 "和朋友联机时，请确保双方游戏版本一致；直连地址可以填 host 或 host:port。",
             },
             Links = new[]
             {
-                new HelpLinkItem { Text = "Minecraft EULA", Url = "https://aka.ms/MinecraftEULA" },
-                new HelpLinkItem { Text = "Minecraft Wiki · 服务器", Url = "https://minecraft.wiki/w/Server", IsGhost = true },
+                new HelpLinkItem { Text = "Minecraft Wiki · 服务器", Url = "https://minecraft.wiki/w/Server" },
             },
-            Keywords = "联机 开服 服务器 frp voxlink 陶瓦 隧道 端口 eula 直连",
+            Keywords = "联机 服务器 frp voxlink 陶瓦 隧道 端口 直连",
         },
         new()
         {

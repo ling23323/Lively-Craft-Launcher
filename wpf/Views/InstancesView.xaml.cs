@@ -91,12 +91,6 @@ public partial class InstancesView : UserControl
         _vm.ClearNotice();
     }
 
-    private void DismissNotice_Click(object sender, RoutedEventArgs e)
-    {
-        _noticeTimer.Stop();
-        _vm.ClearNotice();
-    }
-
     /// <summary>当前在版本页选中的版本（主窗口拖拽导入时使用）。</summary>
     public Instance? SelectedInstance => _vm.Selected?.Instance;
 
@@ -132,6 +126,27 @@ public partial class InstancesView : UserControl
         e.Handled = true;
     }
 
+    /// <summary>
+    /// 右键菜单打开时把菜单的 DataContext 对齐到当前版本行：
+    /// 列表开启了虚拟化 + 容器回收，DataTemplate 里的 ContextMenu 不一定能继承到最新行，
+    /// 这里与下载页的做法一致显式修正，保证菜单项的 Tag / IsEnabled 绑定拿到当前版本。
+    /// </summary>
+    private void InstanceList_ContextMenuOpening(object sender, ContextMenuEventArgs e)
+    {
+        if (e.OriginalSource is not FrameworkElement source) return;
+        var row = source.DataContext as InstanceRow;
+        var node = e.OriginalSource as DependencyObject;
+        while (node is System.Windows.Media.Visual current)
+        {
+            if (current is FrameworkElement { ContextMenu: { } menu })
+            {
+                menu.DataContext = row;
+                return;
+            }
+            node = System.Windows.Media.VisualTreeHelper.GetParent(current);
+        }
+    }
+
     /* ---------------- 多选批量操作 ---------------- */
 
     private async void BatchLaunch_Click(object sender, RoutedEventArgs e)
@@ -157,7 +172,8 @@ public partial class InstancesView : UserControl
     {
         if (sender is not FrameworkElement { Tag: InstanceRow row }) return;
         _vm.Selected = row;
-        _vm.DeleteSelected();
+        // 行内按钮 / 右键菜单都只删除这一行，避免多选状态下误删其它已选版本。
+        _vm.DeleteInstance(row);
     }
 
     private async void RowLaunch_Click(object sender, RoutedEventArgs e)
@@ -165,6 +181,91 @@ public partial class InstancesView : UserControl
         if (sender is not FrameworkElement { Tag: InstanceRow row }) return;
         _vm.Selected = row;
         await _vm.LaunchAsync();
+    }
+
+    /* ---------------- 版本行右键菜单 ---------------- */
+
+    /// <summary>右键菜单「设为当前版本」：写入活动版本并刷新列表。</summary>
+    private void RowSetActive_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not FrameworkElement { Tag: InstanceRow row }) return;
+        _vm.SetActiveInstance(row);
+    }
+
+    /// <summary>右键菜单「打开版本目录」：目录不存在时由 PageUi.OpenFolder 创建后再打开。</summary>
+    private void RowOpenFolder_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not FrameworkElement { Tag: InstanceRow row }) return;
+        _vm.Selected = row;
+        _vm.OpenFolder();
+    }
+
+    /// <summary>右键菜单「打开 Mod 目录」：没有 mods 目录时先创建再打开。</summary>
+    private void RowOpenModsFolder_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not FrameworkElement { Tag: InstanceRow row }) return;
+        _vm.Selected = row;
+        _vm.OpenModsFolder();
+    }
+
+    /// <summary>右键菜单「备份当前版本」：与详情面板「备份版本」共用同一段备份逻辑。</summary>
+    private void RowBackup_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not FrameworkElement { Tag: InstanceRow row }) return;
+        _vm.Selected = row;
+        BackupInstance(row.Instance);
+    }
+
+    /// <summary>右键菜单「克隆版本」：共享游戏根目录的版本由 ViewModel 拒绝并给出提示。</summary>
+    private async void RowClone_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not FrameworkElement { Tag: InstanceRow row }) return;
+        _vm.Selected = row;
+        await _vm.CloneInstanceAsync(row);
+    }
+
+    /// <summary>
+    /// 右键菜单「导出整合包」：与版本设置「导出」分区使用同一个 <see cref="ModpackExporter"/> 入口，
+    /// 版本设置页的导出处理器是私有方法且依赖页面状态，这里复用底层服务并在版本页直接完成导出。
+    /// </summary>
+    private async void RowExportModpack_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not FrameworkElement { Tag: InstanceRow row }) return;
+        _vm.Selected = row;
+        var instance = row.Instance;
+        var dialog = new Microsoft.Win32.SaveFileDialog
+        {
+            Title = "导出整合包",
+            Filter = "Modrinth 整合包 (*.mrpack)|*.mrpack",
+            FileName = $"{Paths.SafeFolderName(instance.Name)}-{Paths.SafeFolderName(instance.Version, "version")}.mrpack",
+            DefaultExt = ".mrpack",
+            AddExtension = true,
+        };
+        if (dialog.ShowDialog() != true) return;
+
+        try
+        {
+            // 导出期间把进度写进版本详情面板的状态文字（与版本设置页一致）。
+            var progress = new Progress<string>(text => _vm.ShowStatus("导出整合包：" + text));
+            var result = await ModpackExporter.ExportAsync(AppServices.Store, instance, dialog.FileName, progress);
+            if (!result.Ok)
+            {
+                _vm.ShowStatus(result.Error ?? "导出整合包失败。");
+                MessageDialog.Show(Window.GetWindow(this), "导出整合包", result.Error ?? "导出整合包失败。");
+                return;
+            }
+
+            var extra = result.ManualFiles.Count > 0
+                ? $"\n\n{result.ManualFiles.Count} 个文件无法在 Modrinth 找到，已放进 overrides 一起打包。"
+                : "";
+            _vm.ShowStatus("已导出整合包：" + result.Path);
+            MessageDialog.Show(Window.GetWindow(this), "导出整合包",
+                $"已导出整合包：\n{result.Path}\n\nModrinth 索引文件：{result.IndexedFiles} 个，覆盖文件：{result.OverrideFiles} 个。{extra}");
+        }
+        catch (Exception ex)
+        {
+            MessageDialog.Show(Window.GetWindow(this), "导出整合包", "导出整合包失败：" + ex.Message);
+        }
     }
 
     private void BatchFavorite_Click(object sender, RoutedEventArgs e) => _vm.ToggleFavoriteSelected();
@@ -179,12 +280,6 @@ public partial class InstancesView : UserControl
         if (sender is not FrameworkElement { Tag: InstanceRow row }) return;
         _vm.Selected = row;
         await _vm.CheckAndRepairAsync();
-    }
-
-    private void OpenDetail_Click(object sender, RoutedEventArgs e)
-    {
-        if (sender is FrameworkElement { Tag: InstanceRow row }) _vm.Selected = row;
-        OpenDetailPage();
     }
 
     private void InstanceList_PreviewMouseLeftButtonUp(object sender, System.Windows.Input.MouseButtonEventArgs e)
@@ -242,46 +337,21 @@ public partial class InstancesView : UserControl
         (Window.GetWindow(this) as MainWindow)?.NavigateTo("instance-settings");
     }
 
-    private void Backup_Click(object sender, RoutedEventArgs e)
+    private void Backup_Click(object sender, RoutedEventArgs e) => BackupInstance(_vm.Selected?.Instance);
+
+    /// <summary>备份指定版本：详情面板「备份版本」与右键菜单「备份当前版本」共用。</summary>
+    private void BackupInstance(Instance? instance)
     {
-        var instance = _vm.Selected?.Instance;
         if (instance is null) return;
         try
         {
             var info = AppServices.Backups.Create(AppServices.Store, instance);
             MainWindow.ShowToast($"已创建备份：{info.Name}（{info.SizeText}）");
+            _vm.ShowStatus($"已备份「{instance.Name}」：{info.Name}（{info.SizeText}）");
         }
         catch (Exception ex)
         {
             MessageDialog.Show(Window.GetWindow(this), "备份失败", ex.Message);
-        }
-    }
-
-    /// <summary>打开备份管理弹层：创建 / 恢复 / 删除都在里面完成。</summary>
-    private void OpenBackupManager()
-    {
-        var instance = _vm.Selected?.Instance;
-        if (instance is null || MainWindow.Current is null) return;
-        MainWindow.Current.ShowModal(new BackupManagerView(AppServices.Store, instance), "备份管理");
-    }
-
-    /// <summary>版本目录是否就是它所属的游戏根目录（不隔离的已有 .minecraft），备份前提醒一下体积。</summary>
-    private static bool IsSharedRoot(Instance instance)
-    {
-        try
-        {
-            var dir = System.IO.Path.GetFullPath(BackupService.InstanceDir(AppServices.Store, instance));
-            var root = System.IO.Path.GetFullPath(
-                Paths.OwnerGameDir(instance.Path, AppServices.Store.Settings.GameDir));
-            var comparison = StringComparison.OrdinalIgnoreCase;
-            return string.Equals(
-                dir.TrimEnd(System.IO.Path.DirectorySeparatorChar, System.IO.Path.AltDirectorySeparatorChar),
-                root.TrimEnd(System.IO.Path.DirectorySeparatorChar, System.IO.Path.AltDirectorySeparatorChar),
-                comparison);
-        }
-        catch
-        {
-            return false;
         }
     }
 
@@ -292,20 +362,6 @@ public partial class InstancesView : UserControl
     }
 
     /* ---------------- 游戏目录 / 导入入口 ---------------- */
-
-    private void CopyGameDir_Click(object sender, RoutedEventArgs e)
-    {
-        try
-        {
-            Clipboard.SetText(_vm.GameDirForClipboard);
-            _vm.ShowStatus("游戏目录路径已复制到剪贴板。");
-            MainWindow.ShowToast("游戏目录路径已复制到剪贴板。");
-        }
-        catch (Exception ex)
-        {
-            MessageDialog.Show(Window.GetWindow(this), "复制路径", "复制路径失败：" + ex.Message);
-        }
-    }
 
     private void OpenGameDir_Click(object sender, RoutedEventArgs e) => _vm.OpenGameDir();
 
@@ -322,6 +378,7 @@ public partial class InstancesView : UserControl
 
     /// <summary>
     /// 游戏目录下拉框每行行尾的 ✕：移除这一条目录记录（不一定是当前目录，只删记录不删文件）。
+    /// ✕ 只出现在下拉项里（见 InstancesView.xaml 的 ItemContainerStyle），不会显示在收起状态的选中框中。
     /// ✕ 是 Button，鼠标按下时事件已经被 ButtonBase 标记为已处理，ComboBoxItem 不会顺带选中这一行；
     /// 这里再收一下下拉框，避免移除过程中弹确认框 / 重建列表时下拉还开着。
     /// </summary>

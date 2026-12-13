@@ -342,10 +342,3 @@ public static class ModpackExporter
             ? value.GetString() ?? ""
             : "";
 }
-
-public sealed class ModpackExportOptions
-{
-    public bool IncludeMods { get; set; } = true;
-    public bool IncludeResourcePacks { get; set; } = true;
-    public bool IncludeShaderPacks { get; set; } = true;
-}

@@ -10,40 +10,209 @@ public static class YggdrasilAuth
 {
     private static readonly HttpClient Http = new() { Timeout = TimeSpan.FromSeconds(20) };
 
-    /// <summary>读取第三方认证服务器的皮肤 / 披风地址（textures 属性，Base64 JSON）。</summary>
-    private static async Task TryFillTexturesAsync(string baseUrl, Account account, CancellationToken ct)
+    /// <summary>
+    /// 解析 textures 角色属性的值（Base64 编码的 JSON）：取 <c>textures.SKIN.url</c> / <c>textures.CAPE.url</c>。
+    /// 兼容不同皮肤站的实现差异：Base64 缺 padding / URL-safe 字符 / 夹带空白换行、属性名大小写不一致、
+    /// SKIN / CAPE 直接写在根上而不是 <c>textures</c> 下；URL 只接受 http(s) 绝对地址。
+    /// 解析失败返回 false 且不抛异常（调用方静默回退成默认头颅）。
+    /// </summary>
+    internal static bool TryParseTextureValue(string? value, out string? skinUrl, out string? capeUrl)
+    {
+        skinUrl = null;
+        capeUrl = null;
+        if (string.IsNullOrWhiteSpace(value)) return false;
+        try
+        {
+            var json = Encoding.UTF8.GetString(DecodeBase64(value)).TrimStart('\uFEFF');
+            if (json.Length == 0) return false;
+            using var doc = JsonDocument.Parse(json, new JsonDocumentOptions
+            {
+                // 皮肤站自己拼的 JSON 偶尔带尾随逗号 / 注释；这里只用来取 URL，放宽解析没有安全风险。
+                AllowTrailingCommas = true,
+                CommentHandling = JsonCommentHandling.Skip,
+            });
+            var root = doc.RootElement;
+            if (root.ValueKind != JsonValueKind.Object) return false;
+            // 标准格式是 root.textures.SKIN / root.textures.CAPE；少数实现直接放在根上，两种都尝试。
+            var textures = TryFindProperty(root, "textures", out var texturesElement)
+                           && texturesElement.ValueKind == JsonValueKind.Object
+                ? texturesElement
+                : root;
+            skinUrl = ReadTextureUrl(textures, "SKIN");
+            capeUrl = ReadTextureUrl(textures, "CAPE");
+            return skinUrl is not null || capeUrl is not null;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// 容错 Base64 解码：去掉正文里的空白 / 换行，把 URL-safe 的 '-' / '_' 还原成 '+' / '/'，
+    /// 再补齐被省略的 '=' padding（不同皮肤站对 padding 的处理不一致）。
+    /// </summary>
+    private static byte[] DecodeBase64(string value)
+    {
+        var normalized = new string(value
+            .Where(ch => !char.IsWhiteSpace(ch))
+            .Select(ch => ch switch { '-' => '+', '_' => '/', _ => ch })
+            .ToArray());
+        var padding = (4 - normalized.Length % 4) % 4;
+        if (padding > 0) normalized = normalized.PadRight(normalized.Length + padding, '=');
+        return Convert.FromBase64String(normalized);
+    }
+
+    /// <summary>按名字查找 JSON 属性并忽略大小写（各皮肤站对 textures / SKIN / CAPE 的大小写写法不一致）。</summary>
+    private static bool TryFindProperty(JsonElement element, string name, out JsonElement value)
+    {
+        if (element.ValueKind == JsonValueKind.Object)
+        {
+            foreach (var property in element.EnumerateObject())
+            {
+                if (!string.Equals(property.Name, name, StringComparison.OrdinalIgnoreCase)) continue;
+                value = property.Value;
+                return true;
+            }
+        }
+        value = default;
+        return false;
+    }
+
+    /// <summary>读取单个材质（SKIN / CAPE）的 url：标准写法是对象里的 url 字段，也兼容直接给字符串。</summary>
+    private static string? ReadTextureUrl(JsonElement textures, string name)
+    {
+        if (!TryFindProperty(textures, name, out var texture)) return null;
+        string? url = null;
+        if (texture.ValueKind == JsonValueKind.Object)
+        {
+            if (TryFindProperty(texture, "url", out var urlElement) && urlElement.ValueKind == JsonValueKind.String)
+            {
+                url = urlElement.GetString();
+            }
+        }
+        else if (texture.ValueKind == JsonValueKind.String)
+        {
+            url = texture.GetString();
+        }
+        if (string.IsNullOrWhiteSpace(url)) return null;
+        // 只接受 http(s) 绝对地址：file:// / data: 之类的地址既不能下载，也可能是恶意服务器塞进来的本地路径。
+        return Uri.TryCreate(url.Trim(), UriKind.Absolute, out var uri)
+               && (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps)
+            ? url.Trim()
+            : null;
+    }
+
+    /// <summary>
+    /// 把材质地址写入账户：皮肤同时写 <see cref="Account.SkinPath"/> 与 <see cref="Account.AvatarPath"/>
+    /// （与微软登录一致，由 <see cref="AccountSkins"/> 后台缓存后裁剪成头颅），披风写 <see cref="Account.CapePath"/>。
+    /// 返回是否写入至少一个字段。
+    /// </summary>
+    private static bool ApplyTextureUrls(Account account, string? skinUrl, string? capeUrl)
+    {
+        var changed = false;
+        if (skinUrl is not null)
+        {
+            account.SkinPath = skinUrl;
+            account.AvatarPath = skinUrl;
+            changed = true;
+        }
+        if (capeUrl is not null)
+        {
+            account.CapePath = capeUrl;
+            changed = true;
+        }
+        return changed;
+    }
+
+    /// <summary>
+    /// 从角色对象（authenticate / refresh 响应里的 selectedProfile、availableProfiles[i]）读取 textures 属性。
+    /// 很多 authlib-injector 服务器会直接在登录响应里带 textures，能省掉一次会话服务器请求。
+    /// </summary>
+    private static bool TryApplyProfileTextures(JsonElement profile, Account account)
     {
         try
         {
-            if (string.IsNullOrWhiteSpace(account.Uuid)) return;
-            var root = baseUrl.TrimEnd('/');
-            using var res = await Http.GetAsync($"{root}/sessionserver/session/minecraft/profile/{account.Uuid}", ct).ConfigureAwait(false);
-            if (!res.IsSuccessStatusCode) return;
-            var text = await res.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
-            using var doc = JsonDocument.Parse(text);
-            if (!doc.RootElement.TryGetProperty("properties", out var props) || props.ValueKind != JsonValueKind.Array) return;
-            foreach (var prop in props.EnumerateArray())
+            if (profile.ValueKind != JsonValueKind.Object
+                || !TryFindProperty(profile, "properties", out var properties)
+                || properties.ValueKind != JsonValueKind.Array)
             {
-                if (!string.Equals(prop.GetProperty("name").GetString(), "textures", StringComparison.OrdinalIgnoreCase)) continue;
-                var value = prop.GetProperty("value").GetString();
-                if (string.IsNullOrWhiteSpace(value)) return;
-                var json = Encoding.UTF8.GetString(Convert.FromBase64String(value));
-                using var tex = JsonDocument.Parse(json);
-                if (!tex.RootElement.TryGetProperty("textures", out var textures)) return;
-                if (textures.TryGetProperty("SKIN", out var skin) && skin.TryGetProperty("url", out var skinUrl))
-                    account.SkinPath = skinUrl.GetString();
-                if (textures.TryGetProperty("CAPE", out var cape) && cape.TryGetProperty("url", out var capeUrl))
-                    account.CapePath = capeUrl.GetString();
-                return;
+                return false;
             }
+            foreach (var property in properties.EnumerateArray())
+            {
+                if (property.ValueKind != JsonValueKind.Object) continue;
+                if (!TryFindProperty(property, "name", out var name) || name.ValueKind != JsonValueKind.String
+                    || !string.Equals(name.GetString(), "textures", StringComparison.OrdinalIgnoreCase))
+                {
+                    continue;
+                }
+                if (!TryFindProperty(property, "value", out var value) || value.ValueKind != JsonValueKind.String) continue;
+                if (!TryParseTextureValue(value.GetString(), out var skinUrl, out var capeUrl)) continue;
+                return ApplyTextureUrls(account, skinUrl, capeUrl);
+            }
+        }
+        catch
+        {
+            // 登录响应结构异常时静默放弃皮肤，不影响登录本身。
+        }
+        return false;
+    }
+
+    /// <summary>
+    /// 访问 <c>{api}/sessionserver/session/minecraft/profile/{uuid}?unsigned=false</c> 补取角色属性。
+    /// 只在登录响应里没有 textures 时调用；任何失败（网络 / HTTP 错误 / JSON 非法 / 没有 textures）都返回 false，不抛异常。
+    /// </summary>
+    private static async Task<bool> TryFillTexturesFromSessionServerAsync(string baseUrl, Account account, CancellationToken ct)
+    {
+        try
+        {
+            if (string.IsNullOrWhiteSpace(account.Uuid)) return false;
+            var root = baseUrl.TrimEnd('/');
+            // 补取皮肤只是锦上添花：单独限 8 秒，认证服务器响应慢时也不至于让登录界面长时间等待。
+            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            timeout.CancelAfter(TimeSpan.FromSeconds(8));
+            using var res = await Http.GetAsync(
+                $"{root}/sessionserver/session/minecraft/profile/{Uri.EscapeDataString(account.Uuid)}?unsigned=false",
+                timeout.Token).ConfigureAwait(false);
+            if (!res.IsSuccessStatusCode) return false;
+            var text = await res.Content.ReadAsStringAsync(timeout.Token).ConfigureAwait(false);
+            using var doc = JsonDocument.Parse(text);
+            return TryApplyProfileTextures(doc.RootElement, account);
+        }
+        catch (OperationCanceledException)
+        {
+            // 超时 / 用户取消：静默放弃，登录本身已经成功。
+            return false;
         }
         catch (Exception ex)
         {
             AppServices.Log("获取第三方皮肤失败：" + ex.Message);
+            return false;
         }
     }
 
-        public static async Task<Account> LoginAsync(string apiBase, string username, string password, string? serverName = null, CancellationToken ct = default)
+    /// <summary>
+    /// 补取第三方账户缺失的皮肤 / 披风地址（登录时没取到 textures，例如认证服务器临时故障时使用）。
+    /// 账户已经有任何皮肤地址（包括皮肤库里手动设置的头像）时直接返回 false，不会覆盖用户选择。
+    /// 成功时改写账户字段并返回 true；失败返回 false，不抛异常、也不保存配置（由调用方统一保存）。
+    /// </summary>
+    public static async Task<bool> TryFillMissingTexturesAsync(Account? account, CancellationToken ct = default)
+    {
+        if (account is null) return false;
+        if (!string.IsNullOrWhiteSpace(account.SkinPath) || !string.IsNullOrWhiteSpace(account.AvatarPath)) return false;
+        if (string.IsNullOrWhiteSpace(account.Uuid)) return false;
+        var baseUrl = account.AuthlibUrl?.Trim().TrimEnd('/');
+        if (string.IsNullOrWhiteSpace(baseUrl)) return false;
+        if (!Uri.TryCreate(baseUrl, UriKind.Absolute, out var apiUri)
+            || (apiUri.Scheme != Uri.UriSchemeHttp && apiUri.Scheme != Uri.UriSchemeHttps))
+        {
+            return false;
+        }
+        return await TryFillTexturesFromSessionServerAsync(baseUrl, account, ct).ConfigureAwait(false);
+    }
+
+    public static async Task<Account> LoginAsync(string apiBase, string username, string password, string? serverName = null, CancellationToken ct = default)
     {
         var baseUrl = apiBase.Trim().TrimEnd('/');
         if (!Uri.TryCreate(baseUrl, UriKind.Absolute, out var apiUri)
@@ -105,7 +274,13 @@ public static class YggdrasilAuth
             LastUsed = DateTimeOffset.Now.ToUnixTimeMilliseconds(),
         };
         AccountTokens.Set(account.Id, accessToken, null, DateTimeOffset.Now.AddDays(1).ToUnixTimeMilliseconds(), "thirdparty");
-        await TryFillTexturesAsync(baseUrl, account, ct).ConfigureAwait(false);
+        // 皮肤地址优先从登录响应的角色属性里取（很多 authlib-injector 服务器会直接返回 textures），
+        // 响应里没有皮肤时再向会话服务器查一次；两条路都失败就保持默认头颅，绝不因为皮肤解析失败影响登录结果。
+        TryApplyProfileTextures(profile, account);
+        if (string.IsNullOrWhiteSpace(account.SkinPath))
+        {
+            await TryFillTexturesFromSessionServerAsync(baseUrl, account, ct).ConfigureAwait(false);
+        }
         return account;
     }
 }

@@ -87,10 +87,6 @@ public sealed class ShellViewModel : INotifyPropertyChanged
         Navigate(entry);
     }
 
-    /// <summary>
-    /// 「工具」页面组：不在顶部导航里（主页 / 快捷入口通过 <see cref="OpenTools"/> 打开），
-    /// 页面内部有自己的左侧菜单，所以这里不挂 Subs（否则主窗口会再画一条子菜单）。
-    /// </summary>
     /// <summary>从版本设置返回打开它之前的页面（主页 / 游戏 / 下载等）。</summary>
     public void ReturnFromInstanceSettings()
     {
@@ -105,12 +101,6 @@ public sealed class ShellViewModel : INotifyPropertyChanged
         }
         Navigate(NavItems.FirstOrDefault(n => n.Key == "instances") ?? NavItems.First());
     }
-
-        private readonly NavEntry _toolsEntry = new()
-    {
-        Key = "tools",
-        Label = "工具",
-    };
 
     /// <summary>
     /// 独立的「下载任务」页面：不在顶部导航里（与工具 / 皮肤 / 版本设置一样是合成页面），
@@ -132,7 +122,6 @@ public sealed class ShellViewModel : INotifyPropertyChanged
             new SubItem { Key = "saves", Label = "单人存档" },
             new SubItem { Key = "servers", Label = "服务器列表" },
             new SubItem { Key = "join", Label = "联机" },
-            new SubItem { Key = "server", Label = "开服" },
         },
     };
 
@@ -157,7 +146,6 @@ public sealed class ShellViewModel : INotifyPropertyChanged
                     new SubItem { Key = "all", Label = "全部版本" },
                     new SubItem { Key = "saves", Label = "单人存档", PageOverride = "games" },
                     new SubItem { Key = "servers", Label = "服务器列表", PageOverride = "games" },
-                    new SubItem { Key = "server", Label = "开服", PageOverride = "games" },
                 },
             });
         }
@@ -196,10 +184,8 @@ public sealed class ShellViewModel : INotifyPropertyChanged
                 new SubItem { Key = "launch", Label = "启动" },
                 new SubItem { Key = "config", Label = "游戏配置", PageOverride = "config" },
                 new SubItem { Key = "download", Label = "下载" },
-                // 社区：CurseForge API Key 与资源文件命名（SettingsView 的 IsCommunity 分区），
-                // 之前漏了入口，导致该分区永远无法打开、CurseForge 也就无法配置。
-                new SubItem { Key = "community", Label = "社区" },
-                new SubItem { Key = "appearance", Label = "外观" },
+                    // 之前漏了入口，导致该分区永远无法打开、CurseForge 也就无法配置。
+                    new SubItem { Key = "appearance", Label = "外观" },
                 new SubItem { Key = "account", Label = "账户" },
                 new SubItem { Key = "join", Label = "联机" },
                 new SubItem { Key = "tools", Label = "游戏日志", PageOverride = "tools" },
@@ -213,7 +199,7 @@ public sealed class ShellViewModel : INotifyPropertyChanged
         Navigate(NavItems.FirstOrDefault(entry => entry.Key == "home") ?? NavItems.First());
     }
 
-    /// <summary>从主页打开游戏相关页面（单人存档 / 服务器列表 / 联机 / 多开 / 开服）。</summary>
+    /// <summary>从主页打开游戏相关页面（单人存档 / 服务器列表 / 联机 / 多开）。</summary>
     public void OpenGamePage(string sub)
     {
         var target = _gameEntry.Subs.FirstOrDefault(item => item.Key == sub) ?? _gameEntry.Subs[0];
@@ -230,8 +216,6 @@ public sealed class ShellViewModel : INotifyPropertyChanged
         Navigate(settings, target);
     }
 
-    /// <summary>打开独立的「皮肤」页面（不在顶部导航里；LCL_START_PAGE=skin 与页面内入口共用）。</summary>
-
     /// <summary>打开独立的「下载任务」页面（不在顶部导航里；LCL_START_PAGE=download-tasks 打开）。</summary>
     public void OpenDownloadTasks() => Navigate(_downloadTasksEntry);
 
@@ -242,7 +226,6 @@ public sealed class ShellViewModel : INotifyPropertyChanged
         "servers" => _store.Settings.ShowHomeServers,
         "join" => _store.Settings.ShowHomeJoin,
         "multi" => _store.Settings.ShowHomeMulti,
-        "server" => _store.Settings.ShowHomeServer,
         _ => true,
     };
 

@@ -939,36 +939,6 @@ public sealed class ModrinthClient
     }
 
     /// <summary>
-    /// 读取某个指定版本（版本 ID）声明的必需依赖：递归安装前置时用来拿到「这一层」的依赖，
-    /// 版本 ID 不属于该项目 / 查询失败时返回空列表。
-    /// </summary>
-    public async Task<List<ResourceDependency>> GetVersionDependenciesAsync(
-        string projectId,
-        string versionId,
-        CancellationToken ct = default)
-    {
-        if (string.IsNullOrWhiteSpace(projectId) || string.IsNullOrWhiteSpace(versionId))
-            return new List<ResourceDependency>();
-
-        try
-        {
-            var versions = await GetVersionsAsync(projectId, null, null, ct).ConfigureAwait(false);
-            var version = versions.FirstOrDefault(candidate =>
-                string.Equals(candidate.VersionId, versionId.Trim(), StringComparison.OrdinalIgnoreCase));
-            return version?.Dependencies ?? new List<ResourceDependency>();
-        }
-        catch (OperationCanceledException)
-        {
-            throw;
-        }
-        catch (Exception ex)
-        {
-            AppServices.Log($"读取 Modrinth 版本依赖失败（{projectId}/{versionId}）：{ex.Message}");
-            return new List<ResourceDependency>();
-        }
-    }
-
-    /// <summary>
     /// 把「依赖项目」解析成版本可用的最佳文件：优先父版本指定的精确版本，其次正式版，
     /// 再其次测试版 / 预览版；没有兼容文件时返回不兼容 / 缺失原因（供汇总提示）。
     /// </summary>

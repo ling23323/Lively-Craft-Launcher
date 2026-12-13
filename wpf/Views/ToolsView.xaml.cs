@@ -409,8 +409,6 @@ public partial class ToolsView : UserControl
         return extension is ".log" or ".txt" or ".gz";
     }
 
-    private void AnalyzeLatest_Click(object sender, RoutedEventArgs e) => AnalyzeLatestLog(showMissingHint: true);
-
     /// <summary>分析最新游戏日志：优先 latest.log 与最近的崩溃报告里最新的一个，其次用内存里的本次运行日志。</summary>
     private bool AnalyzeLatestLog(bool showMissingHint)
     {

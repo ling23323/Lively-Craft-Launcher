@@ -19,10 +19,6 @@ public static class ModalHost
     /// <summary>关闭模态卡片（等价于用户按 Esc）；等待方会拿到 null 结果。</summary>
     public static void Close() => LivelyCraft.MainWindow.Current?.CloseModal();
 
-    /// <summary>关闭模态卡片并把结果交给 <see cref="ShowAsync"/> 的等待方。</summary>
+    /// <summary>关闭模态卡片并把结果交给等待中的调用方。</summary>
     public static void CloseWithResult(object? result) => LivelyCraft.MainWindow.Current?.CloseModal(result);
-
-    /// <summary>打开模态卡片并等待关闭；关闭时返回 <see cref="CloseWithResult"/> 传入的结果，否则返回 null。</summary>
-    public static Task<object?> ShowAsync(UserControl content, string? title = null)
-        => LivelyCraft.MainWindow.Current?.ShowModalAsync(content, title) ?? Task.FromResult<object?>(null);
 }

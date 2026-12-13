@@ -492,36 +492,6 @@ public sealed class CurseForgeClient
     }
 
     /// <summary>
-    /// 读取某个指定文件（版本 ID）声明的必需依赖（relationType=3 的必需关系），
-    /// 递归安装前置时用来拿到「这一层」的依赖；查询失败时返回空列表。
-    /// </summary>
-    public async Task<List<ResourceDependency>> GetFileDependenciesAsync(
-        string projectId,
-        string fileId,
-        CancellationToken ct = default)
-    {
-        if (string.IsNullOrWhiteSpace(projectId) || string.IsNullOrWhiteSpace(fileId))
-            return new List<ResourceDependency>();
-
-        try
-        {
-            var files = await GetFilesAsync(projectId, "mod", null, null, ct).ConfigureAwait(false);
-            var file = files.FirstOrDefault(candidate =>
-                string.Equals(candidate.Id.ToString(), fileId.Trim(), StringComparison.OrdinalIgnoreCase));
-            return file is null ? new List<ResourceDependency>() : MapFile(file).Dependencies;
-        }
-        catch (OperationCanceledException)
-        {
-            throw;
-        }
-        catch (Exception ex)
-        {
-            AppServices.Log($"读取 CurseForge 文件依赖失败（{projectId}/{fileId}）：{ex.Message}");
-            return new List<ResourceDependency>();
-        }
-    }
-
-    /// <summary>
     /// 把「依赖项目」解析成版本可用的最佳文件：优先正式版，其次测试版 / 预览版；
     /// 没有兼容文件时返回不兼容 / 缺失原因（供递归安装结果汇总）。
     /// </summary>
@@ -613,7 +583,7 @@ public sealed class CurseForgeClient
         {
             if (string.IsNullOrWhiteSpace(projectId) || string.IsNullOrWhiteSpace(instanceDir)) return false;
             if (!HasApiKey) throw new InvalidOperationException(
-                "未配置 CurseForge API Key。请在「设置 → 社区 → CurseForge API Key」中填写后重试。");
+                "未配置 CurseForge API Key。请在「设置 → 下载 → CurseForge API Key」中填写后重试。");
 
             if (string.Equals(kind, "modpack", StringComparison.OrdinalIgnoreCase))
             {
@@ -952,7 +922,7 @@ public sealed class CurseForgeClient
             }
             if (!HasApiKey)
             {
-                return new ModPackInstallResult { Error = "需要 CurseForge API Key：请到「设置 → 社区」填写后重试。" };
+                return new ModPackInstallResult { Error = "需要 CurseForge API Key：请到「设置 → 下载」填写后重试。" };
             }
 
             progress?.Invoke("读取整合包 manifest.json…");
@@ -1165,7 +1135,7 @@ public sealed class CurseForgeClient
         if (string.IsNullOrWhiteSpace(key))
         {
             throw new InvalidOperationException(
-                "未配置 CurseForge API Key。请在「设置 → 社区 → CurseForge API Key」中填写。");
+                "未配置 CurseForge API Key。请在「设置 → 下载 → CurseForge API Key」中填写。");
         }
 
         for (var attempt = 0; ; attempt++)
@@ -1203,7 +1173,7 @@ public sealed class CurseForgeClient
             if (status is 401 or 403)
             {
                 throw new InvalidOperationException(
-                    $"CurseForge API Key 无效或没有权限（{statusText}），请在「设置 → 社区」中检查 Key。");
+                    $"CurseForge API Key 无效或没有权限（{statusText}），请在「设置 → 下载」中检查 Key。");
             }
             if (status == 404)
             {

@@ -57,13 +57,6 @@ public static class PageUi
         _ => loader,
     };
 
-    public static string DownloadLabel(string? source) => source switch
-    {
-        "official" => "官方源",
-        "bmclapi" => "BMCLAPI 镜像",
-        _ => source ?? "官方源",
-    };
-
     public static string FormatDownloads(long count) => count switch
     {
         >= 100_000_000 => $"{count / 100_000_000.0:0.#} 亿次下载",

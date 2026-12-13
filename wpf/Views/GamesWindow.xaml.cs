@@ -14,7 +14,6 @@ public partial class GamesWindow : Window
         {
             "saves" => "单人存档",
             "join" => "联机",
-            "server" => "开服",
             "servers" => "服务器",
             "multi" => "多开",
             _ => "游戏",

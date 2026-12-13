@@ -54,12 +54,15 @@ public partial class MainWindow : Window
         AppServices.Launcher.Exited += OnLauncherExitedForCrash;
         AppServices.Launcher.Launched += OnLauncherLaunchedApplyBehavior;
         AppServices.Launcher.Exited += OnLauncherExitedRefreshGameState;
+        AppServices.Launcher.Launched += OnLauncherLaunchedUpdateLaunchIndicator;
+        AppServices.Launcher.Exited += OnLauncherExitedUpdateLaunchIndicator;
         ApplyStatusBar();
         ApplyBackdrop();
         AppServices.SettingsChanged += OnAppSettingsChanged;
         // 全局进度（安装 / 修复 / 启动）→ 左下角任务卡片；静态事件不能持有窗口，关闭时解除订阅。
         GlobalProgress.Changed += OnGlobalProgressChanged;
         ApplyGlobalProgress(GlobalProgress.Current);
+        UpdateLaunchIndicator();
         Closed += (_, _) =>
         {
             // 窗口关闭时同步收掉模态层：等待模态结果的调用方（账户选择 / 启动提示）必须拿到结果，否则会一直挂起。
@@ -73,6 +76,9 @@ public partial class MainWindow : Window
             AppServices.Launcher.Exited -= OnLauncherExitedForCrash;
             AppServices.Launcher.Launched -= OnLauncherLaunchedApplyBehavior;
             AppServices.Launcher.Exited -= OnLauncherExitedRefreshGameState;
+            AppServices.Launcher.Launched -= OnLauncherLaunchedUpdateLaunchIndicator;
+            AppServices.Launcher.Exited -= OnLauncherExitedUpdateLaunchIndicator;
+            StopLaunchSpinnerAnimation();
             _toastTimer?.Stop();
         };
         // 页面切换动画（可在 设置 → 外观 关闭 / 调速）
@@ -111,7 +117,8 @@ public partial class MainWindow : Window
             // 游戏相关页面不在顶部导航里，需要用主页入口同一套方法打开（截图 / 冒烟脚本也走这里）
             else if (IsGamePageKey(startPage))
             {
-                _vm.OpenGamePage(startSub);
+                // 旧的 games/server 子页已移除：旧脚本传入时回退到存档页，避免空白页。
+                _vm.OpenGamePage(NormalizeGameSubKey(startSub));
             }
             else if (IsToolsSubKey(startSub) && !IsGameSubKey(startSub))
             {
@@ -266,14 +273,24 @@ public partial class MainWindow : Window
     private void OnLauncherExitedRefreshGameState(int? _)
         => Dispatcher.BeginInvoke(new Action(OnGameExited));
 
+    /// <summary>启动成功：进程确认没有秒退后，左下角圆圈变成「停止游戏」电源按钮。</summary>
+    private void OnLauncherLaunchedUpdateLaunchIndicator(LaunchResult _)
+        => Dispatcher.BeginInvoke(new Action(UpdateLaunchIndicator));
+
+    /// <summary>游戏进程退出：收起左下角电源按钮（事件可能在后台线程触发）。</summary>
+    private void OnLauncherExitedUpdateLaunchIndicator(int? _)
+        => Dispatcher.BeginInvoke(new Action(UpdateLaunchIndicator));
+
     private void OnAppSettingsChanged()
         => Dispatcher.BeginInvoke(new Action(() =>
         {
             ApplyStatusBar();
             ApplyBackdrop();
+            // 设置里关掉「界面动画」后，正在旋转的启动虚线环要立即停下来。
+            UpdateLaunchIndicator();
         }));
 
-    private static bool IsGamePageKey(string? key) => key is "games" or "saves" or "servers" or "join" or "multi" or "server";
+    private static bool IsGamePageKey(string? key) => key is "games" or "saves" or "servers" or "join" or "multi";
 
     /// <summary>「工具」页本身（不在顶部导航里，页面内部有自己的左侧菜单）。</summary>
     private static bool IsToolsPageKey(string? key) => string.Equals(key, "tools", StringComparison.Ordinal);
@@ -284,7 +301,17 @@ public partial class MainWindow : Window
 
     /// <summary>游戏页面的分区 key（"screenshots" 与工具页重名，外部导航保留给游戏截图页）。</summary>
     private static bool IsGameSubKey(string? key)
-        => key is "saves" or "servers" or "join" or "multi" or "server" or "screenshots";
+        => key is "saves" or "servers" or "join" or "multi" or "screenshots";
+
+    /// <summary>
+    /// 游戏子页 key 收敛：旧的 "server" 子页 key 回退到存档页
+    /// （"servers" 仍是有效的服务器列表页），保证 LCL_START_PAGE=games&SUB=server 这类旧脚本不会打开空白页。
+    /// </summary>
+    private static string NormalizeGameSubKey(string? key)
+    {
+        var text = (key ?? "").Trim();
+        return IsGameSubKey(text) ? text : "saves";
+    }
 
     private void UpdateRunningGamesButton()
     {
@@ -331,7 +358,13 @@ public partial class MainWindow : Window
             _vm.OpenTools(IsToolsPageKey(key) ? null : key);
             return;
         }
-        if (string.Equals(key, "games", StringComparison.Ordinal) || key is "saves" or "servers" or "join" or "multi" or "server" or "screenshots")
+        // 旧的 "server" 路由重定向到存档页，外部脚本 / 旧快捷方式仍能打开有效页面。
+        if (string.Equals(key.Trim(), "server", StringComparison.OrdinalIgnoreCase))
+        {
+            _vm.OpenGamePage("saves");
+            return;
+        }
+        if (string.Equals(key, "games", StringComparison.Ordinal) || key is "saves" or "servers" or "join" or "multi" or "screenshots")
         {
             _vm.OpenGamePage(string.Equals(key, "games", StringComparison.Ordinal) ? "saves" : key);
             return;
@@ -480,6 +513,12 @@ public partial class MainWindow : Window
     /// <summary>拖入 authlib-injector 配置/URL：打开第三方登录并预填服务器。</summary>
     private async Task BeginThirdPartyLoginAsync(string server)
     {
+        // 拖拽可能发生在「启动后隐藏」把窗口藏起来 / 最小化的时候：先恢复窗口，否则模态卡片会开在看不见的窗口里。
+        if (!IsVisible) Show();
+        if (WindowState == WindowState.Minimized) WindowState = WindowState.Normal;
+        Activate();
+        // 已有模态（例如启动失败报告）不用手动关闭：ShowModal 会先同步收起旧卡片并通知它的等待方，不会挂起。
+        AppServices.Log("拖拽登录：打开第三方登录并预填认证服务器 " + server);
         var login = new LoginView(AppServices.Store, 1);
         login.SetThirdPartyServer(server);
         login.Completed += account => CloseModal(account);
@@ -503,9 +542,24 @@ public partial class MainWindow : Window
         var files = data.GetDataPresent(DataFormats.FileDrop) && data.GetData(DataFormats.FileDrop) is string[] dropped
             ? dropped
             : Array.Empty<string>();
-        var text = data.GetDataPresent(DataFormats.Text) ? data.GetData(DataFormats.Text) as string : null;
-        return AuthlibServerParser.Extract(files, text);
+        return AuthlibServerParser.Extract(files, GetDroppedText(data));
     }
+
+    /// <summary>
+    /// 取拖拽数据里的纯文本。浏览器 / 网页里拖出的链接通常只有 UnicodeText（没有 Text），
+    /// 以前只读 <see cref="DataFormats.Text"/> 导致「拖链接登录」完全识别不到，这是拖拽登录失效的原因之一。
+    /// </summary>
+    private static string? GetDroppedText(IDataObject data)
+    {
+        var text = ReadDroppedText(data, DataFormats.UnicodeText)
+                   ?? ReadDroppedText(data, DataFormats.Text)
+                   ?? ReadDroppedText(data, DataFormats.StringFormat);
+        return string.IsNullOrWhiteSpace(text) ? null : text;
+    }
+
+    /// <summary>按指定格式读取拖拽文本；格式不存在或内容不是字符串时返回 null。</summary>
+    private static string? ReadDroppedText(IDataObject data, string format)
+        => data.GetDataPresent(format) ? data.GetData(format) as string : null;
 
         private void UpdateWindowSurfaceClip()
     {
@@ -759,12 +813,77 @@ public partial class MainWindow : Window
         var files = data.GetDataPresent(DataFormats.FileDrop) && data.GetData(DataFormats.FileDrop) is string[] list
             ? list
             : Array.Empty<string>();
-        var text = data.GetDataPresent(DataFormats.Text) ? data.GetData(DataFormats.Text) as string ?? "" : "";
+        var text = GetDroppedText(data) ?? "";
         var key = string.Join('|', files) + "::" + text;
         if (string.Equals(key, _dragThirdPartyKey, StringComparison.Ordinal)) return _dragThirdPartyServer;
         _dragThirdPartyKey = key;
         _dragThirdPartyServer = ExtractThirdPartyServer(data);
+        if (_dragThirdPartyServer is not null)
+        {
+            // DragOver 连续触发，只在拖拽内容变化（缓存未命中）时记一次日志，便于排查拖拽登录。
+            AppServices.Log("拖拽登录：检测到 authlib 认证服务器 " + _dragThirdPartyServer);
+        }
         return _dragThirdPartyServer;
+    }
+
+    /* ---------------- 拖拽登录：窗口级隧道事件 ---------------- */
+
+    /// <summary>
+    /// 拖拽进入 / 在窗口内移动（隧道阶段，先于子控件）：只有识别出 authlib 认证服务器数据时才在这里接管。
+    /// 以前只在窗口的冒泡 DragOver / Drop 里处理，指针移到首页模块卡片、工具页日志拖放区等带 AllowDrop 的子控件上时，
+    /// 子控件会先处理拖拽事件并标记 Handled，窗口根本收不到事件 —— 这是「LittleSkin 外置拖拽登录没用」的根因。
+    /// </summary>
+    private void Window_PreviewDragOver(object sender, DragEventArgs e)
+    {
+        // 登录卡片自己支持拖入认证服务器：保留它的内部行为，不在这里抢。
+        if (IsLoginModalOpen()) return;
+        var files = GetDroppedFiles(e);
+        // 可导入的文件（.jar / .mrpack / 整合包 zip）仍走原来的「松开导入」逻辑，不在这里抢。
+        if (files.Any(IsImportableFile)) return;
+        if (DragThirdPartyServer(e.Data) is not { } server) return;
+        // 纯文本拖到输入框上时让输入框保持原生的「拖入文本」行为，不抢成第三方登录。
+        if (files.Length == 0 && IsOverTextInput(e)) return;
+
+        e.Effects = DragDropEffects.Copy;
+        e.Handled = true;
+        ShowDropOverlay(files, server);
+    }
+
+    /// <summary>同上（隧道阶段 Drop）：识别出 authlib 登录数据时在这里直接拉起第三方登录，其它拖放一律放行。</summary>
+    private async void Window_PreviewDrop(object sender, DragEventArgs e)
+    {
+        if (IsLoginModalOpen()) return;
+        var files = GetDroppedFiles(e).Where(File.Exists).ToArray();
+        if (files.Any(IsImportableFile)) return;
+        if (DragThirdPartyServer(e.Data) is not { } loginServer) return;
+        if (files.Length == 0 && IsOverTextInput(e)) return;
+
+        e.Handled = true;
+        // 立即收起提示层并清掉拖拽缓存，避免下一次拖拽误用上一次的解析结果。
+        ApplyDropOverlayState(shown: false);
+        _dropOverlayVisible = false;
+        _dragThirdPartyKey = null;
+        _dragThirdPartyServer = null;
+        AppServices.Log("拖拽登录：第三方认证服务器 " + loginServer);
+        await BeginThirdPartyLoginAsync(loginServer);
+    }
+
+    /// <summary>当前打开的模态是否是登录卡片（它自己处理拖入认证服务器，避免抢掉 ApiBox 的拖放）。</summary>
+    private bool IsLoginModalOpen() => _modalOpen && ModalContentHost.Content is LoginView;
+
+    /// <summary>拖拽指针是否落在文本输入控件上（TextBox / PasswordBox 及其内部元素）。</summary>
+    private bool IsOverTextInput(DragEventArgs e)
+    {
+        var current = e.OriginalSource as DependencyObject;
+        for (var depth = 0; current is not null && depth < 64; depth++)
+        {
+            if (current is System.Windows.Controls.Primitives.TextBoxBase or PasswordBox) return true;
+            if (ReferenceEquals(current, this)) return false;
+            current = current is Visual or System.Windows.Media.Media3D.Visual3D
+                ? VisualTreeHelper.GetParent(current)
+                : LogicalTreeHelper.GetParent(current);
+        }
+        return false;
     }
 
     private void Window_DragOver(object sender, DragEventArgs e)
@@ -813,6 +932,8 @@ public partial class MainWindow : Window
 
         var files = GetDroppedFiles(e).Where(File.Exists).ToArray();
         // 没有可导入文件时，尝试把拖入的 JSON / 文本当作第三方认证服务器并直接拉起登录。
+        // 纯文本拖到输入框上时保持输入框自身行为（PreviewDrop 已放行，这里也不接管）。
+        if (files.Length == 0 && IsOverTextInput(e)) return;
         var loginServer = files.Any(IsImportableFile) ? null : ExtractThirdPartyServer(e.Data);
         if (loginServer is not null)
         {
@@ -1062,7 +1183,9 @@ public partial class MainWindow : Window
     /// </summary>
     private void ShowDropOverlay(string[] files, string? loginServer)
     {
-        var isLogin = loginServer is not null && files.Length == 0;
+        // 拖入的 .json / .txt 里解析出认证服务器时也是登录（调用方只在没有可导入文件时才传 loginServer），
+        // 之前还要求 files.Length == 0，导致拖 LittleSkin 的 JSON 文件时提示层错误显示成「松开导入」。
+        var isLogin = loginServer is not null;
         var hint = isLogin ? BuildLoginHint(loginServer!) : BuildDropHint(ResolveDropInstance(), files);
         var title = isLogin ? "松开登录" : "松开导入";
         if (!string.Equals(hint, _dropOverlayHint, StringComparison.Ordinal))
@@ -1195,7 +1318,12 @@ public partial class MainWindow : Window
     private void OnGlobalProgressChanged(GlobalProgressState state)
     {
         if (Dispatcher.HasShutdownStarted || Dispatcher.HasShutdownFinished) return;
-        Dispatcher.BeginInvoke(new Action(() => ApplyGlobalProgress(state)));
+        Dispatcher.BeginInvoke(new Action(() =>
+        {
+            ApplyGlobalProgress(state);
+            // 左下角启动圆圈跟随全局进度：启动任务进行中显示圆环，结束后由进程状态决定是否变成电源按钮。
+            UpdateLaunchIndicator();
+        }));
     }
 
     /// <summary>把最新快照应用到左下角卡片：空闲时淡出收起，有任务或结束文案时淡入。</summary>
@@ -1281,6 +1409,221 @@ public partial class MainWindow : Window
         GlobalProgressCard.Opacity = shown ? 1 : 0;
         GlobalProgressSlide.Y = shown ? 0 : 8;
         GlobalProgressCard.Visibility = shown ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    /* ---------------- 左下角启动圆圈：启动中显示圆环进度，启动完成后变成停止按钮 ---------------- */
+
+    /// <summary>左下角启动指示器的三种状态。</summary>
+    private enum LaunchIndicatorMode
+    {
+        /// <summary>隐藏：没有启动任务，也没有运行中的游戏。</summary>
+        Hidden,
+
+        /// <summary>圆环进度：启动准备 / 下载文件阶段。</summary>
+        Progress,
+
+        /// <summary>电源按钮：游戏进程已在运行，点击可停止。</summary>
+        Power,
+    }
+
+    private LaunchIndicatorMode _launchIndicatorMode = LaunchIndicatorMode.Hidden;
+    private bool _launchIndicatorVisible;
+
+    /// <summary>进度圆弧的图形对象：只创建一次，随百分比更新终点（避免每次进度事件都重建几何）。</summary>
+    private PathFigure? _launchArcFigure;
+    private ArcSegment? _launchArcSegment;
+
+    /// <summary>
+    /// 根据全局进度与游戏进程状态刷新左下角指示器：
+    /// 启动任务进行中 → 圆环进度；进程已运行 → 电源按钮；否则隐藏。重复调用安全。
+    /// </summary>
+    private void UpdateLaunchIndicator()
+    {
+        if (LaunchStatusHost is null) return;
+        var state = GlobalProgress.Current;
+        if (IsLaunchProgress(state))
+        {
+            _launchIndicatorMode = LaunchIndicatorMode.Progress;
+            ShowLaunchIndicator();
+            ApplyLaunchProgress(state.Percent, state.Detail);
+            return;
+        }
+        if (AppServices.Launcher.IsRunning)
+        {
+            _launchIndicatorMode = LaunchIndicatorMode.Power;
+            ShowLaunchIndicator();
+            ApplyLaunchPowerButton();
+            return;
+        }
+        _launchIndicatorMode = LaunchIndicatorMode.Hidden;
+        HideLaunchIndicator();
+    }
+
+    /// <summary>全局进度里是否有「启动游戏」任务：标题以「启动」开头且仍在进行（安装 / 修复不会误触发）。</summary>
+    private static bool IsLaunchProgress(GlobalProgressState state)
+        => state.Active && state.Title.StartsWith("启动", StringComparison.Ordinal);
+
+    /// <summary>渲染启动进度：有百分比时画圆弧 + 百分比文字，没有百分比时用旋转的虚线环表示进行中。</summary>
+    private void ApplyLaunchProgress(double percent, string? detail)
+    {
+        var value = Math.Clamp(double.IsFinite(percent) ? percent : 0, 0, 100);
+        var known = value > 0;
+        LaunchStatusArc.Visibility = known ? Visibility.Visible : Visibility.Collapsed;
+        LaunchStatusSpinner.Visibility = known ? Visibility.Collapsed : Visibility.Visible;
+        LaunchStatusPercent.Visibility = known ? Visibility.Visible : Visibility.Collapsed;
+        LaunchStatusPowerIcon.Visibility = Visibility.Collapsed;
+        if (known)
+        {
+            // 拿到百分比后切换成圆弧，旋转动画停掉（动画仍然遵循「界面动画」开关）。
+            StopLaunchSpinnerAnimation();
+            UpdateLaunchArc(value);
+            LaunchStatusPercent.Text = $"{Math.Max(1, Math.Round(value)):0}%";
+        }
+        else
+        {
+            StartLaunchSpinnerAnimation();
+        }
+        var text = string.IsNullOrWhiteSpace(detail) ? "正在启动游戏…" : detail!.Trim();
+        LaunchStatusHost.ToolTip = known ? $"{text}（{Math.Max(1, Math.Round(value)):0}%）" : text;
+        LaunchStatusHost.Cursor = Cursors.Arrow;
+    }
+
+    /// <summary>渲染「电源按钮」：启动完成且进程仍在运行时出现的停止入口。</summary>
+    private void ApplyLaunchPowerButton()
+    {
+        StopLaunchSpinnerAnimation();
+        LaunchStatusArc.Visibility = Visibility.Collapsed;
+        LaunchStatusSpinner.Visibility = Visibility.Collapsed;
+        LaunchStatusPercent.Visibility = Visibility.Collapsed;
+        LaunchStatusPowerIcon.Visibility = Visibility.Visible;
+        LaunchStatusHost.ToolTip = "停止当前运行的游戏";
+        LaunchStatusHost.Cursor = Cursors.Hand;
+    }
+
+    /// <summary>把 0-100 画成从 12 点方向顺时针的圆弧；100% 收敛到 99.9% 避免起终点重合画不出来。</summary>
+    private void UpdateLaunchArc(double percent)
+    {
+        EnsureLaunchArcGeometry();
+        var segment = _launchArcSegment!;
+        var figure = _launchArcFigure!;
+        var ratio = Math.Min(Math.Clamp(percent, 0, 100), 99.9) / 100.0;
+        var angle = ratio * 2 * Math.PI;
+        const double center = 24.0;
+        const double radius = 18.0;
+        segment.Point = new Point(center + radius * Math.Sin(angle), center - radius * Math.Cos(angle));
+        segment.IsLargeArc = ratio > 0.5;
+        figure.StartPoint = new Point(center, center - radius);
+    }
+
+    /// <summary>创建进度圆弧几何（圆心 24,24、半径 18，与 XAML 里的虚线环对齐）。</summary>
+    private void EnsureLaunchArcGeometry()
+    {
+        if (_launchArcSegment is not null) return;
+        var segment = new ArcSegment
+        {
+            Size = new Size(18, 18),
+            SweepDirection = SweepDirection.Clockwise,
+            IsLargeArc = false,
+            Point = new Point(24, 6),
+        };
+        var figure = new PathFigure { StartPoint = new Point(24, 6), IsClosed = false };
+        figure.Segments.Add(segment);
+        var geometry = new PathGeometry();
+        geometry.Figures.Add(figure);
+        LaunchStatusArc.Data = geometry;
+        _launchArcFigure = figure;
+        _launchArcSegment = segment;
+    }
+
+    /// <summary>不确定进度的旋转动画；关闭「界面动画」时保持静止。</summary>
+    private void StartLaunchSpinnerAnimation()
+    {
+        if (!AppServices.Store.Settings.AnimationsEnabled)
+        {
+            StopLaunchSpinnerAnimation();
+            return;
+        }
+        if (LaunchStatusSpinnerRotate.HasAnimatedProperties) return;
+        LaunchStatusSpinnerRotate.BeginAnimation(RotateTransform.AngleProperty,
+            new DoubleAnimation(0, 360, TimeSpan.FromMilliseconds(1100)) { RepeatBehavior = RepeatBehavior.Forever });
+    }
+
+    /// <summary>停掉旋转动画并复位角度；窗口关闭时也要调用，避免动画继续持有引用。</summary>
+    private void StopLaunchSpinnerAnimation()
+    {
+        if (LaunchStatusSpinnerRotate is null) return;
+        LaunchStatusSpinnerRotate.BeginAnimation(RotateTransform.AngleProperty, null);
+        LaunchStatusSpinnerRotate.Angle = 0;
+    }
+
+    /// <summary>显示指示器；开启界面动画时淡入 + 轻微上移，否则直接显示。</summary>
+    private void ShowLaunchIndicator()
+    {
+        LaunchStatusHost.Visibility = Visibility.Visible;
+        if (_launchIndicatorVisible) return;
+        _launchIndicatorVisible = true;
+        if (!AppServices.Store.Settings.AnimationsEnabled)
+        {
+            ApplyLaunchIndicatorState(shown: true);
+            return;
+        }
+        var duration = AnimationDuration();
+        var ease = new QuadraticEase { EasingMode = EasingMode.EaseOut };
+        LaunchStatusHost.BeginAnimation(UIElement.OpacityProperty,
+            new DoubleAnimation(0, 1, duration) { EasingFunction = ease });
+        LaunchStatusSlide.BeginAnimation(TranslateTransform.YProperty,
+            new DoubleAnimation(8, 0, duration) { EasingFunction = ease });
+    }
+
+    /// <summary>收起指示器；重复调用安全（进度 → 电源按钮之间不会先收起再显示，避免闪烁）。</summary>
+    private void HideLaunchIndicator()
+    {
+        if (!_launchIndicatorVisible)
+        {
+            LaunchStatusHost.Visibility = Visibility.Collapsed;
+            return;
+        }
+        _launchIndicatorVisible = false;
+        StopLaunchSpinnerAnimation();
+        if (!AppServices.Store.Settings.AnimationsEnabled)
+        {
+            ApplyLaunchIndicatorState(shown: false);
+            return;
+        }
+        var duration = AnimationDuration();
+        var ease = new QuadraticEase { EasingMode = EasingMode.EaseIn };
+        var fade = new DoubleAnimation(LaunchStatusHost.Opacity, 0, duration) { EasingFunction = ease };
+        fade.Completed += (_, _) =>
+        {
+            if (_launchIndicatorVisible) return;
+            ApplyLaunchIndicatorState(shown: false);
+        };
+        LaunchStatusHost.BeginAnimation(UIElement.OpacityProperty, fade);
+        LaunchStatusSlide.BeginAnimation(TranslateTransform.YProperty,
+            new DoubleAnimation(LaunchStatusSlide.Y, 8, duration) { EasingFunction = ease });
+    }
+
+    /// <summary>把指示器直接切到显示 / 隐藏的最终状态：先清动画再赋值，避免被动画保持值盖住。</summary>
+    private void ApplyLaunchIndicatorState(bool shown)
+    {
+        LaunchStatusHost.BeginAnimation(UIElement.OpacityProperty, null);
+        LaunchStatusSlide.BeginAnimation(TranslateTransform.YProperty, null);
+        LaunchStatusHost.Opacity = shown ? 1 : 0;
+        LaunchStatusSlide.Y = shown ? 0 : 8;
+        LaunchStatusHost.Visibility = shown ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    /// <summary>点击电源按钮：确认后停止当前运行的游戏，指示器随进程退出隐藏。</summary>
+    private void LaunchStatusHost_MouseLeftButtonUp(object sender, MouseButtonEventArgs e)
+    {
+        if (_launchIndicatorMode != LaunchIndicatorMode.Power) return;
+        e.Handled = true;
+        var confirmed = MessageDialog.Confirm(this, "停止游戏",
+            "确定要停止当前运行的游戏吗？未保存的游戏进度会丢失。", "停止游戏", "取消");
+        if (!confirmed) return;
+        AppServices.Log("用户从启动器左下角停止游戏");
+        AppServices.Launcher.Kill();
+        UpdateLaunchIndicator();
     }
 
     /* ---------------- Toast：非阻塞结果提示，几秒后自动消失 ---------------- */

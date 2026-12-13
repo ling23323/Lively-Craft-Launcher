@@ -7,8 +7,8 @@ App / MainWindow                无边框窗口、导航、动态状态栏、主
 Views (Home/Games/Instances/…)  XAML + 轻量 code-behind，构造时注入 Store 与子页 key
 ViewModels                      ShellViewModel（导航树）、各页面 VM
 Services                        Store / Paths / Java / JavaInstaller / Mojang / Downloader / GameInstaller /
-                                Launcher / Ping / ServerService / ServerDatIO / Modrinth / CurseForge /
-                                ModScanner / ModpackInstaller / ModpackExporter / InstanceManageService /
+                                Launcher / Ping / ServerDatIO / Modrinth / CurseForge /
+                                ModScanner / ModpackInstaller / ModpackExporter /
                                 Backup / LanDiscovery / Tunnel / Crash / Auth / Locale
 Models                          设置、实例、账户、服务器、崩溃报告、版本清单等
 Themes                          Light.xaml / Dark.xaml 调色板 + Styles.xaml（卡片/按钮/输入框/下拉框）

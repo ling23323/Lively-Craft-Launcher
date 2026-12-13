@@ -6,7 +6,7 @@ using System.IO.Compression;
 using System.Net;
 using System.Net.NetworkInformation;
 using System.Net.Sockets;
-using System.Runtime.CompilerServices;
+using System.Text.RegularExpressions;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
@@ -30,7 +30,6 @@ public partial class GamesView : UserControl
     private string? _screenshotsScanError;
     /// <summary>大图预览当前显示的截图下标；-1 表示预览未打开。</summary>
     private int _previewIndex = -1;
-    private Action<string>? _logHandler;
     private Action<string>? _tunnelHandler;
     private bool _launching;
     /// <summary>当前存档大小统计任务；重新扫描 / 离开页面时取消旧任务。</summary>
@@ -50,7 +49,6 @@ public partial class GamesView : UserControl
         SavesSection.Visibility = sub == "saves" ? Visibility.Visible : Visibility.Collapsed;
         JoinSection.Visibility = sub == "join" ? Visibility.Visible : Visibility.Collapsed;
         MultiSection.Visibility = sub == "multi" ? Visibility.Visible : Visibility.Collapsed;
-        ServerSection.Visibility = sub == "server" ? Visibility.Visible : Visibility.Collapsed;
         ServerHost.Visibility = sub == "servers" ? Visibility.Visible : Visibility.Collapsed;
         ScreenshotsSection.Visibility = sub == "screenshots" ? Visibility.Visible : Visibility.Collapsed;
 
@@ -59,7 +57,6 @@ public partial class GamesView : UserControl
             "saves" => "单人存档",
             "join" => "联机",
             "multi" => "多开",
-            "server" => "开服",
             "servers" => "服务器列表",
             "screenshots" => "游戏截图",
             _ => "游戏",
@@ -69,7 +66,6 @@ public partial class GamesView : UserControl
             "saves" => "所有版本的存档都在这里，点一下就能再次进入。",
             "join" => "创建房间、局域网直连，或用陶瓦房间码和 PCL2 / HMCL 的朋友联机。",
             "multi" => "用多个账户同时启动游戏。",
-            "server" => "把当前版本部署成一个服务端并启动。",
             "servers" => "服务器列表与一键进入。",
             "screenshots" => "所有版本的截图都在这里，点击缩略图放大查看。",
             _ => "单人存档、联机与多开。",
@@ -97,32 +93,6 @@ public partial class GamesView : UserControl
                 TunnelStatus.Text = "陶瓦模块已就绪：" + terracottaExe;
             }
         }
-        if (sub == "server")
-        {
-            // 先补历史日志；订阅放在 Loaded / Unloaded 里，页面被 Shell 缓存复用后回来仍能继续刷新。
-            foreach (var line in AppServices.Server.Lines) AppendServerLog(line);
-            _logHandler = line => Dispatcher.BeginInvoke(new Action(() =>
-            {
-                AppendServerLog(line);
-                if (line.StartsWith("[自动重启]")) ServerStatus.Text = "服务端异常退出，3 秒后自动重启…";
-                else if (line.StartsWith("[自动备份]")) WorldStatus.Text = line;
-            }));
-            Loaded += (_, _) => AppServices.Server.LogReceived += _logHandler;
-            Unloaded += (_, _) => AppServices.Server.LogReceived -= _logHandler;
-
-            AutoRestartBox.IsChecked = AppServices.Server.AutoRestart;
-            AutoBackupBox.IsChecked = AppServices.Server.AutoBackup;
-            ServerStatus.Text = AppServices.Server.IsRunning ? "服务端正在运行。" : "尚未启动服务端。";
-            WorldStatus.Text = AppServices.Server.AutoBackup ? "自动备份已开启：每 30 分钟备份一次世界。" : "";
-
-            // 服务端核心（原版 / Paper / Purpur）来自设置，默认原版。
-            SelectServerCore(_store.Settings.ServerCore);
-
-            LoadServerSummary();
-            // 页面被 Shell 缓存复用后回来：版本 / 部署目录可能已变化，重新同步摘要。
-            Loaded += (_, _) => LoadServerSummary();
-        }
-
         if (sub == "join")
         {
             // 隧道日志同样随页面显示 / 隐藏订阅，避免重复点「启动隧道」时叠加 handler。
@@ -200,17 +170,6 @@ public partial class GamesView : UserControl
 
     private string InstanceDir() => PageUi.InstanceDir(_store, _store.ActiveInstance);
 
-    /// <summary>
-    /// 扫描所有版本（以及游戏根目录）的 saves 文件夹：有效存档 = 含 level.dat 的目录，
-    /// 同一完整路径只显示一次；勾选「显示已隐藏」时才会加入被隐藏的存档。
-    /// </summary>
-    private void SaveProperties_Click(object sender, RoutedEventArgs e)
-    {
-        if (sender is not FrameworkElement { Tag: SaveItem item }) return;
-        if (Window.GetWindow(this) is not MainWindow main) return;
-        InAppDialog.TryShowBlocking(main, new SavePropertiesView(item.Path), "存档属性", out _);
-    }
-
     private void ToggleSaveFavorite_Click(object sender, RoutedEventArgs e)
     {
         if (sender is not FrameworkElement { Tag: SaveItem item }) return;
@@ -227,6 +186,10 @@ public partial class GamesView : UserControl
         _store.Save();
     }
 
+    /// <summary>
+    /// 扫描所有版本（以及游戏根目录）的 saves 文件夹：有效存档 = 含 level.dat 的目录，
+    /// 同一完整路径只显示一次；勾选「显示已隐藏」时才会加入被隐藏的存档。
+    /// </summary>
     private void LoadSaves()
     {
         _saves.Clear();
@@ -262,6 +225,8 @@ public partial class GamesView : UserControl
                 ? "没有可显示的存档；勾选「显示已隐藏」查看被隐藏的存档。"
                 : "还没有存档。进入游戏创建世界后，这里会自动出现。";
         _ = UpdateSaveSizesAsync();
+        // 进入存档页时同步备份列表（此前只在点「备份」后才刷新，已备份过的存档看不到）
+        if (_sub == "saves") LoadBackups();
     }
 
     /// <summary>扫描单个 saves 目录并把存档加入列表；读不了时记录错误后继续扫描其它版本。</summary>
@@ -1070,8 +1035,8 @@ public partial class GamesView : UserControl
         DiagLocalAddress.Text = $"{LocalAddress()}:25565";
         var busy = IsPortListening(25565);
         DiagPort.Text = busy
-            ? "25565 正在监听（已对局域网开放或服务端已启动）"
-            : "25565 未监听（还没有开房 / 开服）";
+            ? "25565 正在监听（已对局域网开放）"
+            : "25565 未监听（还没有开房）";
         DiagPort.SetResourceReference(TextBlock.ForegroundProperty, busy ? "BlueBrush" : "MutedBrush");
         if (DiagInterop is not null)
         {
@@ -1316,13 +1281,6 @@ public partial class GamesView : UserControl
         UpdateTunnelComponentUi();
     }
 
-    private void StopTunnel_Click(object sender, RoutedEventArgs e)
-    {
-        AppServices.Tunnel.Stop();
-        TunnelStatus.Text = "隧道已停止。";
-        UpdateTunnelComponentUi();
-    }
-
     private static string PortForTunnel() => "25565";
 
     private async void JoinRoom_Click(object sender, RoutedEventArgs e)
@@ -1348,292 +1306,6 @@ public partial class GamesView : UserControl
         {
             return "127.0.0.1";
         }
-    }
-
-    /* ---------------- 开服 ---------------- */
-
-    /// <summary>服务端控制台文本上限（字符）。超过后只保留最后 80%，避免开服几小时后每次追加都重排整段文本。</summary>
-    private const int ServerLogMaxChars = 200_000;
-
-    /// <summary>追加一行服务端日志并滚动到底部；超长时截断最老的内容。</summary>
-    private void AppendServerLog(string line)
-    {
-        ServerLog.AppendText(line + Environment.NewLine);
-        if (ServerLog.Text.Length > ServerLogMaxChars)
-        {
-            ServerLog.Text = ServerLog.Text[^(ServerLogMaxChars * 4 / 5)..];
-            ServerLog.CaretIndex = ServerLog.Text.Length;
-        }
-        ServerLog.ScrollToEnd();
-    }
-
-    /// <summary>同步「开服」页的版本 / 部署目录摘要（视觉改版新增，只读展示）。</summary>
-    private void LoadServerSummary()
-    {
-        var instance = _store.ActiveInstance;
-        if (instance is null)
-        {
-            ServerInstanceText.Text = "未选择版本，请先在「版本」页创建并安装一个版本。";
-        }
-        else if (string.IsNullOrWhiteSpace(instance.Version))
-        {
-            ServerInstanceText.Text = instance.Name + " · 版本未知";
-        }
-        else if (instance.Name.Contains(instance.Version, StringComparison.OrdinalIgnoreCase))
-        {
-            // 版本名里已经带版本号时不再重复（「26.4 Fabric · 26.4」读起来冗余）。
-            ServerInstanceText.Text = instance.Name;
-        }
-        else
-        {
-            ServerInstanceText.Text = $"{instance.Name} · {instance.Version}";
-        }
-        UpdateServerDirectory();
-    }
-
-    private void UpdateServerDirectory()
-    {
-        var dir = AppServices.Server.CurrentDir;
-        ServerDirText.Text = string.IsNullOrWhiteSpace(dir) ? "尚未部署，部署后显示服务端目录" : dir;
-    }
-
-    private void OpenServerDir_Click(object sender, RoutedEventArgs e)
-    {
-        var dir = AppServices.Server.CurrentDir;
-        if (string.IsNullOrWhiteSpace(dir))
-        {
-            ServerStatus.Text = "还没有部署服务端，先点「部署并启动」。";
-            return;
-        }
-        PageUi.OpenFolder(dir);
-    }
-
-    /// <summary>当前下拉选中的服务端核心 key（vanilla / paper / purpur）。</summary>
-    private string SelectedServerCore()
-        => ServerCoreBox.SelectedItem is ComboBoxItem { Tag: string key }
-            ? ServerCoreService.Normalize(key)
-            : "vanilla";
-
-    /// <summary>按配置选中服务端核心下拉项（非法 / 缺失时按原版处理）。</summary>
-    private void SelectServerCore(string? core)
-    {
-        var normalized = ServerCoreService.Normalize(core);
-        var item = ServerCoreBox.Items.OfType<ComboBoxItem>()
-            .FirstOrDefault(i => string.Equals(i.Tag as string, normalized, StringComparison.OrdinalIgnoreCase));
-        if (item is null)
-        {
-            // 下拉项缺失时至少保证说明文字正确，部署时仍按原版处理。
-            UpdateServerCoreHint(normalized);
-            return;
-        }
-        ServerCoreBox.SelectedItem = item;
-    }
-
-    /// <summary>切换服务端核心：保存到设置并刷新差异说明。</summary>
-    private void ServerCore_Changed(object sender, SelectionChangedEventArgs e)
-    {
-        // 理论上 InitializeComponent 不会选中默认项；这里兜底防止事件早于 _store 赋值。
-        if (_store is null) return;
-        var core = SelectedServerCore();
-        if (!string.Equals(_store.Settings.ServerCore, core, StringComparison.OrdinalIgnoreCase))
-        {
-            _store.Settings.ServerCore = core;
-            _store.Save();
-        }
-        UpdateServerCoreHint(core);
-    }
-
-    /// <summary>服务端核心的差异说明（插件服支持插件，首次启动生成配置并下载依赖，需要 Java 21+）。</summary>
-    private void UpdateServerCoreHint(string core)
-    {
-        ServerCoreHint.Text = ServerCoreService.Normalize(core) switch
-        {
-            "paper" => "Paper：支持 Bukkit / Spigot 插件，性能优化更好；首次启动会生成配置并下载依赖，需要 Java 21+。",
-            "purpur" => "Purpur：基于 Paper，功能更多但更重；同样支持插件，首次启动会生成配置并下载依赖，需要 Java 21+。",
-            _ => "原版：不含插件加载能力，行为与官方服务端一致；适合纯净生存。",
-        };
-    }
-
-    private async void DeployServer_Click(object sender, RoutedEventArgs e)
-    {
-        var instance = _store.ActiveInstance;
-        if (instance is null)
-        {
-            ServerStatus.Text = "请先选择一个版本。";
-            return;
-        }
-        var port = int.TryParse(PortBox.Text.Trim(), out var p) ? p : 25565;
-        var memory = int.TryParse(ServerMemoryBox.Text.Trim(), out var m) ? Math.Clamp(m, 512, 16384) : 2048;
-        var core = SelectedServerCore();
-        // 写 eula.txt 视为代表用户接受 Minecraft EULA，必须先让用户勾选同意（合规要求）
-        if (EulaAcceptBox.IsChecked != true)
-        {
-            ServerStatus.Text = "请先勾选并同意 Minecraft 最终用户许可协议（EULA）：https://aka.ms/MinecraftEULA";
-            return;
-        }
-        ServerStatus.Text = "正在部署服务端…";
-        var progress = new Progress<string>(text => ServerStatus.Text = text);
-        var deployed = await AppServices.Server.DeployAsync(
-            instance, port, _store.Settings.DownloadSource, progress, acceptEula: true, core: core);
-        if (!deployed.Ok)
-        {
-            ServerStatus.Text = deployed.Message;
-            return;
-        }
-        try
-        {
-            ServerStatus.Text = "正在启动服务端…";
-            var started = AppServices.Server.Start(memory);
-            if (started)
-            {
-                // 插件服的部署返回消息里带核心与构建号（「服务端部署完成：Paper …」）；原版返回的是目录。
-                ServerStatus.Text = core == "vanilla"
-                    ? "服务端已启动。"
-                    : deployed.Message + "，服务端已启动。";
-            }
-            else
-            {
-                ServerStatus.Text = "启动失败：服务端可能已经在运行。";
-            }
-            if (ServerMainButton is not null) ServerMainButton.Content = started ? "取消" : "部署并启动";
-            UpdateServerDirectory();
-        }
-        catch (Exception ex)
-        {
-            ServerStatus.Text = "启动失败：" + ex.Message;
-        }
-    }
-
-    private async void ToggleServer_Click(object sender, RoutedEventArgs e)
-    {
-        if (AppServices.Server.IsRunning)
-        {
-            // 服端保存区块可能要几秒：await 异步停止，避免主窗口在这段时间无响应。
-            ServerStatus.Text = "正在停止服务端（保存世界）…";
-            ServerMainButton.IsEnabled = false;
-            try
-            {
-                await AppServices.Server.StopAsync();
-                ServerStatus.Text = "已发送停止指令。";
-                ServerMainButton.Content = "部署并启动";
-            }
-            catch (Exception ex)
-            {
-                ServerStatus.Text = "停止失败：" + ex.Message;
-            }
-            finally
-            {
-                ServerMainButton.IsEnabled = true;
-            }
-            return;
-        }
-        DeployServer_Click(sender, e);
-    }
-
-
-    private void AutoRestart_Click(object sender, RoutedEventArgs e)
-    {
-        var enabled = AutoRestartBox.IsChecked == true;
-        AppServices.Server.AutoRestart = enabled;
-        ServerStatus.Text = enabled
-            ? "自动重启已开启：异常退出后 3 秒自动重开。"
-            : "自动重启已关闭。";
-    }
-
-    private void AutoBackup_Click(object sender, RoutedEventArgs e)
-    {
-        var enabled = AutoBackupBox.IsChecked == true;
-        AppServices.Server.AutoBackup = enabled;
-        WorldStatus.Text = enabled
-            ? "自动备份已开启：每 30 分钟备份一次世界。"
-            : "自动备份已关闭。";
-    }
-
-    private async void BackupWorlds_Click(object sender, RoutedEventArgs e)
-    {
-        WorldStatus.Text = "正在备份世界…";
-        try
-        {
-            var path = await Task.Run(() => AppServices.Server.BackupWorlds());
-            WorldStatus.Text = path is null
-                ? "没有找到世界文件夹（world / world_nether / world_the_end），请先启动一次服务端。"
-                : $"备份完成：{path}";
-        }
-        catch (Exception ex)
-        {
-            WorldStatus.Text = "备份失败：" + ex.Message;
-        }
-    }
-
-    private void SendCommand_Click(object sender, RoutedEventArgs e) => SendConsoleCommand();
-
-    private void CommandBox_KeyDown(object sender, KeyEventArgs e)
-    {
-        if (e.Key != Key.Enter) return;
-        e.Handled = true;
-        SendConsoleCommand();
-    }
-
-    private void SendConsoleCommand()
-    {
-        var command = CommandBox.Text.Trim();
-        if (command.Length == 0) return;
-        if (!AppServices.Server.SendCommand(command))
-        {
-            ServerStatus.Text = "服务端未运行，无法发送指令。";
-            return;
-        }
-        CommandBox.Clear();
-        ServerStatus.Text = "已发送指令：" + command;
-        CommandBox.Focus();
-    }
-
-    private void WhitelistAdd_Click(object sender, RoutedEventArgs e) => ApplyWhitelist(true);
-
-    private void WhitelistRemove_Click(object sender, RoutedEventArgs e) => ApplyWhitelist(false);
-
-    private void ApplyWhitelist(bool enabled)
-    {
-        var name = WhitelistNameBox.Text.Trim();
-        if (name.Length == 0)
-        {
-            PlayerStatus.Text = "请先输入白名单玩家名。";
-            return;
-        }
-        if (AppServices.Server.CurrentDir is null)
-        {
-            PlayerStatus.Text = "请先部署服务端，再管理玩家权限。";
-            return;
-        }
-        if (!AppServices.Server.SetWhitelist(name, enabled))
-        {
-            PlayerStatus.Text = "写入 whitelist.json 失败，请查看控制台日志。";
-            return;
-        }
-        PlayerStatus.Text = enabled
-            ? $"已把「{name}」加入白名单，重启服务端后生效。"
-            : $"已把「{name}」移出白名单，重启服务端后生效。";
-    }
-
-    private void AddOp_Click(object sender, RoutedEventArgs e)
-    {
-        var name = OpNameBox.Text.Trim();
-        if (name.Length == 0)
-        {
-            PlayerStatus.Text = "请先输入 OP 玩家名。";
-            return;
-        }
-        if (AppServices.Server.CurrentDir is null)
-        {
-            PlayerStatus.Text = "请先部署服务端，再管理玩家权限。";
-            return;
-        }
-        if (!AppServices.Server.AddOp(name))
-        {
-            PlayerStatus.Text = "写入 ops.json 失败，请查看控制台日志。";
-            return;
-        }
-        PlayerStatus.Text = $"已把「{name}」设为管理员（level 4），重启服务端后生效。";
     }
 
     /* ---------------- 多开 ---------------- */
@@ -2007,14 +1679,130 @@ private async void MultiLaunch_Click(object sender, RoutedEventArgs e)
 
     private void OpenBackup_Click(object sender, RoutedEventArgs e)
     {
-        if (sender is not FrameworkElement { Tag: string path } || !File.Exists(path)) return;
+        if (sender is not FrameworkElement { Tag: BackupItem backup } || !File.Exists(backup.Path)) return;
         try
         {
-            Process.Start(new ProcessStartInfo("explorer.exe", $"/select,\"{path}\"") { UseShellExecute = true });
+            // 「打开目录」：在资源管理器里定位备份文件（修改时间 / 体积都能直接看到）
+            Process.Start(new ProcessStartInfo("explorer.exe", $"/select,\"{backup.Path}\"") { UseShellExecute = true });
         }
         catch (Exception ex)
         {
             AppServices.Log("打开备份失败：" + ex.Message);
+        }
+    }
+
+    /// <summary>「还原存档」：把备份 zip 解压回它所属版本的 saves 目录，同名文件会被覆盖。</summary>
+    private async void RestoreBackup_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not FrameworkElement { Tag: BackupItem backup }) return;
+        if (!File.Exists(backup.Path))
+        {
+            SavesStatus.Text = "备份文件已不存在，已刷新备份列表。";
+            LoadBackups();
+            return;
+        }
+
+        // 备份文件名 = 「世界名-yyyyMMdd-HHmmss」；zip 里是相对世界目录的内容，所以还原目标仍是同名世界目录。
+        var targetDir = Path.Combine(BackupOwnerSavesDir(backup.Path), BackupWorldName(backup.Path));
+        if (!MessageDialog.Confirm(Window.GetWindow(this), "还原存档",
+                $"还原备份「{backup.Name}」会覆盖当前存档目录的同名文件，继续？\n\n目标目录：{targetDir}", "还原", "取消"))
+        {
+            return;
+        }
+
+        SavesStatus.Text = $"正在还原「{backup.Name}」…";
+        try
+        {
+            await Task.Run(() => RestoreBackupZip(backup.Path, targetDir));
+            SavesStatus.Text = "已还原存档：" + targetDir;
+            LoadSaves();
+        }
+        catch (Exception ex)
+        {
+            SavesStatus.Text = "还原失败：" + ex.Message;
+            AppServices.Log($"还原存档备份失败：{backup.Path}（{ex.Message}）");
+        }
+    }
+
+    /// <summary>「删除」：确认后删除备份文件并刷新备份列表。</summary>
+    private void DeleteBackup_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not FrameworkElement { Tag: BackupItem backup }) return;
+        if (!File.Exists(backup.Path))
+        {
+            LoadBackups();
+            return;
+        }
+        if (!MessageDialog.Confirm(Window.GetWindow(this), "删除备份",
+                $"确定删除备份「{backup.Name}」吗？\n删除后无法恢复。", "删除", "取消"))
+        {
+            return;
+        }
+
+        try
+        {
+            File.Delete(backup.Path);
+            SavesStatus.Text = $"已删除备份「{backup.Name}」。";
+            LoadBackups();
+        }
+        catch (Exception ex)
+        {
+            SavesStatus.Text = "删除失败：" + ex.Message;
+        }
+    }
+
+    /// <summary>备份文件名的还原用正则：结尾的「-yyyyMMdd-HHmmss」时间戳。</summary>
+    private static readonly Regex BackupStampPattern = new(@"-\d{8}-\d{6}$", RegexOptions.Compiled);
+
+    /// <summary>备份 zip 所在版本的 saves 目录（备份固定放在 &lt;版本&gt;\backups\saves 下）。</summary>
+    private static string BackupOwnerSavesDir(string backupPath)
+    {
+        var zipDir = Path.GetDirectoryName(Path.GetFullPath(backupPath)) ?? "";
+        var backupsDir = Path.GetDirectoryName(zipDir); // <版本>\backups
+        var instanceDir = string.IsNullOrEmpty(backupsDir) ? "" : Path.GetDirectoryName(backupsDir); // <版本>
+        return string.IsNullOrEmpty(instanceDir) ? Path.Combine(zipDir, "saves") : Path.Combine(instanceDir, "saves");
+    }
+
+    /// <summary>从备份文件名还原出世界目录名（去掉结尾的时间戳）。</summary>
+    private static string BackupWorldName(string backupPath)
+    {
+        var name = Path.GetFileNameWithoutExtension(backupPath) ?? "";
+        var stripped = BackupStampPattern.Replace(name, "");
+        return SanitizeName(string.IsNullOrWhiteSpace(stripped) ? name : stripped);
+    }
+
+    /// <summary>
+    /// 把备份解压到目标世界目录：<see cref="BackupSave"/> 以世界目录为根打包（zip 内是 level.dat / region/…），
+    /// 这里兼容外层又套了一层世界目录的压缩包；所有条目都经过 <see cref="Paths.CombineInside"/> 越界检查，
+    /// 防止恶意 zip 用 ../ 写到存档目录之外。同名文件直接覆盖（调用前已确认）。
+    /// </summary>
+    private static void RestoreBackupZip(string backupPath, string targetWorldDir)
+    {
+        using var zip = ZipFile.OpenRead(backupPath);
+        var entries = zip.Entries.Where(entry => !string.IsNullOrEmpty(entry.Name)).ToList();
+        if (entries.Count == 0) throw new InvalidDataException("备份压缩包是空的。");
+
+        var names = entries.Select(entry => entry.FullName.Replace('\\', '/')).ToList();
+        // 正常备份根目录就是世界目录；如果压缩包外层多套了一层同名世界目录，就把这一层去掉再解压。
+        var stripPrefix = "";
+        if (!names.Contains("level.dat", StringComparer.OrdinalIgnoreCase))
+        {
+            var slash = names[0].IndexOf('/');
+            if (slash > 0)
+            {
+                var prefix = names[0][..(slash + 1)];
+                if (names.All(name => name.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))) stripPrefix = prefix;
+            }
+        }
+
+        Directory.CreateDirectory(targetWorldDir);
+        for (var i = 0; i < entries.Count; i++)
+        {
+            var relative = stripPrefix.Length > 0 ? names[i][stripPrefix.Length..] : names[i];
+            var destination = Paths.CombineInside(targetWorldDir, relative);
+            if (destination is null) continue;
+            Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
+            entries[i].ExtractToFile(destination, overwrite: true);
         }
     }
 

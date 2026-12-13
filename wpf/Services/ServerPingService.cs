@@ -1,7 +1,7 @@
 using System.IO;
 using System.Net;
+using System.Net.Http;
 using System.Net.Sockets;
-using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.Json;
 using LivelyCraft.Models;
@@ -61,85 +61,111 @@ public sealed class ServerPingService
         }
     }
 
+    /// <summary>SRV 查询结果缓存：服务器状态刷新 / 重连会重复查询，10 分钟内复用；无结果缓存 1 分钟。</summary>
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, (DateTime ExpiresUtc, string? Target, int Port)> SrvCache =
+        new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>DoH(JSON) 端点：阿里 DNS 国内可用，其余作为兜底。</summary>
+    private static readonly string[] DohEndpoints =
+    {
+        "https://dns.alidns.com/resolve",
+        "https://dns.google/resolve",
+        "https://cloudflare-dns.com/dns-query",
+    };
+
+    private static readonly HttpClient Doh = CreateDohClient();
+
+    private static HttpClient CreateDohClient()
+    {
+        var client = new HttpClient { Timeout = TimeSpan.FromSeconds(6) };
+        client.DefaultRequestHeaders.TryAddWithoutValidation("User-Agent", Downloader.UserAgent);
+        client.DefaultRequestHeaders.TryAddWithoutValidation("Accept", "application/dns-json");
+        return client;
+    }
+
+    /// <summary>
+    /// 用 DNS-over-HTTPS(JSON) 查询 <c>_minecraft._tcp</c> 的 SRV 记录。
+    /// 旧实现 P/Invoke DnsQuery 并直接 Marshal 解析 DNS_RECORD：遇到真正带 SRV 记录的域名
+    /// （例如 mcawa.xin / hypixel.net）会读到无效指针抛 AccessViolationException，直接把进程打崩
+    /// （对应「添加服务器后闪退」）。纯托管 JSON 解析没有这个风险，查不到就按原地址直连。
+    /// </summary>
     private static async Task<(string host, int port)> ResolveSrvAsync(string host, int port, CancellationToken ct)
     {
-        // 只对默认端口且非 IP 的地址查询 _minecraft._tcp SRV 记录（大量代理/自建服依赖它）。
-        if (port != 25565 || IPAddress.TryParse(host, out _)) return (host, port);
+        // 只对默认端口且非 IP 的地址查询 SRV（大量代理 / 自建服依赖它）。
+        if (port != 25565 || string.IsNullOrWhiteSpace(host) || IPAddress.TryParse(host, out _)) return (host, port);
+
+        var key = host.Trim().TrimEnd('.').ToLowerInvariant();
+        if (SrvCache.TryGetValue(key, out var cached) && cached.ExpiresUtc > DateTime.UtcNow)
+        {
+            return cached.Target is null ? (host, port) : (cached.Target, cached.Port);
+        }
+
+        var resolved = await QuerySrvDohAsync(key, ct).ConfigureAwait(false);
+        SrvCache[key] = (
+            DateTime.UtcNow.Add(resolved is null ? TimeSpan.FromMinutes(1) : TimeSpan.FromMinutes(10)),
+            resolved?.Target,
+            resolved?.Port ?? 0);
+        return resolved is null ? (host, port) : (resolved.Value.Target, resolved.Value.Port);
+    }
+
+    private static async Task<(string Target, int Port)?> QuerySrvDohAsync(string host, CancellationToken ct)
+    {
+        var name = Uri.EscapeDataString("_minecraft._tcp." + host);
+        foreach (var endpoint in DohEndpoints)
+        {
+            try
+            {
+                using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
+                timeout.CancelAfter(TimeSpan.FromSeconds(4));
+                var json = await Doh.GetStringAsync($"{endpoint}?name={name}&type=SRV", timeout.Token).ConfigureAwait(false);
+                if (ParseSrvJson(json) is { } value) return value;
+            }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested)
+            {
+                throw;
+            }
+            catch
+            {
+                /* 端点不可用 / 格式异常：换下一个 */
+            }
+        }
+        return null;
+    }
+
+    /// <summary>
+    /// 解析 DoH JSON 里第一条 SRV 答案：<c>Answer[].type == 33</c>，<c>data</c> 形如
+    /// <c>"优先级 权重 端口 目标"</c>。没有 SRV / JSON 非法时返回 null（纯函数，便于自检）。
+    /// </summary>
+    internal static (string Target, int Port)? ParseSrvJson(string? json)
+    {
+        if (string.IsNullOrWhiteSpace(json)) return null;
         try
         {
-            var srv = await Task.Run(() => QuerySrv("_minecraft._tcp." + host), ct).ConfigureAwait(false);
-            if (srv is { } value && !string.IsNullOrWhiteSpace(value.target) && value.port > 0)
-                return (value.target, value.port);
+            using var doc = JsonDocument.Parse(json);
+            if (!doc.RootElement.TryGetProperty("Answer", out var answers) || answers.ValueKind != JsonValueKind.Array)
+            {
+                return null;
+            }
+            foreach (var answer in answers.EnumerateArray())
+            {
+                if (!answer.TryGetProperty("type", out var type) || type.ValueKind != JsonValueKind.Number || type.GetInt32() != 33)
+                {
+                    continue;
+                }
+                if (!answer.TryGetProperty("data", out var data) || data.ValueKind != JsonValueKind.String) continue;
+                var parts = (data.GetString() ?? "").Split(' ', StringSplitOptions.RemoveEmptyEntries);
+                if (parts.Length < 4) continue;
+                if (!int.TryParse(parts[2], out var srvPort) || srvPort is < 1 or > 65535) continue;
+                var target = parts[3].Trim().TrimEnd('.');
+                if (target.Length == 0) continue;
+                return (target, srvPort);
+            }
         }
         catch
         {
-            /* SRV 查询失败就按原地址连接 */
+            // 非法 JSON 当作「没有 SRV 记录」，回退直连。
         }
-        return (host, port);
-    }
-
-    private static (string target, int port)? QuerySrv(string name)
-    {
-        IntPtr results = IntPtr.Zero;
-        try
-        {
-            var rc = DnsQuery(name, 33 /* DNS_TYPE_SRV */, 0, IntPtr.Zero, out results, IntPtr.Zero);
-            if (rc != 0 || results == IntPtr.Zero) return null;
-            (string target, int port)? best = null;
-            var current = results;
-            while (current != IntPtr.Zero)
-            {
-                var record = Marshal.PtrToStructure<DnsRecord>(current);
-                if (record.Type == 33 && record.Data != IntPtr.Zero)
-                {
-                    var data = Marshal.PtrToStructure<DnsSrvData>(record.Data);
-                    if (data.Port > 0 && data.NameTarget != IntPtr.Zero)
-                    {
-                        var target = Marshal.PtrToStringUni(data.NameTarget)?.TrimEnd('.');
-                        if (!string.IsNullOrWhiteSpace(target))
-                        {
-                            best = (target!, data.Port);
-                            break;
-                        }
-                    }
-                }
-                current = record.Next;
-            }
-            return best;
-        }
-        finally
-        {
-            if (results != IntPtr.Zero) DnsRecordListFree(results, 0);
-        }
-    }
-
-    [DllImport("dnsapi.dll", EntryPoint = "DnsQuery_W", CharSet = CharSet.Unicode)]
-    private static extern int DnsQuery(string name, ushort type, uint options, IntPtr servers, out IntPtr results, IntPtr reserved);
-
-    [DllImport("dnsapi.dll")]
-    private static extern void DnsRecordListFree(IntPtr recordList, int freeType);
-
-    [StructLayout(LayoutKind.Sequential)]
-    private struct DnsRecord
-    {
-        public IntPtr Next;
-        public IntPtr Name;
-        public ushort Type;
-        public ushort DataLength;
-        public uint Flags;
-        public uint Ttl;
-        public uint Reserved;
-        public IntPtr Data;
-    }
-
-    [StructLayout(LayoutKind.Sequential)]
-    private struct DnsSrvData
-    {
-        public IntPtr NameTarget;
-        public ushort Priority;
-        public ushort Weight;
-        public ushort Port;
-        public ushort Pad;
+        return null;
     }
 
     private static byte[] BuildHandshake(string host, int port)

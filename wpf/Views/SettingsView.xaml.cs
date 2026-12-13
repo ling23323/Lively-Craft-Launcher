@@ -50,6 +50,8 @@ public partial class SettingsView : UserControl
         _vm.SwitchSub(sub);
         // 切换分区后回到顶部：否则会停在上一页的滚动位置，看起来像「页面没内容」。
         SectionScroll.ScrollToTop();
+        // 折叠区默认收起，避免下次进入子页时直接停在展开状态。
+        CollapseAdvancedSections();
         if (_vm.IsLaunch)
         {
             AttachLaunchHooks();
@@ -201,10 +203,41 @@ public partial class SettingsView : UserControl
         shell.Navigate(entry, target.Sub);
     }
 
-    private void SaveStartup_Click(object sender, RoutedEventArgs e)
+    /* ---------------- 设置卡片：进阶选项折叠 ---------------- */
+
+    /// <summary>
+    /// 卡片右上角的「展开 / 收起」按钮：Tag 是要切换的折叠面板 x:Name，
+    /// 点击后切换面板可见性并同步按钮文案（展开 / 收起）。
+    /// </summary>
+    private void ToggleMoreSection_Click(object sender, RoutedEventArgs e)
     {
-        if (_vm.IsLaunch) _vm.SaveStartupSettings();
-        else _vm.CommitSettings();
+        if (sender is not Button { Tag: string panelName } button) return;
+        if (FindName(panelName) is not FrameworkElement panel) return;
+
+        var expanded = panel.Visibility != Visibility.Visible;
+        panel.Visibility = expanded ? Visibility.Visible : Visibility.Collapsed;
+        button.Content = expanded ? "收起" : "展开";
+        button.ToolTip = expanded ? "收起进阶选项" : "展开进阶选项";
+    }
+
+    /// <summary>切换设置子页时收起全部「更多设置」折叠区，保证每个子页都从首屏常用项开始。</summary>
+    private void CollapseAdvancedSections()
+    {
+        // 面板 x:Name ↔ 对应按钮 x:Name：只针对折叠区，不影响其它 x:Name。
+        foreach (var (panelName, buttonName) in new[]
+        {
+            ("LaunchAdvancedPanel", "LaunchAdvancedToggle"),
+            ("DownloadAdvancedPanel", "DownloadAdvancedToggle"),
+            ("AppearanceAdvancedPanel", "AppearanceAdvancedToggle"),
+        })
+        {
+            if (FindName(panelName) is FrameworkElement panel) panel.Visibility = Visibility.Collapsed;
+            if (FindName(buttonName) is Button button)
+            {
+                button.Content = "展开";
+                button.ToolTip = "展开进阶选项";
+            }
+        }
     }
 
     /* ---------------- 帮助页：搜索 / 快捷入口 / 链接 ---------------- */
@@ -373,8 +406,6 @@ public partial class SettingsView : UserControl
             MessageDialog.Show(Window.GetWindow(this), "检查更新失败", ex.Message);
         }
     }
-private void OpenTools_Click(object sender, RoutedEventArgs e)
-        => (Window.GetWindow(this) as MainWindow)?.NavigateTo("tools");
 
     private void OpenUrl_Click(object sender, RoutedEventArgs e)
     {

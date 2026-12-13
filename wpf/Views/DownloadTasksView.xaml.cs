@@ -252,15 +252,6 @@ public static class DownloadTaskRegistry
         }
     }
 
-    /// <summary>仍在运行的任务数。</summary>
-    public static int ActiveCount
-    {
-        get
-        {
-            lock (Gate) return Rows.Count(row => row.IsRunning);
-        }
-    }
-
     /// <summary>
     /// 开始一条任务并返回任务行。title 是标题（例如「安装 1.20.1 · Fabric」），
     /// kind 是类型徽标（安装 / 下载 / 整合包 …）；cancel / retry 为可选的取消与重试入口。
@@ -517,7 +508,4 @@ public partial class DownloadTasksView : UserControl, INotifyPropertyChanged
 
     private void ClearFinished_Click(object sender, RoutedEventArgs e) => DownloadTaskRegistry.ClearFinished();
 
-    /// <summary>页头「打开下载页」：回到发起安装的下载页。</summary>
-    private void OpenDownloadPage_Click(object sender, RoutedEventArgs e)
-        => (Window.GetWindow(this) as MainWindow)?.NavigateTo("download");
 }

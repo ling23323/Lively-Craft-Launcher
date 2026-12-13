@@ -345,12 +345,12 @@
                             </Grid>
                         </Grid>
 
-                        <!-- 零账户空态：摘要卡直接变成添加引导 -->
+                        <!-- 零账户空态：摘要卡直接变成添加引导（未登录不显示头像，只显示「＋」） -->
                         <Grid Visibility="{Binding ShowAccountEmpty, Converter={StaticResource BoolToVisibility}}">
                             <StackPanel HorizontalAlignment="Center" Margin="6,4">
                                 <Border Width="56" Height="56" CornerRadius="18" HorizontalAlignment="Center"
                                         Background="{DynamicResource AccentSoftBrush}">
-                                    <TextBlock Text="○" FontSize="22" HorizontalAlignment="Center"
+                                    <TextBlock Text="＋" FontSize="24" HorizontalAlignment="Center"
                                                VerticalAlignment="Center" Foreground="{DynamicResource AccentTextBrush}" />
                                 </Border>
                                 <TextBlock Text="还没有账户" Style="{StaticResource H2Text}" HorizontalAlignment="Center"

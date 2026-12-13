@@ -2,16 +2,11 @@
 
 一个轻快的 Windows Minecraft 启动器，使用 **.NET 10 + WPF** 构建，纯白 / 纯黑背景 + 液态玻璃卡片。
 
-> 目录里还保留了 `legacy/electron/`：这是早期用 Electron + React 实现的版本，功能最完整但体积大（约 150 MB），
-> 现已停止维护，仅作参考。当前产品是 `wpf/` 下的 .NET 版本。
-
 ## 为什么是 WPF
 
-| | WPF 版（当前） | Electron 版（legacy） |
-| --- | --- | --- |
-| 单文件体积 | **约 1.0 MB**（依赖 .NET 10 桌面运行时） | 约 150 MB |
-| 内存占用 | 几十 MB | 200 MB+ |
-| 技术栈 | .NET 10 / WPF，与 PCL2 同类 | Chromium + Node |
+- **体积小**：发布单文件约 1.0 MB（依赖 .NET 10 桌面运行时）。
+- **内存低**：运行时占用几十 MB。
+- **技术栈**：.NET 10 / WPF，与 PCL2 同类。
 
 ## 目录结构
 
@@ -24,7 +19,7 @@ wpf/
   Controls/               SkinPreview（2D 皮肤预览）
   Models/                 Settings / Instance / Account / ServerEntry / CrashReport / VersionSummary …
   Services/               Store / Paths / Java / JavaInstaller / Mojang / Downloader / GameInstaller /
-                          Launcher / ServerPing / ServerService / ServerDatIO / Modrinth / CurseForge /
+                          Launcher / ServerPing / ServerDatIO / Modrinth / CurseForge /
                           ModScanner / ModPackInstaller / Backup / LanDiscovery / Tunnel / Crash / Auth / Locale …
   ViewModels/             Shell（导航树）与各页面 VM（下载 / 实例 / 游戏 / 账户 / 设置 / 资源 / 配置）
   Views/                  上述页面 + 日志 / 崩溃 / 依赖 / 冲突 / 登录 / Java / 实例选择 / 文本输入等窗口
@@ -43,9 +38,7 @@ docs/
   WPF-CORE-CONTRACT.md    WPF 迁移期的接口契约（已归档，仅作历史参考）
 LICENSE                   GPL-3.0 许可证全文
 THIRD-PARTY-NOTICES.md    第三方服务、参考项目、EULA/账户授权与商标声明
-legacy/electron/         已停用的 Electron 版本（仅存档，不参与构建）
 dist-wpf/                发布产物（框架依赖单文件，被 .gitignore 忽略）
-build/icon.png           图标设计源文件
 1/                       本地参考实现（Axolotl / BlockHelm / LCML，不参与构建，已 gitignore）
 ```
 
@@ -96,7 +89,7 @@ powershell -ExecutionPolicy Bypass -File scripts\run-checks.ps1
 - 状态栏动态显示检测到的 Java 与真实版本号。
 
 ### 游戏与联机
-- 顶部导航：主页 / 实例 / 下载 / 账户 / 设置；主页提供 单人存档 / 服务器列表 / 联机 / 多开 / 开服 入口（可在 设置 → 外观 → 主页入口 隐藏），右下角「启动游戏」卡片可直接选择要启动的实例 / 版本，
+- 顶部导航：主页 / 实例 / 下载 / 账户 / 设置；主页提供 单人存档 / 服务器列表 / 联机 / 多开 入口（可在 设置 → 外观 → 主页入口 隐藏），右下角「启动游戏」卡片可直接选择要启动的实例 / 版本，
   点击「最近实例」会直接启动对应游戏。
 - 单人存档：**扫描所有版本 / 实例的存档**（含游戏根目录），显示所属实例，支持进入 / 隐藏 / 取消隐藏 /
   **备份 zip / 导入 zip / 删除 / 打开目录 / 大小统计**。
@@ -105,7 +98,6 @@ powershell -ExecutionPolicy Bypass -File scripts\run-checks.ps1
 - 陶瓦（Terracotta）模块一键下载：联机页「下载陶瓦模块」自动从 GitHub 下载 / 解压 Windows 版并填好程序路径（支持镜像回退与手动下载提示），已安装时显示「重新下载」。
 - 第三方账户全局拖拽登录：任意页面拖入 authlib-injector 的 JSON / 文本 / 链接即可拉起第三方登录并预填认证服务器。
 - 拖拽整合包支持 CurseForge `.zip`（需在「设置 → 社区」填 API Key），与 `.mrpack` 一起按内容自动识别。
-- 开服：下载服务端、写 EULA / 端口 / 白名单 / OP、启动并展示控制台，支持指令、异常自动重启、世界定时备份。
 - 多开：勾选多个账户并发启动。
 
 ### 账户与资源
@@ -139,6 +131,9 @@ powershell -ExecutionPolicy Bypass -File scripts\run-checks.ps1
 - 数据目录、主题 / 强调色 / 背景图、Java 自动下载（8 / 17 / 21 / 25）与**手动导入本地 Java**。
 - 拖拽导入：`.jar` 进当前实例 mods；`.mrpack` / CurseForge 整合包走整合包安装。
 - 模组管理：启用 / 禁用 / 删除 / 冲突检测（重复模组、缺失前置、损坏文件）。
+- 0.95.0：参考 PCL2 / HMCL / Prism 增加版本右键菜单、克隆版本、Mod 更新检查与一键更新。
+- 0.94.0：清理废旧代码（删除开服服务层、Electron 存档、无入口的旧弹层与死方法、未使用主题资源），发布体积减少约 87 KB，启动中位 548 ms。
+- 0.93.0：按反馈移除开服功能；重构联机板块与设置页信息架构；修复添加服务器（SRV 域名）闪退、全局拖拽第三方登录、游戏目录删除、存档备份还原、主页停止游戏、语言同步；版本设置改为自动保存并精简；下载版本列表优化；左下角新增启动圆圈/停止电源按钮；第三方账户显示皮肤头颅。
 - 0.92.0：整合包安装记录来源并支持「检查更新 / 一键更新」（更新前自动备份）；版本设置 → Mod 管理新增搜索与批量启用 / 禁用 / 删除；设置 → 账户补充 Azure 应用注册要求与登录错误提示，并实时显示客户端 ID 状态。 **Paper / Purpur 插件服核心**（自动取最新构建、校验、按核心切换）；版本设置新增 **CFPA 模组汉化包一键安装**（MD5 校验 + 自动启用 + API 限流回退）；设置页新增 **Java 下载（8/17/21/25）与 Java 目录**、关于页 **游玩统计**（本周时长跨周自动清零）；备份页新增 **退出游戏自动备份**（保留 1/3/5/10 份）；JVM 预设新增 **Aikar 性能参数**。
 - 0.90.0：账户头像改为显示皮肤头颅（远程皮肤后台缓存）；联机页新增「下载陶瓦模块」并自动配置；第三方账户支持全局拖拽登录；拖拽整合包支持 CurseForge zip；版本列表与开服运行选项布局优化。
 - 0.89.0（全项目检查与修复）：NBT `IntArray` / `LongArray` 写入补回长度前缀（此前改存档游戏规则会写坏 level.dat）；`servers.dat`、账户令牌、原版版本 JSON 改为「先备份 / 原子写」；自更新与 authlib-injector 增加校验（清单必须带 sha256、jar 校验 ZIP 头与大小）；Java 检测、头像解码、整合包哈希移出 UI 线程，版本列表启用分组虚拟化；恢复「设置 → 社区」入口，F5 刷新真正生效，崩溃报告在已有弹窗时不再丢失。详见 [CHANGELOG](CHANGELOG.md)。
@@ -222,7 +217,7 @@ powershell -ExecutionPolicy Bypass -File scripts\run-checks.ps1
   LCML 没有开源许可证，因此**只做黑盒功能对照，不复制其任何代码或资源**。
 - 微软登录**不内置**任何第三方 Azure 应用 ID：请在「设置 → 账户 → 微软应用 ID」填写自己在 Microsoft Entra
   注册的公共客户端 GUID（2023 年 5 月后创建的应用还需申请 Minecraft API 访问权限）。
-- 一键开服**不会代替你接受 EULA**：需在「游戏 → 开服」勾选同意后才会写入 `eula.txt`。
+- 0.94.0 起服务端托管相关代码已从仓库彻底移除（仅保留服务器列表 / 联机 / 服务器状态查询）。
 - 本启动器是独立第三方程序，**非 Minecraft 官方产品**，与 Mojang / Microsoft 无隶属或背书关系；
   请使用合法的 Minecraft: Java Edition 副本。
 

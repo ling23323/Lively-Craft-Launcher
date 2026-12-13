@@ -33,8 +33,8 @@
                     <TextBlock Text="3. 账户与数据" Style="{StaticResource BodyText}" FontWeight="SemiBold" Margin="0,14,0,0" />
                     <TextBlock Text="微软登录使用你自己的 Microsoft Entra 应用 ID；账户令牌仅保存在本机（Windows DPAPI 加密）。本项目不收集遥测数据，也不上传你的游戏文件、存档或账户信息。"
                                Style="{StaticResource MutedText}" Margin="0,6,0,0" TextWrapping="Wrap" />
-                    <TextBlock Text="4. 开服与 EULA" Style="{StaticResource BodyText}" FontWeight="SemiBold" Margin="0,14,0,0" />
-                    <TextBlock Text="一键开服只在你勾选同意 Minecraft 最终用户许可协议后才会写入 eula.txt；请遵守对应服务的条款。"
+                    <TextBlock Text="4. 联机与第三方服务" Style="{StaticResource BodyText}" FontWeight="SemiBold" Margin="0,14,0,0" />
+                    <TextBlock Text="联机功能依赖陶瓦 / FRP / VoxLink 等第三方程序；使用前请阅读对应程序与联机服务的条款，并自行承担联机过程中的账号与数据风险。"
                                Style="{StaticResource MutedText}" Margin="0,6,0,0" TextWrapping="Wrap" />
                     <TextBlock Text="5. 许可证与免责" Style="{StaticResource BodyText}" FontWeight="SemiBold" Margin="0,14,0,0" />
                     <TextBlock Text="本程序以 GPL-3.0-only 发布；按 GPL-3.0 第 15、16 条不提供任何担保。使用造成的账号、数据或游戏文件问题由使用者自行承担，请定期备份存档与配置。"

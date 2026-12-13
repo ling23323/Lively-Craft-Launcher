@@ -382,7 +382,7 @@ public sealed class ResourcesViewModel : PageVmBase
 
     public string SourceHintText => AppServices.CurseForge.HasApiKey
         ? ""
-        : "CurseForge 需要 API Key：请到「设置 → 社区 → CurseForge API Key」填写后重试。";
+        : "CurseForge 需要 API Key：请到「设置 → 下载 → CurseForge API Key」填写后重试。";
 
     /// <summary>类型未映射到 Modrinth 分类时的结果区提示。</summary>
     public string CategoryHintText
@@ -688,7 +688,7 @@ public sealed class ResourcesViewModel : PageVmBase
                     if (!wantModrinth)
                     {
                         throw new InvalidOperationException(
-                            "CurseForge 需要 API Key：请到「设置 → 社区 → CurseForge API Key」填写后重试。");
+                            "CurseForge 需要 API Key：请到「设置 → 下载 → CurseForge API Key」填写后重试。");
                     }
                     notes.Add("未配置 CurseForge API Key，本次只显示 Modrinth 结果。");
                 }

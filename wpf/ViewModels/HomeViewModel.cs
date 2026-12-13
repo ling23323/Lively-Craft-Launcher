@@ -62,18 +62,9 @@ public sealed class HomeViewModel : INotifyPropertyChanged
         ReloadLaunchTargets();
         ReloadRecentSaves();
         ReloadRecentServers();
-        AppServices.Launcher.Exited += _ =>
-        {
-            var app = Application.Current;
-            if (app?.Dispatcher is { } dispatcher && !dispatcher.CheckAccess())
-            {
-                dispatcher.BeginInvoke(new Action(RefreshGameState));
-            }
-            else
-            {
-                RefreshGameState();
-            }
-        };
+        // 启动完成 / 游戏退出都可能由后台线程触发（从其它页面启动也要同步主页的「停止游戏」按钮）：统一回 UI 线程刷新。
+        AppServices.Launcher.Exited += _ => PostRefreshGameState();
+        AppServices.Launcher.Launched += _ => PostRefreshGameState();
         // Java 检测要扫目录 / 启动 java.exe，放到后台预热；主页状态栏只读缓存，避免首帧卡在 UI 线程。
         _ = WarmJavaAsync();
         // 远程皮肤（微软 / 第三方账户）缓存完成后刷新右上角头像；Updated 可能在后台线程触发。
@@ -108,6 +99,20 @@ public sealed class HomeViewModel : INotifyPropertyChanged
     {
         AppServices.Launcher.Kill();
         RefreshGameState();
+    }
+
+    /// <summary>把「游戏是否在运行」的刷新投递回 UI 线程：启动 / 退出事件可能来自后台线程。</summary>
+    private void PostRefreshGameState()
+    {
+        var app = Application.Current;
+        if (app?.Dispatcher is { } dispatcher && !dispatcher.CheckAccess())
+        {
+            dispatcher.BeginInvoke(new Action(RefreshGameState));
+        }
+        else
+        {
+            RefreshGameState();
+        }
     }
 
     /// <summary>「启动游戏」卡片里可选的版本 / 版本列表。</summary>
@@ -335,6 +340,8 @@ public sealed class HomeViewModel : INotifyPropertyChanged
         OnPropertyChanged(nameof(HasNoInstance));
         OnPropertyChanged(nameof(HasLaunchTargets));
         OnPropertyChanged(nameof(CanLaunch));
+        // 游戏可能是在其它页面启动的：主页每次刷新时同步一次「停止游戏」按钮的可见性
+        OnPropertyChanged(nameof(IsGameRunning));
         OnPropertyChanged(nameof(HasRecentSaves));
         OnPropertyChanged(nameof(HasNoRecentSaves));
         OnPropertyChanged(nameof(RecentSavesEmpty));
@@ -344,7 +351,6 @@ public sealed class HomeViewModel : INotifyPropertyChanged
         OnPropertyChanged(nameof(ShowSavesEntry));
         OnPropertyChanged(nameof(ShowServersEntry));
         OnPropertyChanged(nameof(ShowJoinEntry));
-        OnPropertyChanged(nameof(ShowServerEntry));
         OnPropertyChanged(nameof(HasAnyGameEntry));
         NotifyHomeLayout();
     }
@@ -417,8 +423,10 @@ public sealed class HomeViewModel : INotifyPropertyChanged
         get
         {
             var account = _store.ActiveAccount;
+            // 未登录（没有账户）时不要显示任何头像，只显示「＋」引导添加账户。
+            if (account is null) return null;
             var local = AccountSkins.ResolveLocalHeadSource(account);
-            if (local is not null) return PageImages.LoadHead(local);
+            if (local is not null) return PageImages.LoadHead(local) ?? PageImages.DefaultHead();
             // 远程皮肤还没缓存 / 离线账户没有皮肤：先用内置默认头颅占位（比空块更像头像），
             // 同时后台预热一次，缓存完成后由 Updated 事件通知刷新（getter 里不做网络请求）。
             WarmAvatarOnce(account);
@@ -459,7 +467,7 @@ public sealed class HomeViewModel : INotifyPropertyChanged
     }
 
     public string AccountInitial => string.IsNullOrEmpty(_store.ActiveAccount?.Name)
-        ? "?"
+        ? "＋"
         : _store.ActiveAccount!.Name[..1].ToUpperInvariant();
     public string AccountType => _store.ActiveAccount?.Type switch
     {
@@ -511,8 +519,7 @@ public sealed class HomeViewModel : INotifyPropertyChanged
     public bool ShowSavesEntry => _store.Settings.ShowHomeSaves;
     public bool ShowServersEntry => _store.Settings.ShowHomeServers;
     public bool ShowJoinEntry => _store.Settings.ShowHomeJoin;
-    public bool ShowServerEntry => _store.Settings.ShowHomeServer;
-    public bool HasAnyGameEntry => ShowSavesEntry || ShowServersEntry || ShowJoinEntry || ShowServerEntry;
+    public bool HasAnyGameEntry => ShowSavesEntry || ShowServersEntry || ShowJoinEntry;
 
     // ---------- 主页布局（设置 → 外观 → 主页布局） ----------
     /// <summary>紧凑单栏布局：隐藏右侧「最近版本 / 启动游戏」，左栏加宽，启动卡片移到左栏底部。</summary>

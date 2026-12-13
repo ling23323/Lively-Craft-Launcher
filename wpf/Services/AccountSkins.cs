@@ -7,6 +7,7 @@ namespace LivelyCraft.Services;
 /// 账户皮肤头像来源：把微软 / 第三方账户的远程皮肤（<see cref="Account.SkinPath"/> / <see cref="Account.CapePath"/>）
 /// 在后台下载到本地缓存（<see cref="SkinCache"/>），缓存完成后改写为本地路径并保存配置，
 /// 同时发布 <see cref="Updated"/> 让主页 / 账户页刷新头像。任何失败都只写日志，不影响启动与页面展示。
+/// 第三方账户登录时没能取到皮肤地址的话，预热时会向认证服务器补取一次（登录后自动修好，无需重新登录）。
 /// </summary>
 public static class AccountSkins
 {
@@ -19,17 +20,14 @@ public static class AccountSkins
     /// <summary>串行化后台预热：启动、主页、账户页可能同时请求，只真正跑一轮，避免同一 URL 重复下载。</summary>
     private static readonly SemaphoreSlim WarmGate = new(1, 1);
 
+    /// <summary>第三方账户补取缺失皮肤地址的节流记录：账户 Id → 上次尝试时间（毫秒）。只在 WarmGate 内访问，无需加锁。</summary>
+    private static readonly Dictionary<string, long> ThirdPartyTextureAttempts = new(StringComparer.Ordinal);
+
+    /// <summary>补取失败后的重试间隔：认证服务器离线时，反复刷新页面不会每次刷新都发一次可能超时的请求。</summary>
+    private const long ThirdPartyTextureRetryMs = 5 * 60 * 1000;
+
     private static bool IsRemote(string? path)
         => !string.IsNullOrWhiteSpace(path) && path.StartsWith("http", StringComparison.OrdinalIgnoreCase);
-
-    /// <summary>
-    /// 账户当前是否有「尚未缓存到本地」的远程皮肤 / 披风（供界面决定是否触发后台预热）。
-    /// 已缓存的远程地址不计入，避免每次刷新都重复下载。
-    /// </summary>
-    public static bool NeedsRemoteCache(Account? account)
-        => account is not null
-           && ((IsRemote(account.SkinPath) && SkinCache.LocalPath(account.SkinPath) is null)
-               || (IsRemote(account.CapePath) && SkinCache.LocalPath(account.CapePath) is null));
 
     /// <summary>头像尚未缓存的远程皮肤地址；本地皮肤或已缓存时返回 null（不需要后台预热）。</summary>
     public static string? RemoteSkinUrl(Account? account)
@@ -77,6 +75,9 @@ public static class AccountSkins
         var changed = false;
         try
         {
+            // 第三方账户可能登录时没取到皮肤（响应不带 textures / 会话服务器临时失败）：预热时补取一次。
+            if (await TryFillThirdPartyTexturesAsync(account, ct).ConfigureAwait(false)) changed = true;
+
             var skin = await EnsureOneAsync(account.SkinPath, ct).ConfigureAwait(false);
             if (skin is not null && !string.Equals(skin, account.SkinPath, StringComparison.OrdinalIgnoreCase))
             {
@@ -98,7 +99,7 @@ public static class AccountSkins
 
         if (!changed) return false;
         store.Save();
-        AppServices.Log($"账户「{account.Name}」的远程皮肤已缓存到本地。");
+        AppServices.Log($"账户「{account.Name}」的皮肤信息已更新。");
         return true;
     }
 
@@ -107,6 +108,25 @@ public static class AccountSkins
     {
         if (!IsRemote(path)) return null;
         return await SkinCache.EnsureAsync(path, ct).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// 第三方账户没有任何皮肤地址时，向认证服务器补取一次 textures（登录时服务器抖动 / 响应不带 textures 会走到这里）。
+    /// 成功返回 true（账户字段已被改写，由 <see cref="EnsureAsync"/> 统一保存）；
+    /// 失败静默返回 false，下次预热再试（带 5 分钟节流，避免反复请求离线的认证服务器）。
+    /// </summary>
+    private static async Task<bool> TryFillThirdPartyTexturesAsync(Account account, CancellationToken ct)
+    {
+        if (!string.Equals(account.Type, "thirdparty", StringComparison.OrdinalIgnoreCase)) return false;
+        // 已经有皮肤地址（包括皮肤库里手动设置的头像）时保留用户选择，不再请求认证服务器。
+        if (!string.IsNullOrWhiteSpace(account.SkinPath) || !string.IsNullOrWhiteSpace(account.AvatarPath)) return false;
+        if (string.IsNullOrWhiteSpace(account.AuthlibUrl) || string.IsNullOrWhiteSpace(account.Uuid)) return false;
+
+        var now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+        if (ThirdPartyTextureAttempts.TryGetValue(account.Id, out var last) && now - last < ThirdPartyTextureRetryMs) return false;
+        ThirdPartyTextureAttempts[account.Id] = now;
+
+        return await YggdrasilAuth.TryFillMissingTexturesAsync(account, ct).ConfigureAwait(false);
     }
 
     /// <summary>

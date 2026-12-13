@@ -76,12 +76,6 @@ public sealed class Settings
     public int MaxConcurrent { get; set; } = 32;
     public bool VerifyFiles { get; set; } = true;
 
-    /// <summary>
-    /// 开服使用的服务端核心：vanilla（原版）/ paper（插件服）/ purpur（插件服，功能更多）。
-    /// 只影响「部署服务端」时下载的 jar，不改变已有的 server.jar。
-    /// </summary>
-    public string ServerCore { get; set; } = "vanilla";
-
     /// <summary>退出游戏后自动备份该版本（存档 + 配置 + 模组）一次。</summary>
     public bool AutoBackupOnExit { get; set; }
 
@@ -136,7 +130,7 @@ public sealed class Settings
     /// <summary>游戏异常退出时自动弹出崩溃分析窗口（可在 设置 → 启动 关闭）。</summary>
     public bool CrashAnalysis { get; set; } = true;
     /// <summary>
-    /// 主游戏目录（.minecraft）。保留这个字段以兼容旧配置与其它页面（下载安装 / 主页 / 开服等），
+    /// 主游戏目录（.minecraft）。保留这个字段以兼容旧配置与其它页面（下载安装 / 主页 / 版本等），
     /// 同时它就是版本页「游戏目录」下拉里当前选中的那一项。
     /// </summary>
     public string GameDir { get; set; } = "";
@@ -162,12 +156,11 @@ public sealed class Settings
     public bool ShowInstanceRepair { get; set; } = true;
 
     // ---------- 主页入口 ----------
-    /// <summary>主页是否显示对应的游戏入口（单人存档 / 服务器列表 / 联机 / 多开 / 开服）。</summary>
+    /// <summary>主页是否显示对应的游戏入口（单人存档 / 服务器列表 / 联机 / 多开）。</summary>
     public bool ShowHomeSaves { get; set; } = true;
     public bool ShowHomeServers { get; set; } = true;
     public bool ShowHomeJoin { get; set; } = true;
     public bool ShowHomeMulti { get; set; } = true;
-    public bool ShowHomeServer { get; set; } = true;
 
     // ---------- 主页布局（设置 → 外观 → 主页布局） ----------
     /// <summary>主页问候语；显示为「问候语，账户名」。留空表示主页不显示问候语。</summary>

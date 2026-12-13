@@ -3,7 +3,6 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
-using System.Windows.Media.Animation;
 using LivelyCraft.Models;
 using LivelyCraft.Services;
 using LivelyCraft.ViewModels;
@@ -150,7 +149,6 @@ public partial class AccountsView : UserControl
     /// <summary>切到皮肤分段时重新读一次皮肤目录（保留已选皮肤），避免别处新增的皮肤不显示。</summary>
     private void SkinsTab_Checked(object sender, RoutedEventArgs e) => _vm.ReloadSkins();
 
-    private void ApplySkin_Click(object sender, RoutedEventArgs e) => _vm.ApplySkin();
 
     private void OpenSkinFolder_Click(object sender, RoutedEventArgs e) => _vm.OpenSkinFolder();
 

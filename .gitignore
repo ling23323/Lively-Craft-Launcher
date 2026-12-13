@@ -17,13 +17,6 @@ shots/*.tmp
 .tmp-core-verify/
 .ref-bhl/
 
-# 旧版 Electron（存档，不参与构建）
-legacy/electron/node_modules/
-legacy/electron/dist/
-legacy/electron/dist-electron/
-legacy/electron/release/
-legacy/electron/.tmp/
-
 .DS_Store
 
 # 本地参考实现（1/ 下为 Axolotl / BlockHelm / LCML 的源码与程序，仅作对照参考）

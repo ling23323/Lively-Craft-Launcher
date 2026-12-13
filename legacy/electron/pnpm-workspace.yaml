@@ -1,7 +1,0 @@
-onlyBuiltDependencies:
-  - electron
-  - esbuild
-nodeLinker: hoisted
-shamefullyHoist: true
-minimumReleaseAgeExclude:
-  - electron@45.7.0

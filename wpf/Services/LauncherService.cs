@@ -189,7 +189,7 @@ public sealed class LauncherService
             token.ThrowIfCancellationRequested();
             bridged.Report(new InstallProgress { Stage = "checking", Detail = "准备版本目录", Percent = 1 });
             PrepareInstanceDir(instanceDir);
-            EnsureLanguage(instanceDir, _store.Settings.SyncGameLanguage);
+            EnsureLanguage(instance, instanceDir, _store.Settings.SyncGameLanguage);
             bridged.Report(new InstallProgress { Stage = "checking", Detail = "解析版本与加载器", Percent = 2 });
 
             var versionId = await _installer.PrepareLoaderAsync(
@@ -1248,28 +1248,6 @@ public sealed class LauncherService
         }
     }
 
-        public bool IsInstanceRunning(string instanceId)
-    {
-        if (string.IsNullOrWhiteSpace(instanceId)) return false;
-        lock (_runningInstances)
-        {
-            foreach (var pid in _runningInstances.Keys.ToList())
-            {
-                var alive = false;
-                try
-                {
-                    using var process = Process.GetProcessById(pid);
-                    alive = !process.HasExited;
-                }
-                catch
-                {
-                    /* 进程不存在 */
-                }
-                if (!alive) _runningInstances.Remove(pid);
-            }
-            return _runningInstances.ContainsValue(instanceId);
-        }
-    }
     /// <summary>
     /// 导入的版本目录名可能带加载器后缀（如「26.4-Fabric 0.20.1」）。加载器元数据查询需要纯游戏版本号，
     /// 这里提取第一个像版本号的部分（1.21.1 / 26.4 等）；没有则原样返回。
@@ -1602,18 +1580,24 @@ public sealed class LauncherService
     }
 
     /// <summary>已有 options.txt 但没有 lang 时，按系统语言补一行。</summary>
-    private static void EnsureLanguage(string instanceDir, bool syncSystemLanguage)
+    /// <summary>
+    /// 把 options.txt 的 lang 同步成系统语言。
+    /// 关键：非版本隔离的实例，游戏实际读取的是游戏根目录的 options.txt，而不是版本目录；
+    /// 旧实现只看版本目录，导致「启动游戏后语言没有同步」。
+    /// </summary>
+    private void EnsureLanguage(Instance instance, string instanceDir, bool syncSystemLanguage)
     {
         try
         {
-            var file = Path.Combine(instanceDir, "options.txt");
-            if (!File.Exists(file)) return;
-            var lines = File.ReadAllLines(file).ToList();
+            var target = ResolveOptionsFile(instance, instanceDir, mustExist: true);
+            if (target is null) return;
+            var lines = File.ReadAllLines(target).ToList();
             var desired = "lang:" + LocaleService.MinecraftLanguage();
             var index = lines.FindIndex(l => l.StartsWith("lang:", StringComparison.OrdinalIgnoreCase));
             if (!syncSystemLanguage)
             {
-                if (index < 0) File.AppendAllText(file, Environment.NewLine + desired + Environment.NewLine);
+                // 关闭同步时只在完全没有 lang 行时补一个默认值，不覆盖玩家自己的选择。
+                if (index < 0) File.AppendAllText(target, Environment.NewLine + desired + Environment.NewLine);
                 return;
             }
             if (index >= 0)
@@ -1625,21 +1609,49 @@ public sealed class LauncherService
             {
                 lines.Add(desired);
             }
-            File.WriteAllLines(file, lines);
+            File.WriteAllLines(target, lines);
+            AppServices.Log($"已同步游戏语言：{target} → {desired}");
         }
         catch
         {
-            /* ignore */
+            /* 同步失败不影响启动 */
         }
     }
 
-    private static void WriteOptionsIfMissing(Instance instance, string instanceDir)
+    /// <summary>
+    /// 找到该实例实际生效的 options.txt：版本目录优先；版本不隔离时回退游戏根目录。
+    /// <paramref name="mustExist"/> 为 true 时只返回已存在的文件（用于读取 / 原地修改）。
+    /// </summary>
+    private string? ResolveOptionsFile(Instance instance, string instanceDir, bool mustExist)
+    {
+        var candidates = new List<string> { Path.Combine(instanceDir, "options.txt") };
+        if (!instance.VersionIsolation)
+        {
+            try
+            {
+                candidates.Add(Path.Combine(Paths.GameDir(_store.Settings.GameDir), "options.txt"));
+            }
+            catch
+            {
+                /* 游戏目录非法时只用版本目录 */
+            }
+        }
+        foreach (var candidate in candidates)
+        {
+            if (File.Exists(candidate)) return candidate;
+        }
+        return mustExist ? null : candidates[0];
+    }
+
+    private void WriteOptionsIfMissing(Instance instance, string instanceDir)
     {
         try
         {
-            var file = Path.Combine(instanceDir, "options.txt");
-            if (File.Exists(file)) return;
-            File.WriteAllText(file,
+            var target = ResolveOptionsFile(instance, instanceDir, mustExist: false);
+            if (target is null || File.Exists(target)) return;
+            var dir = Path.GetDirectoryName(target);
+            if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
+            File.WriteAllText(target,
                 $"version:{instance.Version}{Environment.NewLine}lang:{LocaleService.MinecraftLanguage()}{Environment.NewLine}fov:85{Environment.NewLine}mouseSensitivity:0.54{Environment.NewLine}renderDistance:12{Environment.NewLine}",
                 Encoding.UTF8);
         }

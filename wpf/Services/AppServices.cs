@@ -37,7 +37,6 @@ public static class AppServices
     public static CurseForgeClient CurseForge { get; private set; } = null!;
     public static ServerPingService Ping { get; private set; } = null!;
     public static CrashAnalyzer Crash { get; private set; } = null!;
-    public static ServerService Server { get; private set; } = null!;
     public static BackupService Backups { get; private set; } = null!;
     public static LanDiscoveryService Lan { get; private set; } = null!;
     public static TunnelService Tunnel { get; private set; } = null!;
@@ -56,7 +55,6 @@ public static class AppServices
         JavaInstaller = new JavaInstaller();
         Ping = new ServerPingService();
         Crash = new CrashAnalyzer();
-        Server = new ServerService();
         Backups = new BackupService();
         Lan = new LanDiscoveryService();
         Tunnel = new TunnelService();

@@ -180,7 +180,7 @@ public static class ModpackUpdateService
     {
         if (!AppServices.CurseForge.HasApiKey)
         {
-            return Info(instance, false, false, "需要 CurseForge API Key：设置 → 社区");
+            return Info(instance, false, false, "需要 CurseForge API Key：设置 → 下载");
         }
 
         var projectId = instance.ModpackProjectId.Trim();

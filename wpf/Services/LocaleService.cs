@@ -5,15 +5,6 @@ namespace LivelyCraft.Services;
 /// <summary>跟随系统语言的本地化助手：启动器语言 + 游戏 language 代码。</summary>
 public static class LocaleService
 {
-    public static string SystemLanguageName => CultureInfo.CurrentUICulture.Name;
-
-    /// <summary>启动器语言（当前只区分中文/英文，界面文案以中文为主）。</summary>
-    public static string LauncherLanguage()
-    {
-        var name = CultureInfo.CurrentUICulture.Name;
-        return name.StartsWith("zh", StringComparison.OrdinalIgnoreCase) ? "zh-CN" : "en-US";
-    }
-
     /// <summary>Minecraft 的 language 代码（options.txt 里的 lang:xx_yy）。</summary>
     public static string MinecraftLanguage()
     {

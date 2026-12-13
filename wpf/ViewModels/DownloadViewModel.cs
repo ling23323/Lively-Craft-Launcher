@@ -164,6 +164,14 @@ public sealed class DownloadViewModel : PageVmBase
 
     public bool HasSearch => !string.IsNullOrWhiteSpace(SearchText);
 
+    /// <summary>
+    /// 列表顶部摘要：加载中由骨架区显示进度、失败时由错误卡片说明，这里只在列表可用时显示
+    /// 筛选后的数量与排序说明，避免同一句文案重复出现。
+    /// </summary>
+    public string ListSummary => IsLoading || HasListError || Versions.Count == 0
+        ? ""
+        : $"共 {Versions.Count} 个版本 · 按发布日期从新到旧";
+
     private static string NormalizeFilter(string? sub) => (sub ?? "").Trim().ToLowerInvariant() switch
     {
         "snapshot" or "snapshots" => "snapshot",
@@ -190,7 +198,7 @@ public sealed class DownloadViewModel : PageVmBase
         private set
         {
             if (!Set(ref _isLoading, value)) return;
-            Notify(nameof(ShowEmpty), nameof(ShowList), nameof(CanRetry), nameof(HasVersions));
+            Notify(nameof(ShowEmpty), nameof(ShowList), nameof(CanRetry), nameof(HasVersions), nameof(ListSummary));
         }
     }
 
@@ -288,7 +296,7 @@ public sealed class DownloadViewModel : PageVmBase
         private set
         {
             if (!Set(ref _listErrorText, value)) return;
-            Notify(nameof(HasListError), nameof(ShowEmpty), nameof(ShowList));
+            Notify(nameof(HasListError), nameof(ShowEmpty), nameof(ShowList), nameof(ListSummary));
         }
     }
 
@@ -311,7 +319,7 @@ public sealed class DownloadViewModel : PageVmBase
     };
 
     public string EmptyHint => HasSearch
-        ? "换个关键词，或切换分类后再试。"
+        ? "换个关键词，或清空搜索 / 切换分类后再试。"
         : _filter == "aprilfools"
             ? "换正式版 / 全部试试，或点击「刷新」重新获取版本清单。"
             : "点击「刷新」重新获取版本清单，或切换分类。";
@@ -466,7 +474,10 @@ public sealed class DownloadViewModel : PageVmBase
         {
             var list = await AppServices.Launcher.GetVersionsAsync("all", forceRefresh);
             _all.Clear();
-            var installedVersions = new HashSet<string>(_store.Instances.Select(i => i.Version), StringComparer.OrdinalIgnoreCase);
+            // 只有安装完成（ready）的实例才算「已安装」：失败 / 中断的实例仍允许从列表直接重装。
+            var installedVersions = new HashSet<string>(
+                _store.Instances.Where(i => IsReadyStatus(i.Status)).Select(i => i.Version),
+                StringComparer.OrdinalIgnoreCase);
             foreach (var version in list)
             {
                 if (string.IsNullOrWhiteSpace(version.Id)) continue;
@@ -480,6 +491,8 @@ public sealed class DownloadViewModel : PageVmBase
                     Installed = installedVersions.Contains(version.Id),
                 });
             }
+            // 兜底按发布日期倒序：manifest 一般已是最新在前，这里保证排序与列表标题「新的在上」一致。
+            _all.Sort((a, b) => string.CompareOrdinal(b.ReleaseTime, a.ReleaseTime));
             ApplyFilter();
             if (_all.Count == 0) StatusText = "版本清单为空，请点击「刷新」重试。";
         }
@@ -513,7 +526,7 @@ public sealed class DownloadViewModel : PageVmBase
         foreach (var row in _all)
         {
             if (!MatchFilter(row.Kind)) continue;
-            if (query.Length > 0 && row.Id.IndexOf(query, StringComparison.OrdinalIgnoreCase) < 0) continue;
+            if (query.Length > 0 && !MatchesSearch(row, query)) continue;
             Versions.Add(row);
         }
         if (keep is not null && Versions.Contains(keep))
@@ -524,7 +537,7 @@ public sealed class DownloadViewModel : PageVmBase
         {
             SelectedVersion = null;
         }
-        Notify(nameof(HasVersions), nameof(ShowEmpty), nameof(ShowList));
+        Notify(nameof(HasVersions), nameof(ShowEmpty), nameof(ShowList), nameof(ListSummary));
     }
 
     private bool MatchFilter(string kind)
@@ -540,6 +553,40 @@ public sealed class DownloadViewModel : PageVmBase
             "old" => kind is "old_alpha" or "old_beta",
             _ => showSnapshots || kind is "release" or "old_alpha" or "old_beta",
         };
+    }
+
+    // ---------- 搜索匹配 ----------
+
+    /// <summary>正式版的搜索别名（英文 + 中文）；中文类型名本身也会被 <see cref="VersionRow.TypeLabel"/> 命中。</summary>
+    private static readonly string[] ReleaseAliases = { "release", "stable", "正式" };
+
+    private static readonly string[] SnapshotAliases = { "snapshot", "snap", "快照" };
+
+    private static readonly string[] AprilFoolsAliases = { "april", "aprilfools", "愚人节" };
+
+    private static readonly string[] OldAliases = { "old", "beta", "alpha", "远古" };
+
+    /// <summary>
+    /// 搜索匹配：版本号包含关键词，或关键词命中该类型的别名（如「快照」「old」「愚人节」）。
+    /// 类型别名只对 2 个字符以上的关键词生效，避免输入单个字母时把所有版本都匹配出来。
+    /// </summary>
+    private static bool MatchesSearch(VersionRow row, string query)
+    {
+        if (row.Id.IndexOf(query, StringComparison.OrdinalIgnoreCase) >= 0) return true;
+        if (row.TypeLabel.IndexOf(query, StringComparison.OrdinalIgnoreCase) >= 0) return true;
+        if (query.Length < 2) return false;
+        var aliases = row.Kind switch
+        {
+            "release" => ReleaseAliases,
+            "snapshot" => SnapshotAliases,
+            "aprilfools" => AprilFoolsAliases,
+            _ => OldAliases,
+        };
+        foreach (var alias in aliases)
+        {
+            if (alias.IndexOf(query, StringComparison.OrdinalIgnoreCase) >= 0) return true;
+        }
+        return false;
     }
 
     // ---------- 版本分类规则 ----------
@@ -590,6 +637,35 @@ public sealed class DownloadViewModel : PageVmBase
     }
 
     // ---------- 安装 / 设为当前 ----------
+
+    /// <summary>
+    /// 版本行的「安装 / 打开」：未安装的版本直接按当前加载器开始安装；
+    /// 已安装的版本把对应实例设为当前版本并返回 true（页面据此跳到「版本」页）。
+    /// </summary>
+    public Task<bool> OpenOrInstallAsync(VersionRow? row)
+    {
+        if (row is null || IsLoading || IsInstalling) return Task.FromResult(false);
+        SelectedVersion = row;
+        if (row.Installed)
+        {
+            // 只有安装完成（ready）的实例才直接切过去；失败 / 安装中的实例重新走安装流程复用文件。
+            var instance = _store.Instances.FirstOrDefault(i =>
+                string.Equals(i.Version, row.Id, StringComparison.OrdinalIgnoreCase)
+                && IsReadyStatus(i.Status));
+            if (instance is not null)
+            {
+                _store.Data.ActiveInstanceId = instance.Id;
+                _store.Save();
+                StatusText = $"已把「{instance.Name}」设为当前版本。";
+                return Task.FromResult(true);
+            }
+        }
+        // 未安装：只选中版本并展开安装面板，让用户确认加载器、版本名与安装选项后再开始安装，
+        // 避免行内按钮用默认加载器（原版）一键装错。
+        StatusText = $"已选择 {row.Id}，请在右侧确认加载器与设置后点击「开始安装」。";
+        return Task.FromResult(false);
+    }
+
     public async Task InstallAsync()
     {
         if (IsInstalling) return;
@@ -881,7 +957,9 @@ public sealed class DownloadViewModel : PageVmBase
 
     private void RefreshInstalledFlags()
     {
-        var installed = new HashSet<string>(_store.Instances.Select(i => i.Version), StringComparer.OrdinalIgnoreCase);
+        var installed = new HashSet<string>(
+            _store.Instances.Where(i => IsReadyStatus(i.Status)).Select(i => i.Version),
+            StringComparer.OrdinalIgnoreCase);
         foreach (var row in _all)
         {
             row.Installed = installed.Contains(row.Id);

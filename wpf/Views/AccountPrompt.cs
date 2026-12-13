@@ -50,18 +50,6 @@ public static class AccountPrompt
         return account;
     }
 
-    /// <summary>
-    /// 同步版本（兼容旧调用点）：无法 await 的场景（同步事件处理器 / 旧插件式调用）退回旧的独立窗口选择器。
-    /// 新代码请改用 <see cref="EnsureAccountAsync"/>，否则不会使用内置模态层。
-    /// </summary>
-    [Obsolete("启动流程请改用 EnsureAccountAsync：内置模态层需要 await 等待用户完成选择。")]
-    public static Account? EnsureAccount(Store store, Window? owner)
-    {
-        if (store is null) return null;
-        if (store.ActiveAccount is { } existing) return existing;
-        return EnsureAccountWithWindow(store, owner);
-    }
-
     /// <summary>旧的独立窗口式选择器：只在没有主窗口 / 同步调用时使用。</summary>
     private static Account? EnsureAccountWithWindow(Store store, Window? owner)
     {

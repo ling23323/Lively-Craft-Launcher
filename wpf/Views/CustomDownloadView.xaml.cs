@@ -15,6 +15,9 @@ public partial class CustomDownloadView : UserControl
     private static readonly HttpClient Http = new() { Timeout = TimeSpan.FromMinutes(10) };
     private CancellationTokenSource? _cts;
 
+    /// <summary>最近一次成功下载保存到的目录；没有下载过时为空，供「打开文件夹」优先使用。</summary>
+    private string _lastSaveDir = "";
+
     public CustomDownloadView()
     {
         InitializeComponent();
@@ -96,6 +99,8 @@ public partial class CustomDownloadView : UserControl
             }
 
             File.Move(part, target, overwrite: true);
+            // 记录实际保存目录：文件名里带子目录时也以真实目录为准，供「打开文件夹」使用。
+            _lastSaveDir = Path.GetDirectoryName(target) ?? dir;
             Progress.Value = 100;
             StatusText.Text = "下载完成：" + target;
         }
@@ -121,8 +126,24 @@ public partial class CustomDownloadView : UserControl
 
     private void OpenFolder_Click(object sender, RoutedEventArgs e)
     {
-        var dir = DirBox.Text.Trim();
-        if (Directory.Exists(dir)) PageUi.OpenFolder(dir);
+        // 默认打开「最近一次下载保存到的文件夹」；还没下载过时回退到输入框里的保存目录。
+        var last = _lastSaveDir.Trim();
+        var dir = last.Length > 0 ? last : DirBox.Text.Trim();
+        if (dir.Length == 0)
+        {
+            StatusText.Text = "还没有下载过文件，也没有填写保存目录。";
+            return;
+        }
+        if (!Directory.Exists(dir))
+        {
+            // 目录被手动删除 / 移动 / 磁盘未就绪时明确提示，避免点了「打开文件夹」却没有任何反应。
+            StatusText.Text = last.Length > 0
+                ? "上次下载的文件夹已被删除或移动：" + dir
+                : "保存目录不存在：" + dir;
+            return;
+        }
+        PageUi.OpenFolder(dir);
+        StatusText.Text = "已打开：" + dir;
     }
 
     private void Close_Click(object sender, RoutedEventArgs e) => MainWindow.Current?.CloseModal(null);

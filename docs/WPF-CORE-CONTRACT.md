@@ -1,7 +1,8 @@
 # WPF 迁移 · 实现契约（core + pages）
 
 > **归档说明（2026-12-11，0.3.0）**：本文件是 Electron → WPF 迁移期间的接口契约，迁移已经完成，
-> 实现以 `wpf/` 下的代码为准（接口在迁移后也有扩展）。本文仅作历史参考，不再维护。
+> 实现以 `wpf/` 下的代码为准（接口在迁移后也有扩展）。本文仅作历史参考，不再维护；
+> 旧 Electron 源码存档已从仓库移除，当前实现只保留 `wpf/`。
 
 项目：`wpf/LivelyCraft.csproj`（net10.0-windows，UseWPF，SDK 在 `D:\dotnet-sdk`，命令 `D:\dotnet-sdk\dotnet.exe build wpf\LivelyCraft.csproj -c Release`）。
 

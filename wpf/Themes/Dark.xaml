@@ -26,7 +26,6 @@
     <Color x:Key="PurpleSoftColor">#24B99BFF</Color>
     <Color x:Key="HoverColor">#14FFFFFF</Color>
     <Color x:Key="PressedColor">#24FFFFFF</Color>
-    <Color x:Key="ShadowColor">#99000000</Color>
 
     <!-- 外观风格 / 预设 / 面板：ThemeService 会按「风格 / 面板不透明度 / 面板色调」重建 Panel* 与 Glass* 画刷 -->
     <Color x:Key="PanelColor">#21FFFFFF</Color>
@@ -63,7 +62,6 @@
     <SolidColorBrush x:Key="PurpleSoftBrush" Color="{StaticResource PurpleSoftColor}" />
     <SolidColorBrush x:Key="HoverBrush" Color="{StaticResource HoverColor}" />
     <SolidColorBrush x:Key="PressedBrush" Color="{StaticResource PressedColor}" />
-    <SolidColorBrush x:Key="ShadowBrush" Color="{StaticResource ShadowColor}" />
 
     <!-- 风格化面板画刷：运行时由 ThemeService 覆盖；这里是液态玻璃的静态兜底值 -->
     <SolidColorBrush x:Key="PanelBrush" Color="{StaticResource PanelColor}" />
@@ -71,15 +69,7 @@
     <SolidColorBrush x:Key="PanelStrongBrush" Color="{StaticResource PanelStrongColor}" />
     <SolidColorBrush x:Key="PanelOpacityStrongBrush" Color="{StaticResource PanelStrongColor}" />
     <SolidColorBrush x:Key="PanelBorderBrush" Color="{StaticResource PanelBorderColor}" />
-    <SolidColorBrush x:Key="PanelFlatBrush" Color="{StaticResource PanelFlatColor}" />
-    <SolidColorBrush x:Key="PanelFlatStrongBrush" Color="{StaticResource PanelFlatStrongColor}" />
     <SolidColorBrush x:Key="PanelFlatBorderBrush" Color="{StaticResource PanelFlatBorderColor}" />
-    <SolidColorBrush x:Key="WindowBgFlatBrush" Color="{StaticResource WindowBgFlatColor}" />
-
-    <LinearGradientBrush x:Key="GlassSheenBrush" StartPoint="0,0" EndPoint="1,1">
-        <GradientStop Color="#1AFFFFFF" Offset="0" />
-        <GradientStop Color="#00FFFFFF" Offset="0.55" />
-    </LinearGradientBrush>
 
     <SolidColorBrush x:Key="AccentGradientBrush" Color="{StaticResource AccentColor}" />
 </ResourceDictionary>

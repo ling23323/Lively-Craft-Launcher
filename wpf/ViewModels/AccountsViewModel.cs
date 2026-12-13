@@ -262,7 +262,12 @@ public sealed class AccountsViewModel : PageVmBase
         _ = dispatcher.BeginInvoke(new Action(ReloadAccounts));
     }
 
-        public void ReloadAccounts()
+    /// <summary>
+    /// 重建账户行并后台预热远程皮肤：微软账户的 SkinUrl、第三方账户登录时没取到的皮肤地址，
+    /// 都由 <see cref="AccountSkins.WarmAllAsync"/> 在后台解析 / 下载，完成后经 Updated 事件回 UI 线程
+    /// 再次调用本方法刷新头像（第三方账户与微软账户走同一条链路）。
+    /// </summary>
+    public void ReloadAccounts()
     {
         var activeId = _store.ActiveAccount?.Id;
         var rows = _store.Accounts
@@ -370,7 +375,8 @@ public sealed class AccountsViewModel : PageVmBase
 
     /// <summary>
     /// 不依赖页面版本的账户写入逻辑（启动时的「添加账户」提示等场景共用）。
-    /// 写入成功后新账户自动成为当前账户；返回给用户看的提示，参数无效时返回空串。
+    /// 写入成功后新账户自动成为当前账户，并立即后台预热皮肤（远程皮肤缓存 / 第三方皮肤补取）；
+    /// 返回给用户看的提示，参数无效时返回空串。
     /// </summary>
     public static string AddAccountToStore(Store store, Account account)
     {
@@ -399,6 +405,10 @@ public sealed class AccountsViewModel : PageVmBase
         store.Accounts.Add(account);
         store.Data.ActiveAccountId = account.Id;
         store.Save();
+
+        // 新账户的皮肤可能还是远程地址（微软 SkinUrl）或登录时没取到的第三方皮肤：
+        // 立即后台预热一次，不依赖账户页是否正好打开；第三方账户缺失的地址会在这里补取。
+        _ = AccountSkins.WarmAllAsync(store);
 
         return $"已添加{AccountTypeLabel(account.Type)}「{account.Name}」。";
     }
@@ -444,30 +454,6 @@ public sealed class AccountsViewModel : PageVmBase
         foreach (var row in rows) Skins.Add(row);
         SelectedSkin = rows.FirstOrDefault(r => r.FilePath == previous) ?? rows.FirstOrDefault();
         Notify(nameof(ShowSkinEmpty), nameof(SkinCountText), nameof(SkinsTabText), nameof(SummaryCountText));
-    }
-
-    public void ApplySkin()
-    {
-        var skin = SelectedSkin;
-        if (skin is null)
-        {
-            StatusText = "请先选择一张皮肤。";
-            return;
-        }
-        var account = _store.ActiveAccount;
-        if (account is null)
-        {
-            StatusText = "还没有账户，请先点右上角「＋ 添加账户」添加一个，再应用皮肤。";
-            return;
-        }
-
-        account.AvatarPath = skin.FilePath;
-        account.SkinPath = skin.FilePath;
-        _store.Save();
-        StatusText = $"已把「{skin.DisplayName}」设为「{account.Name}」的启动器头像。"
-                     + "（本地皮肤库只影响启动器内显示；上传到游戏内需要微软皮肤接口，当前未实现。）";
-        ReloadAccounts();
-        ReloadSkins();
     }
 
     public void OpenSkinFolder() => PageUi.OpenFolder(SkinsDirectory);
@@ -603,7 +589,7 @@ internal static class PageImages
         return _defaultHead;
     }
 
-        public static ImageSource? Load(string? path)
+    public static ImageSource? Load(string? path)
     {
         if (string.IsNullOrWhiteSpace(path)) return null;
         try

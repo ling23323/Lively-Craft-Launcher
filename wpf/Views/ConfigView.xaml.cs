@@ -34,8 +34,6 @@ public partial class ConfigView : UserControl
 
     private void Save_Click(object sender, RoutedEventArgs e) => _vm.Save();
 
-    private void SyncLanguage_Click(object sender, RoutedEventArgs e) => _vm.SyncSystemLanguage();
-
         private void Reload_Click(object sender, RoutedEventArgs e) => _vm.Load();
 
     private void Reset_Click(object sender, RoutedEventArgs e) => _vm.ResetDefaults();

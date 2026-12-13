@@ -189,7 +189,7 @@ public partial class HomeView : UserControl
     private void OpenSaves_Click(object sender, RoutedEventArgs e) => (Window.GetWindow(this) as MainWindow)?.NavigateTo("saves");
     private void OpenServers_Click(object sender, RoutedEventArgs e) => (Window.GetWindow(this) as MainWindow)?.NavigateTo("servers");
 
-    /// <summary>当前版本卡片里的游戏快捷入口：Tag 是游戏页面的分区 key（saves / servers / join / multi / server）。</summary>
+    /// <summary>当前版本卡片里的游戏快捷入口：Tag 是游戏页面的分区 key（saves / servers / join）。</summary>
     private void OpenGameEntry_Click(object sender, RoutedEventArgs e)
     {
         if (sender is not FrameworkElement { Tag: string key } || string.IsNullOrWhiteSpace(key)) return;

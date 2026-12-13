@@ -1,4 +1,5 @@
 using System.Collections.ObjectModel;
+using System.ComponentModel;
 using System.IO;
 using System.Windows;
 using System.Windows.Controls;
@@ -6,6 +7,7 @@ using System.Windows.Media.Imaging;
 using LivelyCraft.Models;
 using LivelyCraft.Services;
 using LivelyCraft.ViewModels;
+using ModUpdate = LivelyCraft.Services.ModrinthClient.ModUpdate;
 
 namespace LivelyCraft.Views;
 
@@ -44,6 +46,12 @@ public partial class InstanceSettingsView : UserControl
     /// <summary>当前分区：切页 / 刷新后保持不回到「概览」。</summary>
     private string _section = SectionOverview;
 
+    /// <summary>页面已加载：只有加载后才自动保存，避免构造 / 绑定阶段写盘。</summary>
+    private bool _pageLoaded;
+
+    /// <summary>挂载「主窗口关闭」钩子的宿主窗口（页面被 Shell 缓存复用时重新挂载）。</summary>
+    private Window? _hostWindow;
+
     public InstanceSettingsView(Store store)
     {
         InitializeComponent();
@@ -65,6 +73,10 @@ public partial class InstanceSettingsView : UserControl
 
         BindActiveInstance();
         ApplySection(_section, scrollToTop: false);
+
+        // 自动保存：离开分区 / 页面卸载 / 主窗口关闭时，把当前分区没保存的改动写回配置（不再有「保存」按钮）。
+        Loaded += InstanceSettingsView_Loaded;
+        Unloaded += InstanceSettingsView_Unloaded;
     }
 
     /// <summary>Shell 复用缓存的页面时重新读取活动版本与它最新的设置（版本可能已被删除 / 改名）。</summary>
@@ -72,6 +84,8 @@ public partial class InstanceSettingsView : UserControl
     {
         try
         {
+            // F5 / 重新进入缓存页面前，先把正在编辑的改动写回，避免被下面的重新绑定覆盖。
+            AutoSaveCurrentSection();
             _vm.RefreshFromStore();
             BindActiveInstance();
             ApplySection(_section, scrollToTop: false);
@@ -91,6 +105,9 @@ public partial class InstanceSettingsView : UserControl
     private void BindActiveInstance()
     {
         _instance = _store.ActiveInstance;
+
+        // 切换 / 刷新版本后，上一次检查到的更新属于旧版本：清空并隐藏更新区域，避免误更新别的版本。
+        ResetModUpdates();
 
         var hasInstance = _instance is not null;
         BodyRoot.Visibility = hasInstance ? Visibility.Visible : Visibility.Collapsed;
@@ -420,7 +437,52 @@ public partial class InstanceSettingsView : UserControl
 
     private void Section_Click(object sender, RoutedEventArgs e)
     {
-        if (sender is FrameworkElement { Tag: string key }) ApplySection(key, scrollToTop: true);
+        if (sender is not FrameworkElement { Tag: string key }) return;
+        // 自动保存：离开当前分区前先把「设置 / 修改」里没保存的改动写回（替代原来的保存按钮）。
+        AutoSaveCurrentSection();
+        ApplySection(key, scrollToTop: true);
+    }
+
+    /* ==================== 自动保存 ==================== */
+
+    /// <summary>页面显示后才允许自动保存；同时挂上主窗口关闭钩子（页面被 Shell 缓存复用时重新挂载）。</summary>
+    private void InstanceSettingsView_Loaded(object sender, RoutedEventArgs e)
+    {
+        _pageLoaded = true;
+        var window = Window.GetWindow(this);
+        if (window is null || ReferenceEquals(window, _hostWindow)) return;
+        DetachWindowHook();
+        _hostWindow = window;
+        window.Closing += Window_Closing;
+    }
+
+    /// <summary>页面卸载（切页 / 返回 / 关窗）：先把当前分区没来得及保存的改动写回，再解除窗口钩子。</summary>
+    private void InstanceSettingsView_Unloaded(object sender, RoutedEventArgs e)
+    {
+        AutoSaveCurrentSection();
+        _pageLoaded = false;
+        DetachWindowHook();
+    }
+
+    private void DetachWindowHook()
+    {
+        if (_hostWindow is not null) _hostWindow.Closing -= Window_Closing;
+        _hostWindow = null;
+    }
+
+    /// <summary>主窗口关闭：页面不一定会收到 Unloaded，这里再兜底保存一次（没有改动时不会写盘）。</summary>
+    private void Window_Closing(object? sender, CancelEventArgs e) => AutoSaveCurrentSection();
+
+    /// <summary>
+    /// 自动保存当前分区：只有「设置」「修改」两个分区有可编辑字段。
+    /// 切分区 / 页面卸载 / 窗口关闭 / F5 刷新都走这里，保证离开时不会丢改动；
+    /// 页面未加载（构造 / 绑定阶段）时直接返回，绝不写盘。
+    /// </summary>
+    private void AutoSaveCurrentSection()
+    {
+        if (!_pageLoaded || _instance is null) return;
+        if (_section == SectionSettings) AutoSaveInstanceSettings();
+        else if (_section == SectionModify) AutoSaveBasicInfo();
     }
 
     private void Back_Click(object sender, RoutedEventArgs e)
@@ -443,10 +505,6 @@ public partial class InstanceSettingsView : UserControl
         if (!string.IsNullOrWhiteSpace(folder)) dir = Path.Combine(dir, folder);
         PageUi.OpenFolder(dir);
     }
-
-    /// <summary>「游戏截图」：跳到「游戏 → 游戏截图」页，浏览所有版本（含本版本）的截图。</summary>
-    private void OpenScreenshotsPage_Click(object sender, RoutedEventArgs e)
-        => (Window.GetWindow(this) as MainWindow)?.NavigateTo("screenshots");
 
     /* ==================== 设置 ==================== */
 
@@ -476,27 +534,69 @@ public partial class InstanceSettingsView : UserControl
         (Window.GetWindow(this) as MainWindow)?.NavigateTo("mod");
     }
 
-        private void SaveInstanceSettings_Click(object sender, RoutedEventArgs e)
+    /// <summary>
+    /// 自动保存「设置」分区（内存 / Java / 加载器 / JVM 与游戏参数）。
+    /// 没有实际改动时直接返回，避免切分区 / 关窗口时反复写盘、刷状态提示。
+    /// </summary>
+    private void AutoSaveInstanceSettings()
     {
         if (_instance is null) return;
-        // 「0」与留空等价：都表示跟随全局内存设置（界面提示里是这么写的）。
-        if (string.Equals((_vm.InstanceMemoryText ?? "").Trim(), "0", StringComparison.Ordinal))
+        if (!HasPendingInstanceSettings()) return;
+        try
         {
-            _vm.InstanceMemoryText = "";
+            // 「0」与留空等价：都表示跟随全局内存设置（界面提示里是这么写的）。
+            if (string.Equals((_vm.InstanceMemoryText ?? "").Trim(), "0", StringComparison.Ordinal))
+            {
+                _vm.InstanceMemoryText = "";
+            }
+
+            _vm.SaveInstanceSettings();
+            if (!string.IsNullOrWhiteSpace(_vm.ErrorText)) return;
+
+            _vm.Selected?.Refresh();
+            _instance = _store.ActiveInstance;
+            if (_instance is not null)
+            {
+                HeaderNameText.Text = string.IsNullOrWhiteSpace(_instance.Name) ? "未命名版本" : _instance.Name;
+                HeaderMetaText.Text = HeaderMetaTextOf(_instance);
+                BindOverview(_instance);
+            }
+            AppServices.NotifySettingsChanged();
         }
-
-        _vm.SaveInstanceSettings();
-        if (!string.IsNullOrWhiteSpace(_vm.ErrorText)) return;
-
-        _vm.Selected?.Refresh();
-        _instance = _store.ActiveInstance;
-        if (_instance is not null)
+        catch (Exception ex)
         {
-            HeaderNameText.Text = string.IsNullOrWhiteSpace(_instance.Name) ? "未命名版本" : _instance.Name;
-            HeaderMetaText.Text = HeaderMetaTextOf(_instance);
-            BindOverview(_instance);
+            // 自动保存发生在切页 / 关窗过程中：失败只记日志，不要把异常抛进页面切换。
+            AppServices.Log("自动保存版本设置失败：" + ex);
         }
-        AppServices.NotifySettingsChanged();
+    }
+
+    /// <summary>「设置」分区是否有未保存的改动（只看界面上可编辑的字段）。</summary>
+    private bool HasPendingInstanceSettings()
+    {
+        var instance = _instance;
+        if (instance is null) return false;
+
+        // 内存：「0」与留空都表示跟随全局，比较时统一当成空串。
+        var memory = (instance.MemoryMb?.ToString() ?? "").Trim();
+        var vmMemory = (_vm.InstanceMemoryText ?? "").Trim();
+        if (vmMemory == "0") vmMemory = "";
+        if (!string.Equals(memory, vmMemory, StringComparison.Ordinal)) return true;
+
+        if (!string.Equals((instance.JavaPath ?? "").Trim(), (_vm.InstanceJavaPath ?? "").Trim(),
+                StringComparison.Ordinal)) return true;
+        if (!string.Equals((instance.JvmArgs ?? "").Trim(), (_vm.InstanceJvmArgs ?? "").Trim(),
+                StringComparison.Ordinal)) return true;
+        if (!string.Equals((instance.GameArgs ?? "").Trim(), (_vm.InstanceGameArgs ?? "").Trim(),
+                StringComparison.Ordinal)) return true;
+
+        var instanceLoader = string.IsNullOrWhiteSpace(instance.Loader) ? "vanilla" : instance.Loader.Trim().ToLowerInvariant();
+        var vmLoader = string.IsNullOrWhiteSpace(_vm.InstanceLoader) ? "vanilla" : _vm.InstanceLoader.Trim().ToLowerInvariant();
+        if (!string.Equals(instanceLoader, vmLoader, StringComparison.Ordinal)) return true;
+
+        // 原版忽略加载器版本（保存时会清空），只有非原版才比较。
+        return !string.Equals(instanceLoader, "vanilla", StringComparison.Ordinal)
+               && !string.Equals((instance.LoaderVersion ?? "").Trim(), (_vm.InstanceLoaderVersion ?? "").Trim(),
+                   StringComparison.Ordinal);
     }
 
     private void ResetInstanceSettings_Click(object sender, RoutedEventArgs e)
@@ -559,39 +659,64 @@ public partial class InstanceSettingsView : UserControl
         AppServices.NotifySettingsChanged();
     }
 
-    private void SaveBasicInfo_Click(object sender, RoutedEventArgs e)
+    /// <summary>
+    /// 自动保存「修改」分区（名称 / 描述 / 收藏）：切换分区或离开本页时调用。
+    /// 名称不合法（为空 / 含非法字符 / 重名）时只在分区里显示错误，不写盘；重命名只改显示名，不移动版本目录。
+    /// </summary>
+    private void AutoSaveBasicInfo()
     {
         if (_instance is null) return;
+        if (!HasPendingBasicInfo()) return;
+        try
+        {
+            var name = (EditNameBox.Text ?? "").Trim();
+            var nameError = PageUi.InstanceNameError(name);
+            if (nameError.Length > 0)
+            {
+                SetEditStatus(nameError, isError: true);
+                return;
+            }
 
+            // 重名会让版本列表 / 收藏页难以区分，这里直接拒绝（大小写不敏感）。
+            var duplicate = _store.Instances.FirstOrDefault(item =>
+                !ReferenceEquals(item, _instance)
+                && string.Equals(item.Name, name, StringComparison.OrdinalIgnoreCase));
+            if (duplicate is not null)
+            {
+                SetEditStatus("已经有一个同名版本了，请换一个名称。", isError: true);
+                return;
+            }
+
+            _instance.Name = name;
+            _instance.Description = (EditDescriptionBox.Text ?? "").Trim();
+            _instance.Favorite = FavoriteSwitch.IsChecked == true;
+            _store.Save();
+
+            // 版本名同时出现在页头、标题栏与侧边栏：Reload 刷新列表，NotifySettingsChanged 刷新 Shell。
+            _vm.Selected?.Refresh();
+            _vm.Reload();
+            BindActiveInstance();
+            SetEditStatus("版本信息已保存。", isError: false);
+            AppServices.NotifySettingsChanged();
+        }
+        catch (Exception ex)
+        {
+            // 自动保存发生在切页 / 关窗过程中：失败只记日志，不要把异常抛进页面切换。
+            AppServices.Log("自动保存版本信息失败：" + ex);
+        }
+    }
+
+    /// <summary>「修改」分区是否有未保存的改动（名称 / 描述 / 收藏）。</summary>
+    private bool HasPendingBasicInfo()
+    {
+        var instance = _instance;
+        if (instance is null) return false;
         var name = (EditNameBox.Text ?? "").Trim();
-        var nameError = PageUi.InstanceNameError(name);
-        if (nameError.Length > 0)
-        {
-            SetEditStatus(nameError, isError: true);
-            return;
-        }
-
-        // 重名会让版本列表 / 收藏页难以区分，这里直接拒绝（大小写不敏感）。
-        var duplicate = _store.Instances.FirstOrDefault(item =>
-            !ReferenceEquals(item, _instance)
-            && string.Equals(item.Name, name, StringComparison.OrdinalIgnoreCase));
-        if (duplicate is not null)
-        {
-            SetEditStatus("已经有一个同名版本了，请换一个名称。", isError: true);
-            return;
-        }
-
-        _instance.Name = name;
-        _instance.Description = (EditDescriptionBox.Text ?? "").Trim();
-        _instance.Favorite = FavoriteSwitch.IsChecked == true;
-        _store.Save();
-
-        // 版本名同时出现在页头、标题栏与侧边栏：Reload 刷新列表，NotifySettingsChanged 刷新 Shell。
-        _vm.Selected?.Refresh();
-        _vm.Reload();
-        BindActiveInstance();
-        SetEditStatus("版本信息已保存。", isError: false);
-        AppServices.NotifySettingsChanged();
+        var description = (EditDescriptionBox.Text ?? "").Trim();
+        var favorite = FavoriteSwitch.IsChecked == true;
+        return !string.Equals((instance.Name ?? "").Trim(), name, StringComparison.Ordinal)
+               || !string.Equals((instance.Description ?? "").Trim(), description, StringComparison.Ordinal)
+               || instance.Favorite != favorite;
     }
 
     private void SetEditStatus(string message, bool isError)
@@ -735,6 +860,208 @@ public partial class InstanceSettingsView : UserControl
         }
     }
 
+    /* ==================== 模组更新（Modrinth） ==================== */
+
+    /// <summary>最近一次「检查更新」得到的可更新模组；null 表示还没查过。</summary>
+    private List<ModUpdate>? _modUpdates;
+
+    /// <summary>检查 / 更新进行中的防重入标记：串行替换文件，避免同时写同一个 mods 目录。</summary>
+    private bool _modUpdateBusy;
+
+    /// <summary>在 Modrinth 上按 SHA1 查一遍 mods 目录里的模组，结果显示到「可更新的模组」区域。</summary>
+    private async void CheckModUpdates_Click(object sender, RoutedEventArgs e)
+    {
+        if (_modUpdateBusy) return;
+        var instance = _instance;
+        if (instance is null)
+        {
+            _vm.ShowStatus("当前没有选中版本，无法检查模组更新。");
+            return;
+        }
+
+        var modsDir = Path.Combine(PageUi.InstanceDir(_store, instance), "mods");
+        if (!Directory.Exists(modsDir))
+        {
+            // 没有 mods 目录就不发请求：提示先装模组，结果区保持隐藏。
+            ResetModUpdates();
+            _vm.ShowStatus("这个版本还没有 mods 文件夹，先把模组放进 mods 目录再检查更新。");
+            return;
+        }
+
+        // 原版 / 未指定加载器时不按加载器过滤（原版没有模组生态），交给 Modrinth 按游戏版本匹配。
+        var loader = string.IsNullOrWhiteSpace(instance.Loader)
+                     || string.Equals(instance.Loader, "vanilla", StringComparison.OrdinalIgnoreCase)
+            ? null
+            : instance.Loader;
+
+        SetModUpdateBusy(true);
+        _vm.ShowStatus("正在检查模组更新…");
+        try
+        {
+            // CheckUpdatesAsync 会对每个 jar 算 SHA1（同步 IO），放到后台线程避免检查时界面卡顿。
+            var updates = await Task.Run(() => AppServices.Modrinth.CheckUpdatesAsync(
+                modsDir, instance.Version, loader, _store.Settings.ModUpdateChannel));
+
+            // 等待期间切换了版本：这一批结果已经过时，直接丢弃，不覆盖新版本的界面。
+            if (!ReferenceEquals(_instance, instance)) return;
+
+            _modUpdates = updates;
+            BindModUpdates();
+            _vm.ShowStatus(updates.Count == 0
+                ? "所有模组已是最新版本"
+                : $"发现 {updates.Count} 个可更新的模组");
+        }
+        catch (Exception ex)
+        {
+            // CheckUpdatesAsync 内部已吞掉网络异常；这里兜底，避免 async void 把异常抛给 UI 线程。
+            AppServices.Log("检查模组更新失败：" + ex);
+            _modUpdates = null;
+            BindModUpdates();
+            _vm.ShowStatus("检查模组更新失败：" + ex.Message);
+        }
+        finally
+        {
+            SetModUpdateBusy(false);
+        }
+    }
+
+    /// <summary>单个模组更新：确认后下载并替换旧文件，成功则从结果列表里移除。</summary>
+    private async void ApplyModUpdate_Click(object sender, RoutedEventArgs e)
+    {
+        if (_modUpdateBusy) return;
+        if (sender is not FrameworkElement { Tag: ModUpdate update }) return;
+        if (!MessageDialog.Confirm(Owner, "更新模组",
+                $"更新「{update.FileName}」到 {update.Version}？\n会下载新版本并替换旧文件；旧文件被占用时保留。",
+                "更新", "取消"))
+        {
+            return;
+        }
+
+        SetModUpdateBusy(true);
+        _vm.ShowStatus($"正在更新 {update.FileName}…");
+        try
+        {
+            var ok = await AppServices.Modrinth.ApplyUpdateAsync(update);
+            if (!ok)
+            {
+                _vm.ShowStatus($"更新 {update.FileName} 失败，详见启动器日志");
+                return;
+            }
+
+            _modUpdates?.Remove(update);
+            BindModUpdates();
+            _vm.LoadMods();
+            UpdateModsState();
+            _vm.ShowStatus($"已更新 {update.FileName}");
+        }
+        catch (Exception ex)
+        {
+            // ApplyUpdateAsync 内部已捕获下载 / 校验异常；这里只兜底 UI 线程。
+            AppServices.Log($"更新模组失败（{update.FileName}）：{ex}");
+            _vm.ShowStatus("更新模组失败：" + ex.Message);
+        }
+        finally
+        {
+            SetModUpdateBusy(false);
+        }
+    }
+
+    /// <summary>全部更新：串行逐个替换，单个失败不中断后面的模组，最后汇报成功 / 失败数量。</summary>
+    private async void ApplyAllModUpdates_Click(object sender, RoutedEventArgs e)
+    {
+        if (_modUpdateBusy) return;
+        var pending = _modUpdates?.ToList();
+        if (pending is null || pending.Count == 0) return;
+        if (!MessageDialog.Confirm(Owner, "更新全部模组",
+                $"依次更新 {pending.Count} 个模组？\n会逐个下载并替换旧文件，期间不要关闭启动器。",
+                "全部更新", "取消"))
+        {
+            return;
+        }
+
+        SetModUpdateBusy(true);
+        var succeeded = 0;
+        var failed = 0;
+        try
+        {
+            foreach (var update in pending)
+            {
+                _vm.ShowStatus($"正在更新 {update.FileName}（{succeeded + failed + 1}/{pending.Count}）…");
+                bool ok;
+                try
+                {
+                    ok = await AppServices.Modrinth.ApplyUpdateAsync(update);
+                }
+                catch (Exception ex)
+                {
+                    // 单个模组出错不影响后面的：记日志后按失败计数。
+                    AppServices.Log($"更新模组失败（{update.FileName}）：{ex}");
+                    ok = false;
+                }
+
+                if (ok)
+                {
+                    succeeded++;
+                    _modUpdates?.Remove(update);
+                }
+                else
+                {
+                    failed++;
+                }
+                // 每处理完一个就重绑一次，失败的行留在列表里方便重试。
+                BindModUpdates();
+            }
+
+            _vm.LoadMods();
+            UpdateModsState();
+            _vm.ShowStatus($"已更新 {succeeded} 个，失败 {failed} 个");
+        }
+        catch (Exception ex)
+        {
+            AppServices.Log("批量更新模组失败：" + ex);
+            _vm.ShowStatus("批量更新模组失败：" + ex.Message);
+        }
+        finally
+        {
+            SetModUpdateBusy(false);
+        }
+    }
+
+    /// <summary>「关闭」按钮：只隐藏更新结果区域，不删除任何文件。</summary>
+    private void CloseModUpdates_Click(object sender, RoutedEventArgs e)
+    {
+        ModUpdatesCard.Visibility = Visibility.Collapsed;
+    }
+
+    /// <summary>重新绑定更新结果列表：List 不是可观察集合，先清空 ItemsSource 再赋回同一实例。</summary>
+    private void BindModUpdates()
+    {
+        var updates = _modUpdates ?? new List<ModUpdate>();
+        ModUpdatesList.ItemsSource = null;
+        ModUpdatesList.ItemsSource = updates;
+        ModUpdatesSummary.Text = $"{updates.Count} 个";
+        // 没有结果（或已全部更新完）时整块收起，界面回到「只有 Mod 列表」的干净状态。
+        ModUpdatesCard.Visibility = updates.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    /// <summary>清空更新结果并收起区域；切换版本 / 没有 mods 目录时调用。</summary>
+    private void ResetModUpdates()
+    {
+        _modUpdates = null;
+        ModUpdatesList.ItemsSource = null;
+        ModUpdatesSummary.Text = string.Empty;
+        ModUpdatesCard.Visibility = Visibility.Collapsed;
+    }
+
+    /// <summary>检查 / 更新期间禁用相关按钮，防止并发请求或重复点击造成文件互相覆盖。</summary>
+    private void SetModUpdateBusy(bool busy)
+    {
+        _modUpdateBusy = busy;
+        CheckModUpdatesButton.IsEnabled = !busy;
+        ApplyAllModUpdatesButton.IsEnabled = !busy;
+        ModUpdatesList.IsEnabled = !busy;
+    }
+
     /* ==================== 截图（从工具页移过来，只看本地目录） ==================== */
 
     /// <summary>切到截图分区时扫描一次；目录不可读只提示并记日志，不把异常抛到切页动画里。</summary>
@@ -798,7 +1125,7 @@ public partial class InstanceSettingsView : UserControl
         ScreenshotStatus.Text = errors.Count == 0
             ? (_screenshotAll.Count == 0
                 ? "还没有截图：进入游戏后按 F2 截图，截图会出现在这里。"
-                : "统计完成；点「打开游戏截图页」可以放大浏览与删除截图。")
+                : "统计完成；到「游戏 → 游戏截图」页可以放大浏览与删除截图。")
             : "部分截图目录读取失败：" + string.Join("；", errors);
     }
 

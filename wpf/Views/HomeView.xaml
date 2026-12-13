@@ -123,7 +123,7 @@
                                 Margin="0,10,0,0" HorizontalAlignment="Left" Click="OpenInstance_Click"
                                 Visibility="{Binding HasNoInstance, Converter={StaticResource BoolToVisibility}}" />
 
-                        <!-- 游戏快捷入口（单人存档 / 服务器列表 / 联机 / 多开 / 开服）：
+                        <!-- 游戏快捷入口（单人存档 / 服务器列表 / 联机）：
                              可在 设置 → 外观 → 主页布局 里整体隐藏，单个入口受 设置 → 外观 → 主页入口 控制 -->
                         <WrapPanel Margin="0,12,0,0"
                                    Visibility="{Binding ShowGameEntryPanel, Converter={StaticResource BoolToVisibility}}">
@@ -139,10 +139,6 @@
                                     Height="28" Padding="10,0" FontSize="11.5" Margin="0,0,6,6"
                                     Click="OpenGameEntry_Click"
                                     Visibility="{Binding ShowJoinEntry, Converter={StaticResource BoolToVisibility}}" />
-                            <Button Content="开服" Tag="server" Style="{StaticResource GhostButton}"
-                                    Height="28" Padding="10,0" FontSize="11.5" Margin="0,0,6,6"
-                                    Click="OpenGameEntry_Click"
-                                    Visibility="{Binding ShowServerEntry, Converter={StaticResource BoolToVisibility}}" />
                         </WrapPanel>
                     </StackPanel>
                 </Border>
@@ -326,27 +322,6 @@
                                    FontWeight="Bold" HorizontalAlignment="Center" VerticalAlignment="Center" />
                         <Border CornerRadius="10" ClipToBounds="True">
                             <Image Source="{Binding AccountAvatar}" Stretch="UniformToFill" RenderOptions.BitmapScalingMode="NearestNeighbor" />
-                        </Border>
-                        <!-- 没有账户时悬停出现的「+」角标：只有鼠标进入整张账户卡片时才显示 -->
-                        <Border Width="16" Height="16" CornerRadius="8"
-                                HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="0,0,-2,-2"
-                                Background="{DynamicResource AccentGradientBrush}"
-                                BorderBrush="{DynamicResource GlassStrongBrush}" BorderThickness="1"
-                                IsHitTestVisible="False">
-                            <Border.Style>
-                                <Style TargetType="Border">
-                                    <Setter Property="Opacity" Value="0" />
-                                    <Setter Property="Visibility"
-                                            Value="{Binding HasNoAccount, Converter={StaticResource BoolToVisibility}}" />
-                                    <Style.Triggers>
-                                        <DataTrigger Binding="{Binding IsMouseOver, ElementName=AccountCard}" Value="True">
-                                            <Setter Property="Opacity" Value="1" />
-                                        </DataTrigger>
-                                    </Style.Triggers>
-                                </Style>
-                            </Border.Style>
-                            <TextBlock Text="+" Foreground="White" FontSize="11" FontWeight="Bold"
-                                       HorizontalAlignment="Center" VerticalAlignment="Center" Margin="0,-1,0,0" />
                         </Border>
                     </Grid>
                 </Border>

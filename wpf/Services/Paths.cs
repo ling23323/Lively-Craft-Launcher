@@ -205,16 +205,6 @@ public static class Paths
         return true;
     }
 
-    /// <summary>
-    /// 规范化版本号 / 版本标识：去掉首尾空白后再做安全校验。
-    /// 返回空串表示不可用，调用方应据此拒绝继续拼路径。
-    /// </summary>
-    public static string NormalizeSafeVersionId(string? id)
-    {
-        var text = (id ?? "").Trim();
-        return IsSafeVersionId(text) ? text : "";
-    }
-
     public static void EnsureCreated()
     {
         foreach (var dir in new[] { Root, CacheDir, MetaDir, LogsDir, AssetDir })

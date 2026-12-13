@@ -417,7 +417,6 @@ public sealed class MojangClient
 
     /* ---------------- 平台与规则 ---------------- */
 
-    public static bool IsWindows => RuntimeInformation.IsOSPlatform(OSPlatform.Windows);
     public static bool IsArm64 => RuntimeInformation.ProcessArchitecture == Architecture.Arm64;
 
     public static string CurrentOs()

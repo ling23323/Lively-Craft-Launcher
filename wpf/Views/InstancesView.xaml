@@ -286,7 +286,6 @@
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="Auto" />
                     <ColumnDefinition Width="*" />
-                    <ColumnDefinition Width="Auto" />
                 </Grid.ColumnDefinitions>
                 <TextBlock Text="{Binding NoticeIcon}" FontSize="12" FontWeight="Bold" Margin="0,0,8,0"
                            VerticalAlignment="Top">
@@ -303,9 +302,6 @@
                 </TextBlock>
                 <TextBlock Grid.Column="1" Text="{Binding NoticeText}" Style="{StaticResource BodyText}"
                            Foreground="{DynamicResource TextBrush}" TextWrapping="Wrap" VerticalAlignment="Center" />
-                <Button Grid.Column="2" Content="✕" Style="{StaticResource GhostButton}" Width="26" Height="26"
-                        Padding="0" FontSize="11" Margin="8,0,0,0" VerticalAlignment="Center"
-                        ToolTip="关闭提示" Click="DismissNotice_Click" />
             </Grid>
         </Border>
 
@@ -320,7 +316,7 @@
                     </Grid.ColumnDefinitions>
                     <TextBlock Text="游戏目录" Style="{StaticResource CaptionText}" VerticalAlignment="Center" />
                     <ComboBox x:Name="GameDirCombo" Grid.Column="1" Style="{StaticResource GlassComboBox}" Height="30"
-                              Margin="10,0,12,0" MaxWidth="420" HorizontalAlignment="Left"
+                              Margin="10,0,12,0" MaxWidth="420" MinWidth="320" HorizontalAlignment="Left"
                               ItemsSource="{Binding GameDirOptions}"
                               SelectedItem="{Binding SelectedGameDir, Mode=TwoWay}"
                               ToolTip="{Binding SelectedGameDir.Path}">
@@ -330,6 +326,49 @@
                                            ToolTip="{Binding Path}" />
                             </DataTemplate>
                         </ComboBox.ItemTemplate>
+                        <!-- 下拉项行尾的 ✕：移除这一条目录记录（只删记录，不删文件），至少保留一个目录。
+                             放在 ItemContainerStyle 而不是 ItemTemplate：选中框（收起状态）用的是
+                             SelectionBoxItemTemplate，不会套用容器模板，因此 ✕ 只出现在下拉项里。
+                             这样可避开「选中框被 ComboBox 的 ToggleButton（ClickMode=Press）包住、
+                             里面的按钮点击被外层抢走 / 顺带展开下拉」的坑。 -->
+                        <ComboBox.ItemContainerStyle>
+                            <Style TargetType="ComboBoxItem" BasedOn="{StaticResource GlassComboBoxItem}">
+                                <Setter Property="Template">
+                                    <Setter.Value>
+                                        <ControlTemplate TargetType="ComboBoxItem">
+                                            <Border x:Name="bd" CornerRadius="8" Background="Transparent"
+                                                    Padding="{TemplateBinding Padding}">
+                                                <Grid>
+                                                    <Grid.ColumnDefinitions>
+                                                        <ColumnDefinition Width="*" />
+                                                        <ColumnDefinition Width="Auto" />
+                                                    </Grid.ColumnDefinitions>
+                                                    <TextBlock Text="{Binding Path}" TextTrimming="CharacterEllipsis"
+                                                               FontSize="11.5" VerticalAlignment="Center"
+                                                               ToolTip="{Binding Path}" />
+                                                    <Button Grid.Column="1" Content="✕" Style="{StaticResource GhostButton}"
+                                                            Width="20" Height="20" Padding="0" FontSize="10"
+                                                            Margin="8,0,0,0" VerticalAlignment="Center" Tag="{Binding}"
+                                                            IsEnabled="{Binding CanRemove}" Click="RemoveGameDir_Click"
+                                                            ToolTip="从列表移除这个游戏目录记录（只删记录，不删文件）" />
+                                                </Grid>
+                                            </Border>
+                                            <ControlTemplate.Triggers>
+                                                <Trigger Property="IsMouseOver" Value="True">
+                                                    <Setter TargetName="bd" Property="Background"
+                                                            Value="{DynamicResource HoverBrush}" />
+                                                </Trigger>
+                                                <Trigger Property="IsSelected" Value="True">
+                                                    <Setter TargetName="bd" Property="Background"
+                                                            Value="{DynamicResource AccentSoftBrush}" />
+                                                    <Setter Property="Foreground" Value="{DynamicResource AccentTextBrush}" />
+                                                </Trigger>
+                                            </ControlTemplate.Triggers>
+                                        </ControlTemplate>
+                                    </Setter.Value>
+                                </Setter>
+                            </Style>
+                        </ComboBox.ItemContainerStyle>
                     </ComboBox>
                     <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
                         <Button Content="添加游戏目录…" Style="{StaticResource SecondaryButton}" Height="28" Padding="10,0"
@@ -417,11 +456,12 @@
                              VirtualizingPanel.VirtualizationMode="Recycling"
                              ScrollViewer.CanContentScroll="True"
                              SelectionMode="Extended" SelectionChanged="InstanceList_SelectionChanged"
-                        PreviewMouseLeftButtonUp="InstanceList_PreviewMouseLeftButtonUp"
-                        MouseDoubleClick="InstanceList_MouseDoubleClick"
-                             PreviewKeyDown="InstanceList_PreviewKeyDown"
-                             ItemsSource="{Binding Instances}" SelectedItem="{Binding Selected, Mode=TwoWay}"
-                             Visibility="{Binding ShowEmpty, Converter={StaticResource NotBoolToVisibility}}">
+                         PreviewMouseLeftButtonUp="InstanceList_PreviewMouseLeftButtonUp"
+                         MouseDoubleClick="InstanceList_MouseDoubleClick"
+                              ContextMenuOpening="InstanceList_ContextMenuOpening"
+                              PreviewKeyDown="InstanceList_PreviewKeyDown"
+                              ItemsSource="{Binding Instances}" SelectedItem="{Binding Selected, Mode=TwoWay}"
+                              Visibility="{Binding ShowEmpty, Converter={StaticResource NotBoolToVisibility}}">
                         <ListBox.GroupStyle>
                             <GroupStyle>
                                 <GroupStyle.HeaderTemplate>
@@ -446,7 +486,29 @@
                         </ListBox.GroupStyle>
                         <ListBox.ItemTemplate>
                             <DataTemplate>
-                                <Grid>
+                                <Grid ToolTip="右键：启动 / 目录 / 备份 / 克隆 / 导出">
+                                    <!-- 版本行右键菜单：每个菜单项用 Tag 携带当前行；列表开启虚拟化 + 容器回收后
+                                         DataTemplate 里的 ContextMenu 可能继承到旧行数据，由
+                                         InstanceList_ContextMenuOpening 显式对齐（与下载页的做法一致）。 -->
+                                    <Grid.ContextMenu>
+                                        <ContextMenu>
+                                            <MenuItem Header="启动游戏" Tag="{Binding}" Click="RowLaunch_Click" />
+                                            <MenuItem Header="设为当前版本" Tag="{Binding}" Click="RowSetActive_Click" />
+                                            <Separator />
+                                            <MenuItem Header="打开版本目录" Tag="{Binding}" Click="RowOpenFolder_Click" />
+                                            <MenuItem Header="打开 Mod 目录" Tag="{Binding}" Click="RowOpenModsFolder_Click" />
+                                            <Separator />
+                                            <MenuItem Header="备份当前版本" Tag="{Binding}" Click="RowBackup_Click" />
+                                            <MenuItem Header="克隆版本" Tag="{Binding}" Click="RowClone_Click"
+                                                      IsEnabled="{Binding CanClone}"
+                                                      ToolTip="{Binding CloneHint}"
+                                                      ToolTipService.ShowOnDisabled="True" />
+                                            <MenuItem Header="导出整合包" Tag="{Binding}" Click="RowExportModpack_Click" />
+                                            <Separator />
+                                            <MenuItem Header="删除（不删文件）" Tag="{Binding}" Click="RowDelete_Click"
+                                                      Foreground="{DynamicResource RedBrush}" />
+                                        </ContextMenu>
+                                    </Grid.ContextMenu>
                                     <Grid.ColumnDefinitions>
                                         <ColumnDefinition Width="Auto" />
                                         <ColumnDefinition Width="*" />

@@ -208,14 +208,12 @@
                                     <Grid>
                                         <TextBlock Text="快捷方式" Style="{StaticResource H2Text}" FontSize="13"
                                                    VerticalAlignment="Center" />
-                                        <TextBlock Text="前四项打开对应文件夹（不存在时先创建）"
+                                        <TextBlock Text="前三项打开对应文件夹（不存在时先创建）"
                                                    Style="{StaticResource CaptionText}"
                                                    HorizontalAlignment="Right" VerticalAlignment="Center" />
                                     </Grid>
                                     <Grid Margin="0,10,0,0">
                                         <Grid.ColumnDefinitions>
-                                            <ColumnDefinition Width="*" />
-                                            <ColumnDefinition Width="*" />
                                             <ColumnDefinition Width="*" />
                                             <ColumnDefinition Width="*" />
                                             <ColumnDefinition Width="*" />
@@ -225,11 +223,7 @@
                                         <Button Grid.Column="1" Content="存档文件夹" Style="{StaticResource SecondaryButton}"
                                                 Height="34" Margin="2,0,2,0" Tag="saves" Click="OpenFolder_Click" />
                                         <Button Grid.Column="2" Content="Mod 文件夹" Style="{StaticResource SecondaryButton}"
-                                                Height="34" Margin="2,0,2,0" Tag="mods" Click="OpenFolder_Click" />
-                                        <Button Grid.Column="3" Content="截图文件夹" Style="{StaticResource SecondaryButton}"
-                                                Height="34" Margin="2,0,2,0"
-                                                ToolTip="打开当前版本目录下的 screenshots 文件夹"
-                                                Tag="screenshots" Click="OpenFolder_Click" />
+                                                Height="34" Margin="2,0,0,0" Tag="mods" Click="OpenFolder_Click" />
                                     </Grid>
                                 </StackPanel>
                             </Border>
@@ -277,38 +271,30 @@
                                     <TextBlock Text="{Binding DetectedJavaHint}" Style="{StaticResource CaptionText}"
                                                Margin="0,4,0,0" TextTrimming="CharacterEllipsis"
                                                ToolTip="{Binding DetectedJavaHint}" />
-                                    <TextBlock Text="加载器与加载器版本" Style="{StaticResource CaptionText}"
+                                    <TextBlock Text="加载器" Style="{StaticResource CaptionText}"
                                                Margin="0,12,0,0" />
-                                    <Grid Margin="0,5,0,0">
-                                        <Grid.ColumnDefinitions>
-                                            <ColumnDefinition Width="110" />
-                                            <ColumnDefinition Width="*" />
-                                        </Grid.ColumnDefinitions>
-                                        <ItemsControl ItemsSource="{Binding InstanceLoaderOptions}" Margin="0,0,8,0">
-                                            <ItemsControl.ItemTemplate>
-                                                <DataTemplate>
-                                                    <Button Style="{StaticResource GhostButton}" Height="28" Margin="0,0,0,4"
-                                                            Padding="8,0" HorizontalContentAlignment="Stretch"
-                                                            Tag="{Binding Key}" Click="SelectInstanceLoader_Click">
-                                                        <Grid>
-                                                            <Grid.ColumnDefinitions>
-                                                                <ColumnDefinition Width="*" />
-                                                                <ColumnDefinition Width="Auto" />
-                                                            </Grid.ColumnDefinitions>
-                                                            <TextBlock Text="{Binding Label}" VerticalAlignment="Center" />
-                                                            <TextBlock Grid.Column="1" Text="›" FontSize="14" VerticalAlignment="Center"
-                                                                       Foreground="{DynamicResource FaintBrush}" />
-                                                        </Grid>
-                                                    </Button>
-                                                </DataTemplate>
-                                            </ItemsControl.ItemTemplate>
-                                        </ItemsControl>
-                                        <TextBox Grid.Column="1" Style="{StaticResource GlassTextBox}" Height="30"
-                                                 Margin="8,0,0,0"
-                                                 Text="{Binding InstanceLoaderVersion, UpdateSourceTrigger=PropertyChanged}"
-                                                 ToolTip="留空自动选择最新版本；原版忽略此项" />
-                                    </Grid>
-                                    <TextBlock Text="修改加载器只保存设置；如需真正切换，请到下载页重新安装对应加载器的版本。" 
+                                    <ItemsControl ItemsSource="{Binding InstanceLoaderOptions}" Margin="0,5,0,0">
+                                        <ItemsControl.ItemsPanel>
+                                            <ItemsPanelTemplate>
+                                                <WrapPanel />
+                                            </ItemsPanelTemplate>
+                                        </ItemsControl.ItemsPanel>
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate>
+                                                <Button Style="{StaticResource GhostButton}" Height="28" Margin="0,0,6,6"
+                                                        Padding="10,0" Tag="{Binding Key}"
+                                                        Click="SelectInstanceLoader_Click" ToolTip="{Binding Label}">
+                                                    <TextBlock Text="{Binding Label}" VerticalAlignment="Center" />
+                                                </Button>
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+                                    <TextBlock Text="加载器版本（留空自动选择；原版忽略）" Style="{StaticResource CaptionText}"
+                                               Margin="0,6,0,0" />
+                                    <TextBox Style="{StaticResource GlassTextBox}" Height="30" Margin="0,5,0,0"
+                                             Text="{Binding InstanceLoaderVersion, UpdateSourceTrigger=PropertyChanged}"
+                                             ToolTip="留空自动选择最新版本；原版忽略此项" />
+                                    <TextBlock Text="修改加载器只保存设置；如需真正切换，请到下载页重新安装对应加载器的版本。"
                                                Style="{StaticResource CaptionText}" Margin="0,4,0,0" TextWrapping="Wrap" />
 
                                     <TextBlock Text="JVM 参数（留空跟随全局）" Style="{StaticResource CaptionText}"
@@ -323,36 +309,19 @@
                                              Text="{Binding InstanceGameArgs, UpdateSourceTrigger=PropertyChanged}"
                                              ToolTip="例如 -fullscreen" />
 
-                                    <Grid Margin="0,12,0,0">
-                                        <Grid.ColumnDefinitions>
-                                            <ColumnDefinition Width="*" />
-                                            <ColumnDefinition Width="Auto" />
-                                        </Grid.ColumnDefinitions>
-                                        <StackPanel>
-                                            <TextBlock Text="版本隔离（独立版本目录）" Style="{StaticResource BodyText}"
-                                                       Foreground="{DynamicResource TextBrush}" />
-                                            <TextBlock Text="{Binding VersionIsolationHint}"
-                                                       Style="{StaticResource CaptionText}" Margin="0,2,0,0"
-                                                       TextWrapping="Wrap" />
-                                        </StackPanel>
-                                        <ToggleButton Grid.Column="1" Style="{StaticResource Switch}"
-                                                      VerticalAlignment="Center"
-                                                      IsChecked="{Binding InstanceVersionIsolation, Mode=TwoWay}"
-                                                      ToolTip="开启后使用独立目录；关闭后与游戏根目录共用 mods 与存档" />
-                                    </Grid>
-
+                                    <!-- 版本隔离不再在界面上提供切换：保存时沿用配置里已有的值（只删 UI，不动 Models/Services） -->
                                     <Grid Margin="0,14,0,0">
                                         <Grid.ColumnDefinitions>
                                             <ColumnDefinition Width="Auto" />
-                                            <ColumnDefinition Width="Auto" />
                                             <ColumnDefinition Width="*" />
                                         </Grid.ColumnDefinitions>
-                                        <Button Content="保存设置" Style="{StaticResource PrimaryButton}" Height="34"
-                                                MinWidth="110" Click="SaveInstanceSettings_Click" />
-                                        <Button Grid.Column="1" Content="恢复跟随全局" Style="{StaticResource GhostButton}"
-                                                Height="34" Padding="12,0" Margin="8,0,0,0"
+                                        <Button Content="恢复跟随全局" Style="{StaticResource GhostButton}"
+                                                Height="34" Padding="12,0"
                                                 ToolTip="清空内存 / Java / 参数，恢复跟随全局配置（不影响版本目录）"
                                                 Click="ResetInstanceSettings_Click" />
+                                        <TextBlock Grid.Column="1" Text="修改会自动保存：切换到其它分区或离开本页时写回配置。"
+                                                   Style="{StaticResource CaptionText}" VerticalAlignment="Center"
+                                                   Margin="10,0,0,0" TextWrapping="Wrap" />
                                     </Grid>
                                 </StackPanel>
                             </Border>
@@ -443,12 +412,9 @@
                                                       Style="{StaticResource Switch}" VerticalAlignment="Center" />
                                     </Grid>
 
-                                    <TextBlock Text="重命名只改显示名，不会移动已经生成的版本目录。"
+                                    <TextBlock Text="重命名只改显示名，不会移动已经生成的版本目录。名称、描述与收藏会自动保存：切换到其它分区或离开本页时写回。"
                                                Style="{StaticResource CaptionText}" TextWrapping="Wrap"
                                                Margin="0,10,0,0" />
-                                    <Button Content="保存修改" Style="{StaticResource PrimaryButton}" Height="34"
-                                            MinWidth="110" HorizontalAlignment="Left" Margin="0,12,0,0"
-                                            Click="SaveBasicInfo_Click" />
                                     <TextBlock x:Name="EditStatusText" Style="{StaticResource MutedText}"
                                                Margin="0,8,0,0" TextWrapping="Wrap"
                                                Foreground="{DynamicResource MutedBrush}" />
@@ -473,6 +439,11 @@
                                                     Padding="10,0" Margin="6,0,0,0"
                                                     ToolTip="检查缺失前置、重复/冲突模组与加载器不匹配"
                                                     Click="CheckConflicts_Click" />
+                                            <Button x:Name="CheckModUpdatesButton" Content="检查更新"
+                                                    Style="{StaticResource GhostButton}" Height="26"
+                                                    Padding="10,0" Margin="6,0,0,0"
+                                                    ToolTip="按设置里的更新通道向 Modrinth 查询，列出有新版本的模组"
+                                                    Click="CheckModUpdates_Click" />
                                             <Button Content="下载模组" Style="{StaticResource SecondaryButton}" Height="28" Padding="10,0"
                                     Margin="0,0,8,0" Click="OpenModDownload_Click" ToolTip="到下载页搜索模组，自动按当前加载器筛选" />
                             <Button Content="打开 Mod 文件夹" Style="{StaticResource GhostButton}"
@@ -576,6 +547,107 @@
                                 </StackPanel>
                             </Border>
 
+                            <!-- 模组更新：点「检查更新」并且确实有更新后才显示，默认收起不占版面 -->
+                            <Border x:Name="ModUpdatesCard" Style="{StaticResource CardTight}" Margin="0,12,0,0"
+                                    Visibility="Collapsed">
+                                <StackPanel>
+                                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                        <TextBlock Text="可更新的模组" Style="{StaticResource H2Text}" FontSize="13"
+                                                   VerticalAlignment="Center" />
+                                        <TextBlock x:Name="ModUpdatesSummary" Style="{StaticResource CaptionText}"
+                                                   Margin="8,0,0,0" VerticalAlignment="Center" />
+                                    </StackPanel>
+                                    <TextBlock Text="只显示 Modrinth 上能查到新版本的模组；更新会下载新文件并替换旧 jar，文件名可能随作者的新命名变化。"
+                                               Style="{StaticResource CaptionText}" TextWrapping="Wrap" Margin="0,8,0,0" />
+                                    <ItemsControl x:Name="ModUpdatesList" Margin="0,4,0,0">
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate>
+                                                <!-- 与上面 Mod 列表同样的紧凑行：12px、文件名过长时省略 -->
+                                                <Grid Margin="0,4,0,4">
+                                                    <Grid.ColumnDefinitions>
+                                                        <ColumnDefinition Width="*" />
+                                                        <ColumnDefinition Width="Auto" />
+                                                    </Grid.ColumnDefinitions>
+                                                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                                        <TextBlock Text="{Binding FileName}" FontSize="12"
+                                                                   Foreground="{DynamicResource TextBrush}"
+                                                                   VerticalAlignment="Center"
+                                                                   TextTrimming="CharacterEllipsis" MaxWidth="300"
+                                                                   ToolTip="{Binding FilePath}" />
+                                                        <TextBlock Text="→" Style="{StaticResource CaptionText}"
+                                                                   Margin="8,0,0,0" VerticalAlignment="Center" />
+                                                        <TextBlock Text="{Binding Version}" FontSize="12"
+                                                                   Foreground="{DynamicResource TextBrush}"
+                                                                   Margin="8,0,0,0" VerticalAlignment="Center"
+                                                                   TextTrimming="CharacterEllipsis" MaxWidth="180"
+                                                                   ToolTip="{Binding Version}" />
+                                                        <!-- 版本类型徽标：release / beta / alpha 用现有主题里的柔色徽标区分 -->
+                                                        <Border Margin="8,0,0,0">
+                                                            <Border.Style>
+                                                                <Style TargetType="Border"
+                                                                       BasedOn="{StaticResource Badge}">
+                                                                    <Style.Triggers>
+                                                                        <DataTrigger Binding="{Binding VersionType}" Value="release">
+                                                                            <Setter Property="Background"
+                                                                                    Value="{DynamicResource GreenSoftBrush}" />
+                                                                            <Setter Property="TextElement.Foreground"
+                                                                                    Value="{DynamicResource GreenBrush}" />
+                                                                        </DataTrigger>
+                                                                        <DataTrigger Binding="{Binding VersionType}" Value="beta">
+                                                                            <Setter Property="Background"
+                                                                                    Value="{DynamicResource BlueSoftBrush}" />
+                                                                            <Setter Property="TextElement.Foreground"
+                                                                                    Value="{DynamicResource BlueBrush}" />
+                                                                        </DataTrigger>
+                                                                        <DataTrigger Binding="{Binding VersionType}" Value="alpha">
+                                                                            <Setter Property="Background"
+                                                                                    Value="{DynamicResource PurpleSoftBrush}" />
+                                                                            <Setter Property="TextElement.Foreground"
+                                                                                    Value="{DynamicResource PurpleBrush}" />
+                                                                        </DataTrigger>
+                                                                    </Style.Triggers>
+                                                                </Style>
+                                                            </Border.Style>
+                                                            <TextBlock>
+                                                                <TextBlock.Style>
+                                                                    <Style TargetType="TextBlock">
+                                                                        <Setter Property="Text" Value="正式版" />
+                                                                        <Style.Triggers>
+                                                                            <DataTrigger Binding="{Binding VersionType}" Value="beta">
+                                                                                <Setter Property="Text" Value="测试版" />
+                                                                            </DataTrigger>
+                                                                            <DataTrigger Binding="{Binding VersionType}" Value="alpha">
+                                                                                <Setter Property="Text" Value="Alpha" />
+                                                                            </DataTrigger>
+                                                                        </Style.Triggers>
+                                                                    </Style>
+                                                                </TextBlock.Style>
+                                                            </TextBlock>
+                                                        </Border>
+                                                    </StackPanel>
+                                                    <Button Grid.Column="1" Content="更新"
+                                                            Style="{StaticResource GhostButton}" Height="24"
+                                                            Padding="8,0" Margin="6,0,0,0"
+                                                            Tag="{Binding}" Click="ApplyModUpdate_Click"
+                                                            ToolTip="下载新版本并替换旧文件" />
+                                                </Grid>
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+                                    <!-- 底部操作：全部更新 / 关闭（关闭只隐藏区域，不动文件） -->
+                                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,10,0,0">
+                                        <Button x:Name="ApplyAllModUpdatesButton" Content="全部更新"
+                                                Style="{StaticResource SecondaryButton}" Height="26" Padding="10,0"
+                                                Click="ApplyAllModUpdates_Click"
+                                                ToolTip="按列表顺序逐个下载并替换旧文件；单个失败不会中断后面的更新" />
+                                        <Button x:Name="CloseModUpdatesButton" Content="关闭"
+                                                Style="{StaticResource GhostButton}" Height="26" Padding="10,0"
+                                                Margin="6,0,0,0" Click="CloseModUpdates_Click"
+                                                ToolTip="只隐藏这个区域，不会删除任何文件" />
+                                    </StackPanel>
+                                </StackPanel>
+                            </Border>
+
                             <!-- 模组汉化（CFPA）：一键下载与当前游戏版本匹配的语言包，并写进 options.txt 自动启用 -->
                             <Border Style="{StaticResource CardTight}" Margin="0,12,0,0">
                                 <StackPanel>
@@ -619,10 +691,8 @@
                                                        Style="{StaticResource CaptionText}" Margin="0,4,0,0" TextWrapping="Wrap" />
                                         </StackPanel>
                                         <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Top">
-                                            <Button Content="打开游戏截图页" Style="{StaticResource PrimaryButton}" Height="30"
-                                                    Padding="12,0" Click="OpenScreenshotsPage_Click" />
                                             <Button Content="打开截图目录" Style="{StaticResource GhostButton}" Height="30"
-                                                    Padding="10,0" Margin="8,0,0,0" Click="OpenScreenshotsFolder_Click" />
+                                                    Padding="10,0" Click="OpenScreenshotsFolder_Click" />
                                             <Button Content="刷新" Style="{StaticResource GhostButton}" Height="30"
                                                     Padding="10,0" Margin="4,0,0,0" Click="RescanScreenshots_Click" />
                                         </StackPanel>

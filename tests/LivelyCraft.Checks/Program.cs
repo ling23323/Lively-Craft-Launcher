@@ -331,43 +331,6 @@ var cfpaMd5Only = new List<string>
 Check("CFPA 只会选中 .zip 不会选中 .md5",
     ModLanguagePackService.PickAsset(cfpaMd5Only, "1.20.1", fabric: true) is null);
 
-/* ---------------- 服务端核心（Paper / Purpur）纯逻辑 ---------------- */
-
-CheckEqual("服务端核心归一化 paper", "paper", ServerCoreService.Normalize("  PAPER "));
-CheckEqual("服务端核心归一化 purpur", "purpur", ServerCoreService.Normalize("Purpur"));
-CheckEqual("服务端核心非法值回退 vanilla", "vanilla", ServerCoreService.Normalize("spigot"));
-CheckEqual("服务端核心空值回退 vanilla", "vanilla", ServerCoreService.Normalize(null));
-CheckEqual("服务端核心标签 paper", "Paper（插件服）", ServerCoreService.LabelOf("paper"));
-CheckEqual("服务端核心标签 purpur", "Purpur（插件服，功能更多）", ServerCoreService.LabelOf("purpur"));
-CheckEqual("Paper 构建地址", "https://fill.papermc.io/v3/projects/paper/versions/1.20.1/builds/latest",
-    ServerCoreService.PaperLatestBuildUrl("1.20.1"));
-CheckEqual("Purpur 版本地址", "https://api.purpurmc.org/v2/purpur/1.20.1",
-    ServerCoreService.PurpurVersionUrl("1.20.1"));
-CheckEqual("Purpur 构建元数据地址", "https://api.purpurmc.org/v2/purpur/1.20.1/2062",
-    ServerCoreService.PurpurBuildUrl("1.20.1", "2062"));
-CheckEqual("Purpur 下载地址", "https://api.purpurmc.org/v2/purpur/1.20.1/2062/download",
-    ServerCoreService.BuildDownloadUrl("purpur", "1.20.1", "2062") ?? "");
-Check("Paper 不需要走 Purpur 下载地址", ServerCoreService.BuildDownloadUrl("paper", "1.20.1", "65") is null);
-
-const string paperJson = """
-{"id":65,"channel":"ALPHA","downloads":{"server:default":{"name":"paper-26.4-65.jar","size":55685146,
-"checksums":{"sha256":"f0904dab9d0c12cf3880fb95021337aa1a0d58ac77c3474c14b7df60d17b414f"},
-"url":"https://fill-data.papermc.io/v1/objects/f09/paper-26.4-65.jar"}}}
-""";
-var paper = ServerCoreService.ParsePaperLatest(paperJson, "26.4");
-Check("Paper 解析出下载地址", paper?.Url.EndsWith("paper-26.4-65.jar", StringComparison.Ordinal) == true, paper?.Url ?? "");
-Check("Paper 解析出 sha256", paper?.Sha256?.StartsWith("f0904dab", StringComparison.Ordinal) == true);
-Check("Paper 解析出大小", paper?.Size == 55685146);
-Check("Paper 解析出 Label", paper?.Label?.Contains("build 65", StringComparison.Ordinal) == true, paper?.Label ?? "");
-Check("Paper 非法 JSON 返回 null", ServerCoreService.ParsePaperLatest("not json", "1.20.1") is null);
-
-const string purpurVersionJson = """{"project":"purpur","version":"1.20.1","builds":{"latest":"2062","all":["2061","2062"]}}""";
-CheckEqual("Purpur 解析最新构建", "2062", ServerCoreService.ParsePurpurLatestBuild(purpurVersionJson) ?? "");
-const string purpurBuildJson = """{"project":"purpur","version":"1.20.1","build":"2062","result":"SUCCESS","md5":"2c071380a9af615bff0997a6f11f6d7b","metadata":{"type":"experimental"}}""";
-var purpurMeta = ServerCoreService.ParsePurpurBuildMeta(purpurBuildJson);
-CheckEqual("Purpur 解析 md5", "2c071380a9af615bff0997a6f11f6d7b", purpurMeta.Md5 ?? "");
-CheckEqual("Purpur 解析渠道", "experimental", purpurMeta.Type ?? "");
-
 /* ---------------- JVM 参数预设 ---------------- */
 
 var aikarFlags = LauncherService.JvmPresetArguments("Aikar（性能优化）");
@@ -444,6 +407,41 @@ var noKeyUpdate = await ModpackUpdateService.CheckAsync(
     new Instance { Name = "CF", Version = "1.20.1", ModpackSource = "curseforge", ModpackProjectId = "1" });
 Check("CurseForge 无 Key 给出引导",
     !noKeyUpdate.CanCheck && noKeyUpdate.Message.Contains("API Key", StringComparison.Ordinal), noKeyUpdate.Message);
+
+/* ---------------- 服务器 SRV（DoH JSON）解析 ---------------- */
+
+const string srvJson = """
+{"Status":0,"Answer":[{"name":"_minecraft._tcp.mcawa.xin.","type":33,"TTL":600,"data":"0 5 24694 x.sjcmc.cn."}]}
+""";
+var srv = ServerPingService.ParseSrvJson(srvJson);
+Check("SRV 解析目标主机", srv?.Target == "x.sjcmc.cn", srv?.Target ?? "(null)");
+Check("SRV 解析端口", srv?.Port == 24694, srv?.Port.ToString() ?? "(null)");
+Check("SRV 无答案返回 null", ServerPingService.ParseSrvJson("""{"Status":3}""") is null);
+Check("SRV 非法 JSON 返回 null", ServerPingService.ParseSrvJson("not json") is null);
+Check("SRV 忽略非 SRV 记录", ServerPingService.ParseSrvJson("""{"Answer":[{"type":1,"data":"1.2.3.4"}]}""") is null);
+Check("SRV 端口越界返回 null",
+    ServerPingService.ParseSrvJson("""{"Answer":[{"type":33,"data":"0 5 70000 example.com."}]}""") is null);
+
+/* ---------------- 游戏语言代码 ---------------- */
+
+var mcLang = LocaleService.MinecraftLanguage();
+Check("Minecraft 语言代码格式正确", mcLang.Length >= 4 && mcLang.Contains('_') && mcLang.All(c => char.IsLower(c) || c == '_'), mcLang);
+
+/* ---------------- 第三方（Yggdrasil）皮肤 textures 解析 ---------------- */
+
+string Base64Of(string json) => Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes(json));
+var skinValue = Base64Of("""{"timestamp":1700000000000,"profileId":"abc","profileName":"Steve","textures":{"SKIN":{"url":"https://littleskin.cn/textures/skin.png"},"CAPE":{"url":"https://littleskin.cn/textures/cape.png"}}}""");
+Check("textures 解析成功", YggdrasilAuth.TryParseTextureValue(skinValue, out var skinUrl, out var capeUrl), "");
+CheckEqual("textures 解析 SKIN", "https://littleskin.cn/textures/skin.png", skinUrl ?? "");
+CheckEqual("textures 解析 CAPE", "https://littleskin.cn/textures/cape.png", capeUrl ?? "");
+// 缺 padding 的 base64（LittleSkin 偶尔不带 =）
+var noPadding = skinValue.TrimEnd('=');
+Check("textures 容忍缺失 padding", YggdrasilAuth.TryParseTextureValue(noPadding, out var skinNoPad, out _) && skinNoPad == skinUrl);
+Check("textures 非法 base64 返回 false", !YggdrasilAuth.TryParseTextureValue("这不是 base64", out _, out _));
+Check("textures 非法 JSON 返回 false", !YggdrasilAuth.TryParseTextureValue(Base64Of("not json"), out _, out _));
+Check("textures 非 http 地址被忽略",
+    !YggdrasilAuth.TryParseTextureValue(Base64Of("""{"textures":{"SKIN":{"url":"ftp://x/y.png"}}}"""), out _, out _));
+Check("textures 空字符串返回 false", !YggdrasilAuth.TryParseTextureValue("", out _, out _));
 
 /* ---------------- 结果 ---------------- */
 

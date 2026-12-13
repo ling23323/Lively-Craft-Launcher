@@ -1,5 +1,4 @@
 using System.Collections.ObjectModel;
-using System.Diagnostics;
 using System.IO;
 using System.Windows;
 using LivelyCraft.Models;
@@ -57,7 +56,7 @@ public sealed class GameDirOption : PageVmBase
     /// 是否允许从列表移除这一条记录（至少保留一个目录）。
     /// 视图里下拉框每一行的 ✕ 直接绑定它：ComboBox 的弹出层是独立的视觉树，
     /// RelativeSource AncestorType=UserControl 在弹出层里不一定找得到外层的 DataContext，
-    /// 所以把「能否移除」放在条目自身上，选中框和下拉项都能正确显示禁用状态。
+    /// 所以把「能否移除」放在条目自身上，下拉项里的 ✕ 才能正确显示禁用状态。
     /// </summary>
     public bool CanRemove
     {
@@ -109,6 +108,14 @@ public sealed class InstanceRow : PageVmBase
     public bool Favorite => Instance.Favorite;
     public string FavoriteGlyph => Instance.Favorite ? "★" : "☆";
     public string FavoriteActionText => Instance.Favorite ? "取消收藏" : "收藏";
+
+    /// <summary>只有开启版本隔离的版本才有独立目录可克隆（右键菜单据此禁用「克隆版本」）。</summary>
+    public bool CanClone => Instance.VersionIsolation;
+
+    /// <summary>右键菜单「克隆版本」的提示：共享目录的版本说明为什么不能克隆。</summary>
+    public string CloneHint => CanClone
+        ? "复制这个版本的全部文件，生成一个独立副本"
+        : "该版本与游戏根目录共享，不能安全克隆；请先开启版本隔离";
 
     /// <summary>是否是 OptiFine 版本（版本设置里会显示手动安装提示）。</summary>
     public bool IsOptiFine => IsOptiFineLoader(Instance.Loader);
@@ -305,7 +312,7 @@ public sealed class InstancesViewModel : PageVmBase
     /// <summary>当前游戏目录（.minecraft）的绝对路径（= 列表里高亮的目录）。</summary>
     public string GameDirPath => CanonicalGameDir(_store.Settings.GameDir);
 
-    /// <summary>当前选中的游戏目录；切换后主页 / 下载安装 / 开服等页面继续使用主目录。</summary>
+    /// <summary>当前选中的游戏目录；切换后主页 / 下载安装等页面继续使用主目录。</summary>
     public GameDirOption? SelectedGameDir
     {
         get => _selectedGameDir;
@@ -529,7 +536,7 @@ public sealed class InstancesViewModel : PageVmBase
         Notify(nameof(NoticeWarning), nameof(NoticeIcon));
     }
 
-    /// <summary>收起页面顶部的内联提示（自动消失 / 点 ✕ 时由视图层调用）。</summary>
+    /// <summary>收起页面顶部的内联提示（5 秒计时器到点后由视图层调用）。</summary>
     public void ClearNotice() => NoticeText = "";
 
     // ---------- 列表 ----------
@@ -768,262 +775,6 @@ public sealed class InstancesViewModel : PageVmBase
         StatusText = failed == 0
             ? $"已{action} {changed} 个模组。"
             : $"已{action} {changed} 个模组，失败 {failed} 个（可能被游戏占用）。";
-    }
-
-    /* ---------------- 本地内容批量操作 ---------------- */
-
-    /// <summary>「全部启用」：把所有 *.disabled 改回原文件名后刷新列表。</summary>
-    public void EnableAllContent()
-    {
-        var dir = EnsureContentDirOrReport();
-        if (dir is null) return;
-
-        try
-        {
-            var changed = 0;
-            var failed = 0;
-            foreach (var file in ContentFiles(dir, ContentExtensions))
-            {
-                var name = System.IO.Path.GetFileName(file);
-                if (!name.EndsWith(".disabled", StringComparison.OrdinalIgnoreCase)) continue;
-                try
-                {
-                    System.IO.File.Move(file, System.IO.Path.Combine(dir, name[..^".disabled".Length]), overwrite: true);
-                    changed++;
-                }
-                catch (Exception ex)
-                {
-                    failed++;
-                    AppServices.Log($"启用内容失败：{name} - {ex.Message}");
-                }
-            }
-            ApplyBulkResult("启用", changed, failed, "没有需要启用的内容。");
-        }
-        catch (Exception ex)
-        {
-            ErrorText = "全部启用失败：" + ex.Message;
-        }
-    }
-
-    /// <summary>「全部禁用」：把所有已启用的内容改名成 *.disabled 后刷新列表。</summary>
-    public void DisableAllContent()
-    {
-        var dir = EnsureContentDirOrReport();
-        if (dir is null) return;
-
-        try
-        {
-            var changed = 0;
-            var failed = 0;
-            foreach (var file in ContentFiles(dir, ContentExtensions))
-            {
-                var name = System.IO.Path.GetFileName(file);
-                if (name.EndsWith(".disabled", StringComparison.OrdinalIgnoreCase)) continue;
-                try
-                {
-                    System.IO.File.Move(file, file + ".disabled", overwrite: true);
-                    changed++;
-                }
-                catch (Exception ex)
-                {
-                    failed++;
-                    AppServices.Log($"禁用内容失败：{name} - {ex.Message}");
-                }
-            }
-            ApplyBulkResult("禁用", changed, failed, "没有需要禁用的内容。");
-        }
-        catch (Exception ex)
-        {
-            ErrorText = "全部禁用失败：" + ex.Message;
-        }
-    }
-
-    /// <summary>「清理禁用项」：确认后永久删除当前内容目录里的 *.disabled 文件。</summary>
-    public void CleanDisabledContent()
-    {
-        var dir = EnsureContentDirOrReport();
-        if (dir is null) return;
-
-        List<string> files;
-        try
-        {
-            files = System.IO.Directory.EnumerateFiles(dir)
-                .Where(file => file.EndsWith(".disabled", StringComparison.OrdinalIgnoreCase))
-                .ToList();
-        }
-        catch (Exception ex)
-        {
-            ErrorText = "读取内容目录失败：" + ex.Message;
-            return;
-        }
-
-        if (files.Count == 0)
-        {
-            ErrorText = "";
-            StatusText = "没有已禁用的内容可清理。";
-            return;
-        }
-
-        if (!MessageDialog.Confirm(Application.Current?.MainWindow, "清理禁用项",
-                $"将永久删除 {files.Count} 个已禁用的文件，继续？", "删除", "取消"))
-        {
-            StatusText = "已取消清理。";
-            return;
-        }
-
-        var deleted = 0;
-        var failed = 0;
-        foreach (var file in files)
-        {
-            try
-            {
-                System.IO.File.Delete(file);
-                deleted++;
-            }
-            catch (Exception ex)
-            {
-                failed++;
-                AppServices.Log($"删除禁用内容失败：{file} - {ex.Message}");
-            }
-        }
-        ApplyBulkResult("清理", deleted, failed, "没有已禁用的内容可清理。");
-    }
-
-    /// <summary>取当前内容目录；没有选中版本或目录不存在时写入 ErrorText 并返回 null。</summary>
-    private string? EnsureContentDirOrReport()
-    {
-        var dir = CurrentContentDir();
-        if (dir is null)
-        {
-            ErrorText = "请先选择一个版本。";
-            return null;
-        }
-        if (!System.IO.Directory.Exists(dir))
-        {
-            ErrorText = "当前版本还没有这个内容目录，先安装内容后再试。";
-            return null;
-        }
-        return dir;
-    }
-
-    /// <summary>当前版本的内容目录（模组 / 资源包 / 光影）；没有选中版本时返回 null。</summary>
-    private string? CurrentContentDir()
-    {
-        var instance = Selected?.Instance;
-        return instance is null
-            ? null
-            : System.IO.Path.Combine(PageUi.InstanceDir(_store, instance), _contentFolder);
-    }
-
-    /// <summary>列出内容目录里的文件（含 *.disabled，按启用后的扩展名过滤）；先取快照再改名，避免边遍历边改目录。</summary>
-    private static List<string> ContentFiles(string dir, IReadOnlyList<string> extensions)
-    {
-        var files = new List<string>();
-        foreach (var file in System.IO.Directory.EnumerateFiles(dir))
-        {
-            var name = System.IO.Path.GetFileName(file);
-            var stem = name.EndsWith(".disabled", StringComparison.OrdinalIgnoreCase)
-                ? name[..^".disabled".Length]
-                : name;
-            if (extensions.Any(ext => stem.EndsWith(ext, StringComparison.OrdinalIgnoreCase))) files.Add(file);
-        }
-        return files;
-    }
-
-    /// <summary>批量操作结束后刷新列表并汇总结果。</summary>
-    private void ApplyBulkResult(string action, int changed, int failed, string emptyMessage)
-    {
-        LoadMods();
-        if (changed == 0 && failed == 0)
-        {
-            ErrorText = "";
-            StatusText = emptyMessage;
-            return;
-        }
-        StatusText = failed == 0
-            ? $"已{action} {changed} 个内容。"
-            : $"已{action} {changed} 个内容，{failed} 个失败（可能被游戏占用）。";
-        ErrorText = failed == 0 ? "" : $"有 {failed} 个文件未能{action}，请关闭游戏后重试。";
-    }
-
-    public void OpenModsFolder()
-    {
-        var instance = Selected?.Instance;
-        if (instance is null) return;
-        PageUi.OpenFolder(System.IO.Path.Combine(PageUi.InstanceDir(_store, instance), _contentFolder));
-    }
-
-    /// <summary>通过 Modrinth 检查模组更新并一次性替换（只支持 Modrinth 上架的模组）。</summary>
-    public async Task CheckModUpdatesAsync()
-    {
-        var instance = Selected?.Instance;
-        if (instance is null)
-        {
-            ErrorText = "请先选择一个版本。";
-            return;
-        }
-        if (IsBusy) return;
-
-        var modsDir = System.IO.Path.Combine(PageUi.InstanceDir(_store, instance), "mods");
-        if (!System.IO.Directory.Exists(modsDir))
-        {
-            ErrorText = "当前版本还没有 mods 目录，先安装模组后再检查更新。";
-            return;
-        }
-
-        IsBusy = true;
-        ErrorText = "";
-        ProgressStage = "检查模组更新";
-        ProgressDetail = "正在读取本地模组指纹…";
-        ProgressPercent = 5;
-        try
-        {
-            var loader = string.IsNullOrWhiteSpace(instance.Loader)
-                         || string.Equals(instance.Loader, "vanilla", StringComparison.OrdinalIgnoreCase)
-                ? null
-                : instance.Loader;
-            var updates = await AppServices.Modrinth.CheckUpdatesAsync(
-                modsDir, instance.Version, loader, _store.Settings.ModUpdateChannel);
-            if (updates.Count == 0)
-            {
-                ShowStatus("没有发现可更新的模组（只支持 Modrinth 上架的模组，并受「设置 → 下载 → 更新通道」限制）。");
-                return;
-            }
-
-            var names = string.Join("\n", updates.Take(6).Select(update => $"· {update.FileName} → {update.Version}"));
-            if (updates.Count > 6) names += $"\n· 另有 {updates.Count - 6} 个";
-            if (!MessageDialog.Confirm(Application.Current?.MainWindow, "模组更新",
-                    $"发现 {updates.Count} 个模组可以更新：\n\n{names}\n\n是否立即下载并替换？旧文件会在下载成功后删除。",
-                    "更新", "取消"))
-            {
-                ShowStatus("已取消模组更新。");
-                return;
-            }
-
-            var succeeded = 0;
-            for (var i = 0; i < updates.Count; i++)
-            {
-                var update = updates[i];
-                ProgressPercent = 10 + 90.0 * i / updates.Count;
-                ProgressDetail = $"{update.FileName} → {update.Version}";
-                if (await AppServices.Modrinth.ApplyUpdateAsync(update)) succeeded++;
-            }
-
-            ProgressPercent = 100;
-            LoadMods();
-            ShowStatus(succeeded == updates.Count
-                ? $"模组更新完成：{succeeded} 个。"
-                : $"模组更新完成：{succeeded}/{updates.Count} 个成功，其余请稍后重试。");
-        }
-        catch (Exception ex)
-        {
-            ErrorText = "检查模组更新失败：" + ex.Message;
-        }
-        finally
-        {
-            IsBusy = false;
-            ProgressPercent = 0;
-        }
     }
 
     public InstanceRow? Selected
@@ -1456,9 +1207,6 @@ public sealed class InstancesViewModel : PageVmBase
             nameof(OptiFineHint), nameof(HasInstanceSettings));
     }
 
-    /// <summary>丢弃弹窗里未保存的编辑：重新从当前版本读取设置（弹窗关闭时调用）。</summary>
-    public void ReloadInstanceSettings() => SyncInstanceSettings();
-
     /// <summary>保存当前版本的独立设置（内存 / Java / 参数 / 版本隔离）。</summary>
     public void SaveInstanceSettings()
     {
@@ -1518,25 +1266,6 @@ public sealed class InstancesViewModel : PageVmBase
         SyncInstanceSettings();
         row?.Refresh();
         Reload();
-    }
-
-    /// <summary>把当前版本的内存 / Java / 参数恢复为「跟随全局」（保留版本目录与版本隔离设置）。</summary>
-    private async Task ReinstallLoaderAsync(Instance instance)
-    {
-        try
-        {
-            StatusText = $"正在安装 {PageUi.LoaderLabel(instance.Loader)} 加载器…";
-            var progress = new Progress<InstallProgress>(p => StatusText = string.IsNullOrWhiteSpace(p.Detail) ? p.Stage : p.Detail);
-            var ok = await AppServices.Launcher.InstallVersionAsync(instance, progress);
-            StatusText = ok
-                ? $"「{instance.Name}」的 {PageUi.LoaderLabel(instance.Loader)} 加载器已安装。"
-                : $"「{instance.Name}」加载器安装失败，请到下载页重新安装该版本。";
-        }
-        catch (Exception ex)
-        {
-            StatusText = "加载器安装失败：" + ex.Message;
-            AppServices.Log("切换加载器失败：" + ex);
-        }
     }
 
         public void ResetInstanceSettings()
@@ -1718,17 +1447,6 @@ public sealed class InstancesViewModel : PageVmBase
     }
 
     // ---------- 命令 ----------
-    public void BeginCreate()
-    {
-        NewError = "";
-        NewName = $"版本 {_store.Instances.Count + 1}";
-        NewVersion = string.IsNullOrWhiteSpace(NewVersion) ? "1.20.1" : NewVersion;
-        NewPath = ""; // 默认使用「游戏目录」下拉里的目录，避免沿用上次手动选择的路径
-        SelectedNewGameDir = SelectedGameDir ?? GameDirOptions.FirstOrDefault();
-        IsCreating = true;
-        _ = EnsureVersionsLoadedAsync();
-    }
-
     public void CancelCreate()
     {
         IsCreating = false;
@@ -2010,26 +1728,35 @@ public sealed class InstancesViewModel : PageVmBase
         Reload();
     }
 
-    /// <summary>重命名选中的版本（同步迁移受管版本目录）。</summary>
-    public bool RenameSelected(string newName)
+    /// <summary>
+    /// 删除单个版本记录（不删除游戏文件）。
+    /// 行内「删除」按钮与右键菜单共用：只处理这一行，避免多选状态下误删其它已选版本。
+    /// </summary>
+    public void DeleteInstance(InstanceRow? row)
     {
-        var instance = Selected?.Instance;
-        if (instance is null)
+        if (row is null) return;
+        if (IsBusy)
         {
-            ErrorText = "请先选择一个版本。";
-            return false;
+            ErrorText = "正在执行其他任务，请稍后再删除版本。";
+            return;
         }
-        var (ok, message) = InstanceManageService.Rename(_store, instance, newName);
-        if (!ok)
+        if (!MessageDialog.Confirm(Application.Current?.MainWindow, "删除版本",
+                $"确定删除版本「{row.Name}」吗？\n只删除版本记录，不会删除已下载的游戏文件。", "删除", "取消"))
         {
-            ErrorText = message;
-            return false;
+            return;
         }
+
+        // 多选里残留的这一行一并移除，避免批量操作条继续引用已删除的版本。
+        SyncSelection(_multiSelected.Where(item => !ReferenceEquals(item, row)).ToList());
+        _store.Instances.Remove(row.Instance);
+        if (_store.Data.ActiveInstanceId == row.Instance.Id)
+        {
+            _store.Data.ActiveInstanceId = _store.Instances.FirstOrDefault()?.Id;
+        }
+        _store.Save();
         ErrorText = "";
-        StatusText = message;
+        StatusText = $"已删除「{row.Name}」。";
         Reload();
-        Selected = Instances.FirstOrDefault(row => row.Id == instance.Id) ?? Selected;
-        return true;
     }
 
     public void OpenFolder()
@@ -2037,6 +1764,28 @@ public sealed class InstancesViewModel : PageVmBase
         var instance = Selected?.Instance;
         if (instance is null) return;
         PageUi.OpenFolder(PageUi.InstanceDir(_store, instance));
+    }
+
+    /// <summary>把指定版本设为当前版本（右键菜单用）：写入配置并刷新列表。</summary>
+    public void SetActiveInstance(InstanceRow? row)
+    {
+        if (row is null) return;
+        var instance = row.Instance;
+        Selected = row;
+        var changed = !string.Equals(_store.Data.ActiveInstanceId, instance.Id, StringComparison.Ordinal);
+        _store.Data.ActiveInstanceId = instance.Id;
+        _store.Save();
+        ErrorText = "";
+        StatusText = changed ? $"已将「{instance.Name}」设为当前版本。" : $"「{instance.Name}」已经是当前版本。";
+        Reload();
+    }
+
+    /// <summary>打开当前版本的 mods 目录（不存在时由 PageUi.OpenFolder 创建）。</summary>
+    public void OpenModsFolder()
+    {
+        var instance = Selected?.Instance;
+        if (instance is null) return;
+        PageUi.OpenFolder(Path.Combine(PageUi.InstanceDir(_store, instance), "mods"));
     }
 
     public void ToggleFavorite()
@@ -2048,6 +1797,219 @@ public sealed class InstancesViewModel : PageVmBase
         row.Refresh();
         Notify(nameof(SelectedBestLabel));
         if (_sub == "favorite") Reload();
+    }
+
+    // ---------- 克隆版本 ----------
+
+    /// <summary>递归复制版本目录时跳过的子目录：备份与日志体积大，且不影响克隆后的可用性。</summary>
+    private static readonly string[] CloneSkippedDirs = { "backups", "logs" };
+
+    /// <summary>
+    /// 克隆版本：把原版本目录递归复制成新版本的独立目录，并生成一条新版本记录。
+    /// 只有开启「版本隔离」的版本才允许克隆 —— 共享游戏根目录的版本没有可复制的独立目录，
+    /// 强行复制会把整个 .minecraft 都拷一份，因此直接提示用户先开启版本隔离。
+    /// </summary>
+    public async Task CloneInstanceAsync(InstanceRow? row)
+    {
+        if (IsBusy) return;
+        var instance = row?.Instance;
+        if (instance is null) return;
+
+        if (!instance.VersionIsolation)
+        {
+            ErrorText = "该版本与游戏根目录共享，不能安全克隆；请先在版本设置里开启「版本隔离」。";
+            ShowNotice(ErrorText, warning: true);
+            return;
+        }
+
+        string sourceDir;
+        try
+        {
+            sourceDir = Path.GetFullPath(PageUi.InstanceDir(_store, instance));
+        }
+        catch (Exception ex)
+        {
+            ErrorText = "版本目录路径无效，无法克隆：" + ex.Message;
+            return;
+        }
+        if (!Directory.Exists(sourceDir))
+        {
+            ErrorText = "版本目录不存在，无法克隆：" + sourceDir;
+            return;
+        }
+
+        // 目标目录：优先放在原版本目录的同级 versions 下（多游戏目录时不会跑回主目录）；
+        // 自定义存放位置（父目录不是 versions）的版本退回主游戏目录的 versions。
+        var sourceTrimmed = sourceDir.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+        // 脏数据兜底：Path 指向游戏根目录却标着「已隔离」时，复制会连 assets / libraries 一起拷，
+        // 这里按共享目录处理，提示用户先开启版本隔离。
+        var registeredGameDirs = NormalizeGameDirEntries(_store.Settings.GameDir, _store.Settings.GameDirs);
+        if (registeredGameDirs.Any(dir => string.Equals(dir, sourceTrimmed, StringComparison.OrdinalIgnoreCase)))
+        {
+            ErrorText = "该版本目录就是游戏根目录，不能安全克隆；请先在版本设置里开启「版本隔离」。";
+            ShowNotice(ErrorText, warning: true);
+            return;
+        }
+
+        var parentDir = Path.GetDirectoryName(sourceTrimmed);
+        var versionsParent = !string.IsNullOrWhiteSpace(parentDir)
+                             && string.Equals(Path.GetFileName(parentDir), "versions", StringComparison.OrdinalIgnoreCase)
+            ? parentDir
+            : Path.Combine(PageUi.GameRoot(_store), "versions");
+
+        string TargetDirFor(string name) => Path.Combine(versionsParent, Paths.SafeFolderName(name));
+
+        // 名称取「原名 + 副本」，重名（或同名目录已存在）时追加序号，保证名称与目录都唯一。
+        var baseName = string.IsNullOrWhiteSpace(instance.Name) ? "版本" : instance.Name.Trim();
+        const string cloneSuffix = " 副本";
+        // 版本名上限 64 个字符（与 PageUi.InstanceNameError 一致），先截断原名给后缀留位置。
+        if (baseName.Length > 64 - cloneSuffix.Length) baseName = baseName[..(64 - cloneSuffix.Length)];
+        var cloneName = baseName + cloneSuffix;
+        var index = 2;
+        while (_store.Instances.Any(item => string.Equals(item.Name, cloneName, StringComparison.OrdinalIgnoreCase))
+               || Directory.Exists(TargetDirFor(cloneName)))
+        {
+            cloneName = $"{baseName}{cloneSuffix}{index++}";
+        }
+
+        var clone = new Instance
+        {
+            Name = cloneName,
+            Version = instance.Version,
+            Loader = instance.Loader,
+            LoaderVersion = instance.LoaderVersion,
+            Path = TargetDirFor(cloneName),
+            // 副本始终开启版本隔离：独立目录里的 mods / 存档改动不会影响原版本。
+            VersionIsolation = true,
+            Status = "ready",
+            CreatedAt = DateTimeOffset.Now.ToUnixTimeMilliseconds(),
+            LastPlayed = null,
+            Favorite = false,
+            MemoryMb = instance.MemoryMb,
+            JavaPath = instance.JavaPath,
+            JvmArgs = instance.JvmArgs,
+            GameArgs = instance.GameArgs,
+            PreLaunchCommand = instance.PreLaunchCommand,
+            PostExitCommand = instance.PostExitCommand,
+            Description = string.IsNullOrWhiteSpace(instance.Description)
+                ? $"克隆自「{instance.Name}」"
+                : instance.Description + Environment.NewLine + $"（克隆自「{instance.Name}」）",
+        };
+        // 目标目录以 PageUi.InstanceDir 为准（Path 非空时它直接返回 Path），便于与其它页面共用目录规则。
+        var targetDir = PageUi.InstanceDir(_store, clone);
+        clone.IconPath = RemapCloneIconPath(instance.IconPath, sourceDir, targetDir);
+
+        // 克隆期间置 IsBusy，避免重复触发再克隆一份（同时禁用批量启动等操作）。
+        Selected = row;
+        ErrorText = "";
+        StatusText = "";
+        IsBusy = true;
+        ProgressPercent = 0;
+        ProgressStage = "克隆版本";
+        ProgressDetail = cloneName;
+
+        var added = false;
+        try
+        {
+            await Task.Run(() => CopyInstanceDirectory(sourceDir, targetDir));
+
+            // 复制完成后按目标目录重算模组数量，再写入版本记录。
+            clone.ModCount = CountModFiles(targetDir);
+            _store.Instances.Add(clone);
+            added = true;
+            _store.Save();
+
+            ProgressPercent = 100;
+            ProgressStage = "克隆完成";
+            StatusText = $"已克隆「{instance.Name}」→「{cloneName}」（{PageUi.ShortPath(targetDir, 60)}）。";
+            ShowNotice(StatusText);
+            Reload();
+            Selected = Instances.FirstOrDefault(item => item.Id == clone.Id) ?? Selected;
+        }
+        catch (Exception ex)
+        {
+            // 失败时撤回记录并清理复制了一半的目录，避免留下缺文件的版本目录。
+            if (added) _store.Instances.Remove(clone);
+            TryDeleteDirectory(targetDir);
+            ErrorText = "克隆版本失败：" + ex.Message;
+            AppServices.Log($"克隆版本失败（{instance.Name} → {cloneName}）：{ex}");
+        }
+        finally
+        {
+            IsBusy = false;
+            Selected?.Refresh();
+        }
+    }
+
+    /// <summary>递归复制版本目录，保留模组 / 配置 / 版本 json；跳过备份与日志等大目录。</summary>
+    private static void CopyInstanceDirectory(string sourceDir, string targetDir)
+    {
+        var pending = new Stack<(string Source, string Target)>();
+        pending.Push((sourceDir, targetDir));
+        while (pending.Count > 0)
+        {
+            var (source, target) = pending.Pop();
+            Directory.CreateDirectory(target);
+            foreach (var file in Directory.EnumerateFiles(source))
+            {
+                File.Copy(file, Path.Combine(target, Path.GetFileName(file)));
+            }
+            foreach (var dir in Directory.EnumerateDirectories(source))
+            {
+                var name = Path.GetFileName(dir);
+                if (CloneSkippedDirs.Contains(name, StringComparer.OrdinalIgnoreCase)) continue;
+                pending.Push((dir, Path.Combine(target, name)));
+            }
+        }
+    }
+
+    /// <summary>删除克隆失败留下的半成品目录（尽力而为，失败只记日志）。</summary>
+    private static void TryDeleteDirectory(string path)
+    {
+        try
+        {
+            if (Directory.Exists(path)) Directory.Delete(path, recursive: true);
+        }
+        catch (Exception ex)
+        {
+            AppServices.Log($"清理克隆半成品目录失败（{path}）：{ex.Message}");
+        }
+    }
+
+    /// <summary>按版本目录的 mods 目录重算模组数量（与 LauncherService 口径一致，只数 *.jar）。</summary>
+    private static int CountModFiles(string instanceDir)
+    {
+        try
+        {
+            var modsDir = Path.Combine(instanceDir, "mods");
+            return Directory.Exists(modsDir) ? Directory.GetFiles(modsDir, "*.jar").Length : 0;
+        }
+        catch
+        {
+            return 0;
+        }
+    }
+
+    /// <summary>把位于原版本目录内的自定义图标路径改到克隆目录；目录外的图标保持原路径。</summary>
+    private static string? RemapCloneIconPath(string? iconPath, string sourceDir, string targetDir)
+    {
+        if (string.IsNullOrWhiteSpace(iconPath)) return null;
+        try
+        {
+            var fullIcon = Path.GetFullPath(iconPath);
+            var sourcePrefix = Path.GetFullPath(sourceDir)
+                                   .TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)
+                               + Path.DirectorySeparatorChar;
+            if (fullIcon.StartsWith(sourcePrefix, StringComparison.OrdinalIgnoreCase))
+            {
+                return Path.Combine(targetDir, fullIcon[sourcePrefix.Length..]);
+            }
+        }
+        catch
+        {
+            /* 路径非法时保持原样，不影响克隆 */
+        }
+        return iconPath;
     }
 
     // ---------- 多选 / 批量操作 ----------
@@ -2243,30 +2205,6 @@ public sealed class InstancesViewModel : PageVmBase
     /// <summary>打开当前游戏目录（不存在时先创建）。</summary>
     public void OpenGameDir() => PageUi.OpenFolder(GameDirPath);
 
-    /// <summary>复制游戏目录路径（由视图层调用，失败时给出提示）。</summary>
-    public string GameDirForClipboard => GameDirPath;
-
-    /// <summary>把指定文件夹设为启动器当前游戏目录（同时加入游戏目录列表）。</summary>
-    public void SetGameDir(string path)
-    {
-        try
-        {
-            var full = Path.GetFullPath(Environment.ExpandEnvironmentVariables((path ?? "").Trim()));
-            Directory.CreateDirectory(full);
-            ApplyGameDir(full);
-            ErrorText = "";
-            StatusText = $"已把游戏目录设为：{full}";
-            Notify(nameof(GameDirPath), nameof(OptiFineHint), nameof(NewDefaultPathText));
-            Reload();
-        }
-        catch (Exception ex)
-        {
-            ErrorText = "设置游戏目录失败：" + ex.Message;
-            AppServices.Log(ErrorText);
-        }
-    }
-
-
     /// <summary>
     /// 「添加游戏目录…」：把选中的文件夹加入游戏目录列表（必要时递归到 .minecraft），
     /// 扫描其 versions 下的每个版本 JSON 并创建 / 复用版本，结果用页面顶部的内联提示展示。
@@ -2337,24 +2275,6 @@ public sealed class InstancesViewModel : PageVmBase
         return names.Count > 4 ? $"{text} 等 {names.Count} 个" : text;
     }
 
-    /// <summary>点游戏目录行：切换为该目录并刷新版本列表（目录已在列表中，不会重复添加）。</summary>
-    public void SelectGameDir(GameDirOption? option)
-    {
-        if (option is null) return;
-        var path = CanonicalGameDir(option.Path);
-        if (string.Equals(CanonicalGameDir(_store.Settings.GameDir), path, StringComparison.OrdinalIgnoreCase))
-        {
-            StatusText = $"当前游戏目录：{path}";
-            return;
-        }
-
-        ApplyGameDir(path);
-        ErrorText = "";
-        StatusText = $"当前游戏目录：{path}";
-        Notify(nameof(GameDirPath), nameof(OptiFineHint), nameof(NewDefaultPathText), nameof(SelectedGameDir));
-        Reload();
-    }
-
     /// <summary>移除指定的游戏目录（不一定是当前目录）：只删记录不删文件，至少保留一个。</summary>
     public void RemoveGameDir(GameDirOption? option)
     {
@@ -2387,9 +2307,6 @@ public sealed class InstancesViewModel : PageVmBase
         ShowNotice($"已移除游戏目录：{PageUi.ShortPath(optionPath, 60)}（文件未删除）");
         Reload();
     }
-
-    /// <summary>兼容旧入口：移除当前选中的游戏目录。</summary>
-    public void RemoveCurrentGameDir() => RemoveGameDir(SelectedGameDir);
 
     /* ---------------- 扫描游戏目录里的版本 ---------------- */
 
@@ -2785,57 +2702,6 @@ public sealed class InstancesViewModel : PageVmBase
         }
     }
 
-    // ---------- OptiFine ----------
-
-    /// <summary>打开 OptiFine 官方下载页。</summary>
-    public void OpenOptiFinePage()
-    {
-        try
-        {
-            Process.Start(new ProcessStartInfo("https://optifine.net/downloads") { UseShellExecute = true });
-        }
-        catch (Exception ex)
-        {
-            ErrorText = "无法打开浏览器：" + ex.Message;
-        }
-    }
-
-    /// <summary>用检测到的 Java 运行用户选择的 OptiFine 安装器（图形界面，由用户点击 Install 完成安装）。</summary>
-    public void RunOptiFineInstaller(string jarPath)
-    {
-        ErrorText = "";
-        try
-        {
-            if (string.IsNullOrWhiteSpace(jarPath) || !File.Exists(jarPath))
-            {
-                ErrorText = "找不到所选的 OptiFine 安装器文件。";
-                return;
-            }
-
-            var java = AppServices.Java.Detect().FirstOrDefault();
-            if (java is null)
-            {
-                ErrorText = "没有检测到 Java，无法运行 OptiFine 安装器。请先到设置页安装 Java。";
-                return;
-            }
-
-            var startInfo = new ProcessStartInfo(java.Path)
-            {
-                UseShellExecute = false,
-                WorkingDirectory = Path.GetDirectoryName(jarPath) ?? "",
-            };
-            startInfo.ArgumentList.Add("-jar");
-            startInfo.ArgumentList.Add(jarPath);
-            Process.Start(startInfo);
-
-            StatusText = $"已启动 OptiFine 安装器。请在窗口里把目标目录选为 {OwnerDirFor(Selected?.Instance)} 并点击 Install，完成后回到这里点「检查并修复」重新检测。";
-        }
-        catch (Exception ex)
-        {
-            ErrorText = "启动 OptiFine 安装器失败：" + ex.Message;
-            AppServices.Log(ErrorText);
-        }
-    }
 }
 
 public sealed class ModRow : PageVmBase

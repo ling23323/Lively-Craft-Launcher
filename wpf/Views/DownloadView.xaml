@@ -74,12 +74,59 @@
             </Style.Triggers>
         </Style>
 
+        <!-- 加载骨架：版本清单拉取期间用占位行撑住列表，避免首屏白屏与内容跳动 -->
+        <Style x:Key="SkeletonVersionRow" TargetType="ContentControl">
+            <Setter Property="Height" Value="52" />
+            <Setter Property="Margin" Value="0,0,0,4" />
+            <Setter Property="IsTabStop" Value="False" />
+            <Setter Property="Focusable" Value="False" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ContentControl">
+                        <Border CornerRadius="11" Padding="11,8">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <Border Width="32" Height="32" CornerRadius="10" Opacity="0.7"
+                                        Background="{DynamicResource SurfaceAltBrush}" />
+                                <StackPanel Grid.Column="1" Margin="10,0,8,0" VerticalAlignment="Center">
+                                    <Border Width="118" Height="10" CornerRadius="5" HorizontalAlignment="Left"
+                                            Opacity="0.75" Background="{DynamicResource SurfaceAltBrush}" />
+                                    <Border Width="168" Height="8" CornerRadius="4" HorizontalAlignment="Left"
+                                            Margin="0,6,0,0" Opacity="0.5"
+                                            Background="{DynamicResource SurfaceAltBrush}" />
+                                </StackPanel>
+                                <Border Grid.Column="2" Width="46" Height="18" CornerRadius="9"
+                                        Opacity="0.5" Background="{DynamicResource SurfaceAltBrush}" />
+                            </Grid>
+                        </Border>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
         <!-- 版本列表 -->
         <Style x:Key="VersionList" TargetType="ListBox">
             <Setter Property="Background" Value="Transparent" />
             <Setter Property="BorderThickness" Value="0" />
             <Setter Property="HorizontalContentAlignment" Value="Stretch" />
             <Setter Property="ScrollViewer.HorizontalScrollBarVisibility" Value="Disabled" />
+            <!-- 虚拟化：Mojang 清单有数百个版本，回收模式下只为可见行创建容器、滚动时复用 -->
+            <Setter Property="VirtualizingPanel.IsVirtualizing" Value="True" />
+            <Setter Property="VirtualizingPanel.VirtualizationMode" Value="Recycling" />
+            <Setter Property="VirtualizingPanel.ScrollUnit" Value="Pixel" />
+            <Setter Property="ScrollViewer.CanContentScroll" Value="True" />
+            <Setter Property="ScrollViewer.VerticalScrollBarVisibility" Value="Auto" />
+            <Setter Property="ItemsPanel">
+                <Setter.Value>
+                    <ItemsPanelTemplate>
+                        <VirtualizingStackPanel />
+                    </ItemsPanelTemplate>
+                </Setter.Value>
+            </Setter>
             <Setter Property="ItemContainerStyle">
                 <Setter.Value>
                     <Style TargetType="ListBoxItem">
@@ -195,7 +242,7 @@
                         <Grid VerticalAlignment="Center">
                             <TextBox Style="{StaticResource GlassTextBox}"
                                      Text="{Binding SearchText, UpdateSourceTrigger=PropertyChanged}" />
-                            <TextBlock Text="按版本号搜索" Style="{StaticResource MutedText}" Margin="12,0,0,0"
+                            <TextBlock Text="搜索版本号 / 类型（如 1.20、快照、old）" Style="{StaticResource MutedText}" Margin="12,0,0,0"
                                        VerticalAlignment="Center" IsHitTestVisible="False"
                                        Visibility="{Binding HasSearch, Converter={StaticResource NotBoolToVisibility}}" />
                         </Grid>
@@ -207,29 +254,49 @@
 
                     </Grid>
 
-                    <!-- 分类筛选：正式版 / 快照 / 愚人节 / 远古版 / 全部 -->
-                    <StackPanel Grid.Row="1" Orientation="Horizontal" Margin="0,10,0,0">
-                        <RadioButton Content="正式版" Style="{StaticResource TopNavButton}" GroupName="DownloadFilter"
-                                     Height="28" Padding="10,0" IsChecked="{Binding FilterRelease, Mode=TwoWay}" />
-                        <RadioButton Content="快照" Style="{StaticResource TopNavButton}" GroupName="DownloadFilter"
-                                     Height="28" Padding="10,0" Margin="4,0,0,0" IsChecked="{Binding FilterSnapshot, Mode=TwoWay}" />
-                        <RadioButton Content="愚人节" Style="{StaticResource TopNavButton}" GroupName="DownloadFilter"
-                                     Height="28" Padding="10,0" Margin="4,0,0,0" IsChecked="{Binding FilterAprilFools, Mode=TwoWay}" />
-                        <RadioButton Content="远古版" Style="{StaticResource TopNavButton}" GroupName="DownloadFilter"
-                                     Height="28" Padding="10,0" Margin="4,0,0,0" IsChecked="{Binding FilterOld, Mode=TwoWay}" />
-                        <RadioButton Content="全部" Style="{StaticResource TopNavButton}" GroupName="DownloadFilter"
-                                     Height="28" Padding="10,0" Margin="4,0,0,0" IsChecked="{Binding FilterAll, Mode=TwoWay}" />
-                    </StackPanel>
+                    <!-- 分类筛选 + 列表摘要：数量随搜索 / 分类联动；排序固定为发布日期从新到旧 -->
+                    <Grid Grid.Row="1" Margin="0,10,0,0">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <StackPanel Orientation="Horizontal">
+                            <RadioButton Content="正式版" Style="{StaticResource TopNavButton}" GroupName="DownloadFilter"
+                                         Height="28" Padding="10,0" IsChecked="{Binding FilterRelease, Mode=TwoWay}" />
+                            <RadioButton Content="快照" Style="{StaticResource TopNavButton}" GroupName="DownloadFilter"
+                                         Height="28" Padding="10,0" Margin="4,0,0,0" IsChecked="{Binding FilterSnapshot, Mode=TwoWay}" />
+                            <RadioButton Content="愚人节" Style="{StaticResource TopNavButton}" GroupName="DownloadFilter"
+                                         Height="28" Padding="10,0" Margin="4,0,0,0" IsChecked="{Binding FilterAprilFools, Mode=TwoWay}" />
+                            <RadioButton Content="远古版" Style="{StaticResource TopNavButton}" GroupName="DownloadFilter"
+                                         Height="28" Padding="10,0" Margin="4,0,0,0" IsChecked="{Binding FilterOld, Mode=TwoWay}" />
+                            <RadioButton Content="全部" Style="{StaticResource TopNavButton}" GroupName="DownloadFilter"
+                                         Height="28" Padding="10,0" Margin="4,0,0,0" IsChecked="{Binding FilterAll, Mode=TwoWay}" />
+                        </StackPanel>
+                        <TextBlock Grid.Column="1" Text="{Binding ListSummary}" Style="{StaticResource CaptionText}"
+                                   VerticalAlignment="Center" Margin="8,0,0,0" TextTrimming="CharacterEllipsis" />
+                    </Grid>
 
                     <Grid Grid.Row="2" Margin="0,10,0,0">
                         <!-- 版本列表 -->
-                        <ListBox Style="{StaticResource VersionList}"
+                        <ListBox x:Name="VersionListBox" Style="{StaticResource VersionList}"
                                  ItemsSource="{Binding Versions}"
                                  SelectedItem="{Binding SelectedVersion, Mode=TwoWay}"
+                                 ContextMenuOpening="VersionList_ContextMenuOpening"
                                  Visibility="{Binding ShowList, Converter={StaticResource BoolToVisibility}}">
                             <ListBox.ItemTemplate>
                                 <DataTemplate>
-                                    <Grid>
+                                    <Grid ToolTip="右键：复制版本号 / 快速安装或打开">
+                                        <Grid.ContextMenu>
+                                            <ContextMenu>
+                                                <MenuItem Header="复制版本号"
+                                                          Tag="{Binding PlacementTarget.DataContext, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
+                                                          Click="CopyVersionId_Click" />
+                                                <Separator />
+                                                <MenuItem Header="安装 / 打开这个版本"
+                                                          Tag="{Binding PlacementTarget.DataContext, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
+                                                          Click="VersionRowAction_Click" />
+                                            </ContextMenu>
+                                        </Grid.ContextMenu>
                                         <Grid.ColumnDefinitions>
                                             <ColumnDefinition Width="Auto" />
                                             <ColumnDefinition Width="*" />
@@ -254,23 +321,41 @@
                                         </StackPanel>
 
                                         <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
-                                            <Border Style="{StaticResource GreenBadge}"
+                                            <!-- 已安装：徽标即按钮，点击打开「版本」页；未安装：一键按当前加载器安装 -->
+                                            <Button Style="{StaticResource GhostButton}" Height="26" Padding="2,0"
+                                                    Tag="{Binding}" Click="VersionRowAction_Click"
+                                                    ToolTip="该版本已安装，点击打开「版本」页"
                                                     Visibility="{Binding Installed, Converter={StaticResource BoolToVisibility}}">
-                                                <TextBlock Text="已安装" />
-                                            </Border>
+                                                <Border Style="{StaticResource GreenBadge}">
+                                                    <TextBlock Text="已安装 ›" />
+                                                </Border>
+                                            </Button>
+                                            <Button Content="安装" Style="{StaticResource GhostButton}"
+                                                    Height="26" Padding="10,0" Tag="{Binding}"
+                                                    Click="VersionRowAction_Click"
+                                                    ToolTip="按当前加载器立即安装这个版本"
+                                                    Visibility="{Binding Installed, Converter={StaticResource NotBoolToVisibility}}" />
                                         </StackPanel>
                                     </Grid>
                                 </DataTemplate>
                             </ListBox.ItemTemplate>
                         </ListBox>
 
-                        <!-- 正在加载 -->
-                        <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center"
+                        <!-- 正在加载：骨架占位行 + 顶部进度提示，首屏不白屏 -->
+                        <StackPanel VerticalAlignment="Top" Margin="0,4,0,0"
                                     Visibility="{Binding IsLoading, Converter={StaticResource BoolToVisibility}}">
-                            <ProgressBar Style="{StaticResource GlassProgressBar}" IsIndeterminate="True"
-                                         Width="220" Height="4" />
-                            <TextBlock Text="正在加载版本列表…" Style="{StaticResource MutedText}"
-                                       HorizontalAlignment="Center" Margin="0,12,0,0" />
+                            <StackPanel Orientation="Horizontal" Margin="4,0,0,8">
+                                <ProgressBar Style="{StaticResource GlassProgressBar}" IsIndeterminate="True"
+                                             Width="120" Height="4" VerticalAlignment="Center" />
+                                <TextBlock Text="正在加载版本清单…" Style="{StaticResource MutedText}"
+                                           Margin="10,0,0,0" VerticalAlignment="Center" />
+                            </StackPanel>
+                            <ContentControl Style="{StaticResource SkeletonVersionRow}" />
+                            <ContentControl Style="{StaticResource SkeletonVersionRow}" />
+                            <ContentControl Style="{StaticResource SkeletonVersionRow}" />
+                            <ContentControl Style="{StaticResource SkeletonVersionRow}" />
+                            <ContentControl Style="{StaticResource SkeletonVersionRow}" />
+                            <ContentControl Style="{StaticResource SkeletonVersionRow}" />
                         </StackPanel>
 
                         <!-- 加载失败 + 重试 -->
@@ -312,6 +397,13 @@
                                 <TextBlock Text="{Binding EmptyHint}" Style="{StaticResource MutedText}"
                                            HorizontalAlignment="Center" Margin="0,6,0,0" TextWrapping="Wrap"
                                            TextAlignment="Center" MaxWidth="320" />
+                                <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,14,0,0">
+                                    <Button Content="刷新清单" Style="{StaticResource SecondaryButton}" Height="32"
+                                            Padding="14,0" Click="Refresh_Click" IsEnabled="{Binding CanRetry}" />
+                                    <Button Content="清空搜索" Style="{StaticResource GhostButton}" Height="32"
+                                            Padding="14,0" Margin="8,0,0,0" Click="ClearSearch_Click"
+                                            Visibility="{Binding HasSearch, Converter={StaticResource BoolToVisibility}}" />
+                                </StackPanel>
                             </StackPanel>
                         </Border>
                     </Grid>

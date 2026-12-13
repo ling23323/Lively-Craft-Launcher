@@ -10,7 +10,7 @@
     <AssemblyName>LivelyCraftLauncher</AssemblyName>
     <RootNamespace>LivelyCraft</RootNamespace>
     <ApplicationIcon>Assets\app.ico</ApplicationIcon>
-    <Version>0.92.0</Version>
+    <Version>0.95.0</Version>
     <PackageLicenseExpression>GPL-3.0-only</PackageLicenseExpression>
     <Copyright>Lively Craft Launcher</Copyright>
     <Product>Lively Craft Launcher</Product>
@@ -35,7 +35,7 @@
     <Resource Include="Assets\default-head.png" />
   </ItemGroup>
   <ItemGroup>
-    <!-- 自检工程（tests/LivelyCraft.Checks）需要断言内部的 JVM 预设 / 服务端解析等纯逻辑。 -->
+    <!-- 自检工程（tests/LivelyCraft.Checks）需要断言内部的 JVM 预设 / SRV 解析等纯逻辑。 -->
     <InternalsVisibleTo Include="LivelyCraft.Checks" />
   </ItemGroup>
 </Project>
