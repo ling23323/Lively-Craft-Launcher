@@ -1,6 +1,8 @@
 using System.Collections.ObjectModel;
 using System.IO;
 using System.Windows;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
 using LivelyCraft.Models;
 using LivelyCraft.Services;
 
@@ -16,6 +18,30 @@ public sealed class ServerRow : PageVmBase
     }
 
     public ServerEntry Entry { get; }
+
+    public ImageSource? Icon => DecodeIcon(Entry.Favicon);
+
+    private static ImageSource? DecodeIcon(string? data)
+    {
+        try
+        {
+            if (string.IsNullOrWhiteSpace(data)) return null;
+            var comma = data.IndexOf(',');
+            var base64 = comma >= 0 ? data[(comma + 1)..] : data;
+            var bytes = Convert.FromBase64String(base64);
+            var image = new BitmapImage();
+            image.BeginInit();
+            image.CacheOption = BitmapCacheOption.OnLoad;
+            image.StreamSource = new MemoryStream(bytes);
+            image.EndInit();
+            image.Freeze();
+            return image;
+        }
+        catch
+        {
+            return null;
+        }
+    }
 
     public IReadOnlyList<Instance> InstanceOptions { get; }
 
@@ -416,6 +442,8 @@ public sealed class ServersViewModel : PageVmBase
             row.Entry.Status = "online";
             row.Entry.Motd = result.Motd ?? row.Entry.Motd;
             row.Entry.Version = result.Version ?? row.Entry.Version;
+            row.Entry.Favicon = result.Favicon ?? row.Entry.Favicon;
+            row.Refresh();
             row.Entry.PlayersOnline = result.PlayersOnline;
             row.Entry.PlayersMax = result.PlayersMax;
             row.Entry.Ping = result.Ping;

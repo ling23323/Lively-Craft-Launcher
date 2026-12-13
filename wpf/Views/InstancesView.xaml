@@ -358,6 +358,9 @@
                     <Grid>
                         <TextBlock Text="全部版本 · 按游戏目录分组" Style="{StaticResource EyebrowText}" VerticalAlignment="Center" />
                         <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
+                            <CheckBox x:Name="OnlyFavoriteVersionsBox" Content="仅看收藏" FontSize="12" Cursor="Hand"
+                                      VerticalAlignment="Center" Margin="0,0,8,0"
+                                      Checked="FavoriteVersionsFilter_Changed" Unchecked="FavoriteVersionsFilter_Changed" />
                             <TextBox Width="180" Height="28" Style="{StaticResource GlassTextBox}"
                                      Text="{Binding SearchText, UpdateSourceTrigger=PropertyChanged}"
                                      ToolTip="搜索版本名称 / 版本 / 加载器 / 目录" />

@@ -514,6 +514,28 @@ internal static class PageImages
         return Load(path);
     }
 
+        private static ImageSource? _defaultHead;
+
+    /// <summary>未设置皮肤时使用的默认头像（内置 Steve 风格头部）。</summary>
+    private static ImageSource? DefaultHead()
+    {
+        if (_defaultHead is not null) return _defaultHead;
+        try
+        {
+            var image = new BitmapImage(new Uri("pack://application:,,,/Assets/default-head.png"));
+            image.Freeze();
+            var crop = new CroppedBitmap(image, new Int32Rect(8, 8, 8, 8));
+            var scaled = new TransformedBitmap(crop, new ScaleTransform(8, 8));
+            scaled.Freeze();
+            _defaultHead = scaled;
+        }
+        catch
+        {
+            _defaultHead = null;
+        }
+        return _defaultHead;
+    }
+
         public static ImageSource? Load(string? path)
     {
         if (string.IsNullOrWhiteSpace(path)) return null;

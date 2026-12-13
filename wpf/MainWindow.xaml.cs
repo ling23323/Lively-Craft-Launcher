@@ -435,14 +435,6 @@ public partial class MainWindow : Window
     /// 内容层按窗口尺寸做圆角裁剪（标题栏、页面内容、背景图、拖拽提示层一起被裁）；
     /// 最大化时铺满工作区，取消裁剪，避免四角露出底下的窗口底色。
     /// </summary>
-    private void Global_DragOver(object sender, DragEventArgs e)
-    {
-        if (e.Data.GetDataPresent(DataFormats.FileDrop) || e.Data.GetDataPresent(DataFormats.Text))
-        {
-            e.Effects = DragDropEffects.Copy;
-            e.Handled = true;
-        }
-    }
 
     /// <summary>拖入 authlib-injector 配置/URL：打开第三方登录并预填服务器。</summary>
     private async Task BeginThirdPartyLoginAsync(string server)
@@ -1488,12 +1480,7 @@ public partial class MainWindow : Window
 
     private void TitleBar_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
     {
-        if (e.ClickCount == 2)
-        {
-            ToggleMaximize();
-            return;
-        }
-        if (e.ButtonState == MouseButtonState.Pressed)
+                if (e.ButtonState == MouseButtonState.Pressed)
         {
             try
             {
@@ -1508,12 +1495,8 @@ public partial class MainWindow : Window
 
     private void Minimize_Click(object sender, RoutedEventArgs e) => WindowState = WindowState.Minimized;
 
-    private void Maximize_Click(object sender, RoutedEventArgs e) => ToggleMaximize();
-
     private void Close_Click(object sender, RoutedEventArgs e) => Close();
 
-    private void ToggleMaximize() =>
-        WindowState = WindowState == WindowState.Maximized ? WindowState.Normal : WindowState.Maximized;
 
     private void Theme_Click(object sender, RoutedEventArgs e)
     {

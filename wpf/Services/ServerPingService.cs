@@ -34,9 +34,10 @@ public sealed class ServerPingService
             var json = packet.Value.Payload;
             using var doc = JsonDocument.Parse(json);
             var root = doc.RootElement;
-            string? version = null, motd = null;
+            string? version = null, motd = null, favicon = null;
             if (root.TryGetProperty("version", out var v) && v.TryGetProperty("name", out var vn)) version = vn.GetString();
             if (root.TryGetProperty("description", out var desc)) motd = MotdText(desc);
+            if (root.TryGetProperty("favicon", out var icon) && icon.ValueKind == JsonValueKind.String) favicon = icon.GetString();
             int? online = null, max = null;
             if (root.TryGetProperty("players", out var players))
             {
@@ -48,6 +49,7 @@ public sealed class ServerPingService
                 Online = true,
                 Version = version,
                 Motd = motd,
+                Favicon = favicon,
                 PlayersOnline = online,
                 PlayersMax = max,
                 Ping = (int)(DateTime.UtcNow - started).TotalMilliseconds,

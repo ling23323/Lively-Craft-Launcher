@@ -248,6 +248,17 @@ public partial class InstancesView : UserControl
         menu.IsOpen = true;
     }
 
+    private void FavoriteVersionsFilter_Changed(object sender, RoutedEventArgs e)
+    {
+        if (InstanceList?.ItemsSource is null) return;
+        var view = System.Windows.Data.CollectionViewSource.GetDefaultView(InstanceList.ItemsSource);
+        if (view is null) return;
+        view.Filter = OnlyFavoriteVersionsBox?.IsChecked == true
+            ? o => o is InstanceRow row && row.Favorite
+            : null;
+        view.Refresh();
+    }
+
     private void OpenDetailPage_Click(object sender, RoutedEventArgs e) => OpenDetailPage();
 
         private void OpenDetailPage()

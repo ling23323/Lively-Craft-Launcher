@@ -267,6 +267,8 @@ public sealed class ServerEntry
     public int Port { get; set; } = 25565;
     public string? Motd { get; set; }
     public string? Version { get; set; }
+    /// <summary>服务器图标（data:image/png;base64,...）。</summary>
+    public string? Favicon { get; set; }
     public int? PlayersOnline { get; set; }
     public int? PlayersMax { get; set; }
     public int? Ping { get; set; }

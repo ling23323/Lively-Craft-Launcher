@@ -32,10 +32,6 @@ public partial class AccountsView : UserControl
 
     /* ---------------- 账户 ---------------- */
 
-    private void SetActive_Click(object sender, RoutedEventArgs e)
-    {
-        if (sender is FrameworkElement { DataContext: AccountRow row }) _vm.SetActive(row);
-    }
 
     private void DeleteAccount_Click(object sender, RoutedEventArgs e)
     {
@@ -129,11 +125,6 @@ public partial class AccountsView : UserControl
     }
 
     /// <summary>浮层底部的「＋ 添加账户」：先收起浮层，再走通用的添加流程。</summary>
-    private void AddAccountFromPopup_Click(object sender, RoutedEventArgs e)
-    {
-        SwitchPopup.IsOpen = false;
-        AddAccount_Click(sender, e);
-    }
 
     /// <summary>双击账户行也可以直接设为当前账户（行尾按钮上的双击不触发）。</summary>
     private void AccountList_MouseDoubleClick(object sender, MouseButtonEventArgs e)
@@ -154,11 +145,6 @@ public partial class AccountsView : UserControl
 
     /* ---------------- 皮肤 ---------------- */
 
-    private void OpenSkins_Click(object sender, RoutedEventArgs e)
-    {
-        SwitchPopup.IsOpen = false;
-        _vm.IsSkinsSection = true;
-    }
 
     /// <summary>切到皮肤分段时重新读一次皮肤目录（保留已选皮肤），避免别处新增的皮肤不显示。</summary>
     private void SkinsTab_Checked(object sender, RoutedEventArgs e) => _vm.ReloadSkins();

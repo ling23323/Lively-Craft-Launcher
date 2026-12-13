@@ -257,7 +257,11 @@
                                         </Grid.ColumnDefinitions>
 
                                         <Border Style="{StaticResource ServerAvatarTile}">
-                                            <TextBlock Text="{Binding Initial}" Style="{StaticResource ServerAvatarText}" />
+                                            <Grid>
+                                                <TextBlock Text="{Binding Initial}" Style="{StaticResource ServerAvatarText}" />
+                                                <Image Source="{Binding Icon}" Stretch="UniformToFill"
+                                                       RenderOptions.BitmapScalingMode="NearestNeighbor" />
+                                            </Grid>
                                         </Border>
 
                                         <StackPanel Grid.Column="1" Margin="12,0,12,0" VerticalAlignment="Center">

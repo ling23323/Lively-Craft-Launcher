@@ -51,6 +51,7 @@ public sealed class PingResult
     public string? Motd { get; init; }
     public int? PlayersOnline { get; init; }
     public int? PlayersMax { get; init; }
+    public string? Favicon { get; init; }
     public int? Ping { get; init; }
     public string? Icon { get; init; }
 }
