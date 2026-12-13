@@ -251,9 +251,23 @@
                               ItemsSource="{Binding VersionOptions}"
                               Text="{Binding VersionFilter, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
                     <TextBlock Text="来源" Style="{StaticResource CaptionText}" VerticalAlignment="Center" Margin="16,0,6,0" />
-                    <ComboBox Style="{StaticResource GlassComboBox}" Width="136"
-                              ItemsSource="{Binding SourceOptions}"
-                              SelectedItem="{Binding SelectedSource, Mode=TwoWay}" />
+                    <!-- 来源：与 PCL2 一致的分段按钮；各下载页之间共享同一来源（切换后写回设置并广播）。 -->
+                    <Border Style="{StaticResource SegmentGroup}" VerticalAlignment="Center">
+                        <StackPanel Orientation="Horizontal">
+                            <RadioButton x:Name="SourceAllButton" Content="全部" GroupName="ResourceSource"
+                                         Style="{StaticResource SegmentButton}"
+                                         IsChecked="{Binding IsSourceAll, Mode=TwoWay}"
+                                         ToolTip="同时搜索 Modrinth 与 CurseForge。" />
+                            <RadioButton x:Name="SourceCurseForgeButton" Content="CurseForge" GroupName="ResourceSource"
+                                         Style="{StaticResource SegmentButton}"
+                                         IsChecked="{Binding IsSourceCurseForge, Mode=TwoWay}"
+                                         ToolTip="只搜索 CurseForge（需要配置 API Key）。" />
+                            <RadioButton x:Name="SourceModrinthButton" Content="Modrinth" GroupName="ResourceSource"
+                                         Style="{StaticResource SegmentButton}"
+                                         IsChecked="{Binding IsSourceModrinth, Mode=TwoWay}"
+                                         ToolTip="只搜索 Modrinth（无需配置）。" />
+                        </StackPanel>
+                    </Border>
                     <TextBlock Text="类型" Style="{StaticResource CaptionText}" VerticalAlignment="Center" Margin="16,0,6,0" />
                     <ComboBox Style="{StaticResource GlassComboBox}" Width="196"
                               ItemsSource="{Binding CategoryOptions}"

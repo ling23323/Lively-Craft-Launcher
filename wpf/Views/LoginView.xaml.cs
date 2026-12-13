@@ -1,5 +1,4 @@
 using System.Diagnostics;
-using System.IO;
 using System.Windows;
 using System.Windows.Controls;
 using LivelyCraft.Models;
@@ -14,16 +13,21 @@ namespace LivelyCraft.Views;
 /// </summary>
 public partial class LoginView : UserControl
 {
-    private readonly Store _store;
     private CancellationTokenSource? _cts;
     private string _verificationUri = "https://microsoft.com/link";
     private bool _loggingIn;
     private bool _canceled;
 
+    // store 参数仅为兼容现有调用点保留：微软登录改用内置应用 ID，不再从配置读取客户端 ID。
     public LoginView(Store store, int startTab = 0)
     {
         InitializeComponent();
-        _store = store;
+        // 截图 / 冒烟脚本可通过 LCL_LOGIN_TAB=thirdparty 直接打开第三方页签。
+        if (Environment.GetEnvironmentVariable("LCL_LOGIN_TAB") is { Length: > 0 } tab
+            && (tab.Equals("thirdparty", StringComparison.OrdinalIgnoreCase) || tab == "1"))
+        {
+            startTab = 1;
+        }
         // 账户选择器直接打开对应页签（旧实现总是停在微软页签，深色主题下几乎看不出有两个页签）
         if (startTab > 0)
         {
@@ -74,12 +78,18 @@ public partial class LoginView : UserControl
     /// </summary>
     public void ApplyServer(string apiRoot)
     {
+        FillApiBox(apiRoot);
+        HeaderSubtitle.Text = "已从拖入内容识别认证服务器，输入用户名和密码即可登录。";
+        YggStatus.Text = "已从拖入内容填入认证服务器地址。";
+    }
+
+    /// <summary>切到第三方页签并把地址填进认证服务器输入框（差异只在提示文案，由调用方设置）。</summary>
+    private void FillApiBox(string? apiRoot)
+    {
         var server = (apiRoot ?? "").Trim();
         YggTab.IsChecked = true;
         SwitchPanel(thirdParty: true);
-        HeaderSubtitle.Text = "已从拖入内容识别认证服务器，输入用户名和密码即可登录。";
         if (server.Length > 0) ApiBox.Text = server;
-        YggStatus.Text = "已从拖入内容填入认证服务器地址。";
         FocusApiBox();
     }
 
@@ -120,8 +130,8 @@ public partial class LoginView : UserControl
         try
         {
             MsStatus.Text = "正在申请设备码…";
-            // 客户端 ID 必须是用户自己的 Azure 应用；缺失 / 格式错误时在申请前就给出可读提示。
-            var clientId = MicrosoftAuth.RequireClientId(_store.Settings.MsClientId);
+            // 使用启动器内置的 Azure 应用 ID（用户不可见、也不需要配置）。
+            var clientId = MicrosoftAuth.BuiltInClientId;
 
             _cts?.Cancel();
             _cts?.Dispose();
@@ -135,6 +145,20 @@ public partial class LoginView : UserControl
             MsCopyButton.IsEnabled = !string.IsNullOrWhiteSpace(code.UserCode);
             MsOpenButton.IsEnabled = true;
             MsHint.Text = $"已在浏览器打开登录页；输入下方设备码并完成登录（{Math.Max(1, code.ExpiresIn / 60)} 分钟内有效）。";
+            // 自动复制设备码：省掉用户手动选中再复制，直接去浏览器里粘贴即可；剪贴板被占用时只提示、不中断登录。
+            if (!string.IsNullOrWhiteSpace(code.UserCode))
+            {
+                try
+                {
+                    Clipboard.SetText(code.UserCode);
+                    MsCopyHint.Text = "设备码已复制到剪贴板";
+                }
+                catch (Exception ex)
+                {
+                    MsCopyHint.Text = "复制失败，请手动选中设备码复制";
+                    AppServices.Log("自动复制设备码失败：" + ex.Message);
+                }
+            }
             MsStatus.Text = "正在等待浏览器中的登录完成…完成后会自动继续；点击下方「取消登录」可中止。";
             OpenVerificationPage();
 
@@ -196,46 +220,80 @@ public partial class LoginView : UserControl
 
         private void ApiBox_DragOver(object sender, DragEventArgs e)
     {
-        if (e.Data.GetDataPresent(DataFormats.FileDrop) || e.Data.GetDataPresent(DataFormats.Text))
+        // 浏览器拖链接通常只提供 UnicodeText（不是老的 Text 格式），两种都要接受。
+        if (e.Data.GetDataPresent(DataFormats.FileDrop)
+            || e.Data.GetDataPresent(DataFormats.Text)
+            || e.Data.GetDataPresent(DataFormats.UnicodeText))
         {
             e.Effects = DragDropEffects.Copy;
             e.Handled = true;
         }
     }
 
+    /// <summary>拖拽兜底入口：用文件对话框选择 authlib-injector 配置（拖拽被系统阻止时使用）。</summary>
+    private void YggPickFile_Click(object sender, RoutedEventArgs e)
+    {
+        var dialog = new Microsoft.Win32.OpenFileDialog
+        {
+            Title = "选择 authlib-injector 配置文件",
+            Filter = "authlib-injector 配置 (*.json;*.txt)|*.json;*.txt|所有文件 (*.*)|*.*",
+            CheckFileExists = true,
+        };
+        if (dialog.ShowDialog(Window.GetWindow(this)) != true) return;
+        var server = AuthlibServerParser.Extract(new[] { dialog.FileName }, null);
+        if (string.IsNullOrWhiteSpace(server))
+        {
+            YggStatus.Text = "该文件里没有找到认证服务器地址（需要含 apiRoot 的 JSON，或只写了一行地址的 txt）。";
+            return;
+        }
+        FillApiBox(server);
+        HeaderSubtitle.Text = "已从所选文件识别认证服务器，输入用户名和密码即可登录。";
+        YggStatus.Text = "已从所选文件填入认证服务器地址。";
+    }
+
+    /// <summary>拖拽兜底入口：把剪贴板里的认证地址 / authlib JSON 文本填入认证服务器。</summary>
+    private void YggPaste_Click(object sender, RoutedEventArgs e)
+    {
+        // Clipboard.GetText 在没有文本 / 被其它程序独占时会抛异常或返回 null：只提示，不弹错误。
+        string? text;
+        try
+        {
+            text = Clipboard.GetText();
+        }
+        catch (Exception ex)
+        {
+            YggStatus.Text = "读取剪贴板失败，请手动粘贴认证服务器地址。";
+            AppServices.Log("读取剪贴板失败：" + ex.Message);
+            return;
+        }
+        // 与拖拽登录共用同一套规范化规则：纯地址、authlib JSON 文本、LittleSkin 根地址补全都支持。
+        var server = AuthlibServerParser.NormalizeAddress(text);
+        if (string.IsNullOrWhiteSpace(server))
+        {
+            YggStatus.Text = "剪贴板里不是可用的认证服务器地址（需要 http(s) 地址或 authlib-injector 配置内容）。";
+            return;
+        }
+        FillApiBox(server);
+        HeaderSubtitle.Text = "已从剪贴板识别认证服务器，输入用户名和密码即可登录。";
+        YggStatus.Text = "已从剪贴板填入认证服务器地址。";
+    }
+
     private void ApiBox_Drop(object sender, DragEventArgs e)
     {
         try
         {
-            string? api = null;
-            if (e.Data.GetData(DataFormats.FileDrop) is string[] files && files.Length > 0)
+            var files = e.Data.GetDataPresent(DataFormats.FileDrop) && e.Data.GetData(DataFormats.FileDrop) is string[] dropped
+                ? dropped
+                : Array.Empty<string>();
+            var text = ReadDroppedText(e.Data);
+            // 与主窗口的拖拽登录共用同一套解析 / 规范化规则（JSON 字段、txt 首行、皮肤站根地址补全）。
+            var server = AuthlibServerParser.Extract(files, text);
+            if (string.IsNullOrWhiteSpace(server))
             {
-                var file = files[0];
-                if (file.EndsWith(".json", StringComparison.OrdinalIgnoreCase))
-                {
-                    using var doc = System.Text.Json.JsonDocument.Parse(File.ReadAllText(file));
-                    foreach (var key in new[] { "apiRoot", "api_root", "api", "server", "authlibUrl" })
-                    {
-                        if (doc.RootElement.TryGetProperty(key, out var value)
-                            && value.ValueKind == System.Text.Json.JsonValueKind.String)
-                        {
-                            api = value.GetString();
-                            break;
-                        }
-                    }
-                }
-                else if (file.EndsWith(".txt", StringComparison.OrdinalIgnoreCase))
-                {
-                    api = File.ReadAllLines(file).FirstOrDefault()?.Trim();
-                }
+                YggStatus.Text = "拖入内容里没有识别到认证服务器地址；可改用上面的按钮选择配置文件。";
+                return;
             }
-            else if (e.Data.GetData(DataFormats.Text) is string text)
-            {
-                api = text.Trim();
-            }
-
-            if (string.IsNullOrWhiteSpace(api)) return;
-            ApiBox.Text = api;
+            ApplyServer(server);
             YggStatus.Text = "已从拖入内容填入认证服务器地址。";
             e.Handled = true;
         }
@@ -243,6 +301,17 @@ public partial class LoginView : UserControl
         {
             YggStatus.Text = "拖入内容无法识别：" + ex.Message;
         }
+    }
+
+    /// <summary>取拖入的纯文本：浏览器通常给 UnicodeText，老拖拽源给 Text，两个都试。</summary>
+    private static string? ReadDroppedText(IDataObject data)
+    {
+        foreach (var format in new[] { DataFormats.UnicodeText, DataFormats.Text })
+        {
+            if (!data.GetDataPresent(format)) continue;
+            if (data.GetData(format) is string text && !string.IsNullOrWhiteSpace(text)) return text;
+        }
+        return null;
     }
 
     private async void YggLogin_Click(object sender, RoutedEventArgs e)

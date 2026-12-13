@@ -1,5 +1,3 @@
-using System.Text.Json.Serialization;
-
 namespace LivelyCraft.Models;
 
 /// <summary>
@@ -302,15 +300,6 @@ public sealed class ServerEntry
     public long AddedAt { get; set; } = DateTimeOffset.Now.ToUnixTimeMilliseconds();
 }
 
-public sealed class NewsItem
-{
-    public string Id { get; set; } = "";
-    public string Title { get; set; } = "";
-    public string Category { get; set; } = "";
-    public string Summary { get; set; } = "";
-    public string Date { get; set; } = "";
-}
-
 public sealed class JavaRuntime
 {
     public string Path { get; set; } = "";
@@ -346,9 +335,4 @@ public sealed class StoreData
     public string? ActiveAccountId { get; set; }
     /// <summary>在「游戏 → 单人存档」里被用户隐藏的存档目录（完整路径）。</summary>
     public List<string> HiddenSaves { get; set; } = new();
-}
-
-[JsonSerializable(typeof(StoreData))]
-internal partial class StoreJsonContext : JsonSerializerContext
-{
 }

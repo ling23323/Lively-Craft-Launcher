@@ -18,51 +18,6 @@ void Check(string name, bool ok, string detail = "")
 void CheckEqual(string name, string expected, string actual)
     => Check(name, string.Equals(expected, actual, StringComparison.Ordinal), $"期望 {expected}，实际 {actual}");
 
-/* ---------------- NBT 往返 ---------------- */
-
-var nbtPath = Path.Combine(Path.GetTempPath(), $"lcl-check-{Guid.NewGuid():N}.dat");
-try
-{
-    var root = NbtTag.Compound("");
-    var children = (List<NbtTag>)root.Value!;
-    children.Add(new NbtTag { Type = NbtTag.TagInt, Name = "version", Value = 19133 });
-    children.Add(new NbtTag { Type = NbtTag.TagByteArray, Name = "bytes", Value = new byte[] { 1, 2, 3, 4 } });
-    children.Add(new NbtTag { Type = NbtTag.TagIntArray, Name = "uuid", Value = new[] { 11, 22, 33, 44 } });
-    children.Add(new NbtTag { Type = NbtTag.TagLongArray, Name = "seeds", Value = new long[] { 100L, 200L } });
-    var inner = NbtTag.Compound("nested");
-    ((List<NbtTag>)inner.Value!).Add(new NbtTag { Type = NbtTag.TagString, Name = "text", Value = "中文 ok" });
-    children.Add(inner);
-    var list = NbtTag.ListTag("items", NbtTag.TagInt,
-        new List<NbtTag> { new() { Type = NbtTag.TagInt, Name = "", Value = 7 } });
-    children.Add(list);
-
-    NbtFile.WriteGzip(nbtPath, root);
-    var read = NbtFile.ReadGzip(nbtPath);
-    var reread = (List<NbtTag>)read.Value!;
-
-    Check("NBT 根节点是 compound", read.Type == NbtTag.TagCompound);
-    Check("NBT 子标签数量", reread.Count == 6, $"实际 {reread.Count}");
-    Check("NBT int", (int)reread.First(t => t.Name == "version").Value! == 19133);
-    Check("NBT byte[]", ((byte[])reread.First(t => t.Name == "bytes").Value!).SequenceEqual(new byte[] { 1, 2, 3, 4 }));
-    // 这条是 0.89.0 修复的回归点：写回时必须带 int 长度前缀，否则读回来会错位。
-    Check("NBT int[]", ((int[])reread.First(t => t.Name == "uuid").Value!).SequenceEqual(new[] { 11, 22, 33, 44 }));
-    Check("NBT long[]", ((long[])reread.First(t => t.Name == "seeds").Value!).SequenceEqual(new long[] { 100, 200 }));
-    var nested = reread.First(t => t.Name == "nested").Value as List<NbtTag>;
-    Check("NBT string", nested is not null && (string?)nested.First(t => t.Name == "text").Value == "中文 ok");
-    var items = ((byte ItemType, List<NbtTag> Items))reread.First(t => t.Name == "items").Value!;
-    Check("NBT list 元素类型", items.ItemType == NbtTag.TagInt);
-    Check("NBT list 元素值", items.Items.Count == 1 && (int)items.Items[0].Value! == 7);
-
-    // 二次写回必须字节一致：长度前缀漂移会在这里暴露。
-    var first = File.ReadAllBytes(nbtPath);
-    NbtFile.WriteGzip(nbtPath, read);
-    Check("NBT 二次写回字节一致", first.SequenceEqual(File.ReadAllBytes(nbtPath)));
-}
-finally
-{
-    try { File.Delete(nbtPath); } catch { /* 忽略 */ }
-}
-
 /* ---------------- 路径安全 ---------------- */
 
 var sandbox = Path.Combine(Path.GetTempPath(), "lcl-checks");

@@ -10,7 +10,7 @@
     <AssemblyName>LivelyCraftLauncher</AssemblyName>
     <RootNamespace>LivelyCraft</RootNamespace>
     <ApplicationIcon>Assets\app.ico</ApplicationIcon>
-    <Version>0.96.0</Version>
+    <Version>1.0.0</Version>
     <PackageLicenseExpression>GPL-3.0-only</PackageLicenseExpression>
     <Copyright>Lively Craft Launcher</Copyright>
     <Product>Lively Craft Launcher</Product>
@@ -33,6 +33,10 @@
   <ItemGroup>
     <Resource Include="Assets\app.png" />
     <Resource Include="Assets\default-head.png" />
+    <!-- 官方 Alex 皮肤纹理：账户名含 alex 且没有可用皮肤时作为默认头像 -->
+    <Resource Include="Assets\default-alex.png" />
+    <!-- PCL2 风格版本图标（32×32 PNG）：版本列表 / 详情按加载器与错误状态显示 -->
+    <Resource Include="Assets\version-icons\*.png" />
   </ItemGroup>
   <ItemGroup>
     <!-- 自检工程（tests/LivelyCraft.Checks）需要断言内部的 JVM 预设 / SRV 解析等纯逻辑。 -->

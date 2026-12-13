@@ -416,7 +416,10 @@ public sealed class HomeViewModel : INotifyPropertyChanged
     /// <summary>
     /// 右上角账户头像：本地皮肤 / 已缓存的远程皮肤统一交给 PageImages 裁剪头部
     /// （PageImages 内部按「路径 + 写入时间」缓存并返回已冻结的 ImageSource，反复求值不会重复解码）。
-    /// 远程皮肤尚未缓存时先显示内置默认头颅（Steve），同时后台预热一次，缓存完成后由 Updated 事件刷新。
+    /// 回退优先级：账户自己的皮肤 → 离线账户借用微软账户头像（ResolveHeadSource）→
+    /// 按账户名选默认头颅（名字含 alex → Alex，否则 Steve）。
+    /// 远程皮肤尚未缓存时先显示默认头颅占位，同时后台预热一次，缓存完成后由 Updated 事件刷新。
+    /// 未登录（没有账户）时返回 null，界面只显示「＋」。
     /// </summary>
     public System.Windows.Media.ImageSource? AccountAvatar
     {
@@ -425,19 +428,23 @@ public sealed class HomeViewModel : INotifyPropertyChanged
             var account = _store.ActiveAccount;
             // 未登录（没有账户）时不要显示任何头像，只显示「＋」引导添加账户。
             if (account is null) return null;
-            var local = AccountSkins.ResolveLocalHeadSource(account);
-            if (local is not null) return PageImages.LoadHead(local) ?? PageImages.DefaultHead();
+            var local = AccountSkins.ResolveHeadSource(_store, account);
+            if (local is not null) return PageImages.LoadHead(local) ?? PageImages.DefaultHeadFor(account);
             // 远程皮肤还没缓存 / 离线账户没有皮肤：先用内置默认头颅占位（比空块更像头像），
             // 同时后台预热一次，缓存完成后由 Updated 事件通知刷新（getter 里不做网络请求）。
             WarmAvatarOnce(account);
-            return PageImages.DefaultHead();
+            return PageImages.DefaultHeadFor(account);
         }
     }
 
     /// <summary>已发起过后台预热的「账户 Id + 远程皮肤地址」，避免每次求值都重复触发下载。</summary>
     private string? _avatarWarmKey;
 
-    /// <summary>远程皮肤尚未缓存时触发一次后台预热（与启动 / 账户页共享同一个串行化预热，不会重复下载）。</summary>
+    /// <summary>
+    /// 远程皮肤尚未缓存时触发一次后台预热（与启动 / 账户页共享同一个串行化预热，不会重复下载）。
+    /// 离线账户自己的远程皮肤为空时这里提前返回，但启动 / 账户页的 WarmAllAsync 会把微软账户的皮肤
+    /// 一起缓存，缓存完成后 Updated 事件会让头像自动切换到微软账户头像。
+    /// </summary>
     private void WarmAvatarOnce(Account? account)
     {
         var url = AccountSkins.RemoteSkinUrl(account);

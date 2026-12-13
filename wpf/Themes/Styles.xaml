@@ -58,6 +58,12 @@
     </Style>
 
     <!-- ======== 按钮 ======== -->
+    <!-- 交互动效说明：所有动画只挂在模板内部的 RenderTransform / Opacity 上，不参与布局测量；
+         静止时缩放都是 1:1，视觉与原来完全一致。
+         外层 Grid 负责「按下缩小」、内层 Border 负责「悬停放大」，各自动画自己的命名 ScaleTransform，
+         不会互相覆盖同一个动画，也不会去动模板父级 Button 的 RenderTransform（有些按钮自带位移变换）。
+         两个 Trigger 的进入动画用 HoldEnd 保持状态，退出动画用 FillBehavior=Stop 回到 1:1，
+         快速反复 hover / press 时由 SnapshotAndReplace 接管，最后总是回到静止值。 -->
     <Style x:Key="BaseButton" TargetType="Button">
         <Setter Property="Foreground" Value="{DynamicResource TextBrush}" />
         <Setter Property="FontSize" Value="13" />
@@ -70,17 +76,107 @@
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="Button">
-                    <Border x:Name="bd" CornerRadius="10" Background="{TemplateBinding Background}"
-                            BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}"
-                            Padding="{TemplateBinding Padding}">
-                        <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
-                    </Border>
+                    <Grid RenderTransformOrigin="0.5,0.5">
+                        <Grid.RenderTransform>
+                            <ScaleTransform x:Name="pressScale" ScaleX="1" ScaleY="1" />
+                        </Grid.RenderTransform>
+                        <Border x:Name="bd" CornerRadius="10" Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}"
+                                Padding="{TemplateBinding Padding}" RenderTransformOrigin="0.5,0.5">
+                            <Border.RenderTransform>
+                                <ScaleTransform x:Name="hoverScale" ScaleX="1" ScaleY="1" />
+                            </Border.RenderTransform>
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        </Border>
+                    </Grid>
                     <ControlTemplate.Triggers>
+                        <!-- 悬停：透明度 0.88 + 轻微放大到 1.02（140ms EaseOut），移出时 120ms 回到 1:1 -->
                         <Trigger Property="IsMouseOver" Value="True">
                             <Setter TargetName="bd" Property="Opacity" Value="0.88" />
+                            <Trigger.EnterActions>
+                                <BeginStoryboard x:Name="ButtonHoverIn" HandoffBehavior="SnapshotAndReplace">
+                                    <Storyboard>
+                                        <DoubleAnimation Storyboard.TargetName="hoverScale"
+                                                         Storyboard.TargetProperty="ScaleX"
+                                                         To="1.02" Duration="0:0:0.14">
+                                            <DoubleAnimation.EasingFunction>
+                                                <QuadraticEase EasingMode="EaseOut" />
+                                            </DoubleAnimation.EasingFunction>
+                                        </DoubleAnimation>
+                                        <DoubleAnimation Storyboard.TargetName="hoverScale"
+                                                         Storyboard.TargetProperty="ScaleY"
+                                                         To="1.02" Duration="0:0:0.14">
+                                            <DoubleAnimation.EasingFunction>
+                                                <QuadraticEase EasingMode="EaseOut" />
+                                            </DoubleAnimation.EasingFunction>
+                                        </DoubleAnimation>
+                                    </Storyboard>
+                                </BeginStoryboard>
+                            </Trigger.EnterActions>
+                            <Trigger.ExitActions>
+                                <BeginStoryboard x:Name="ButtonHoverOut" HandoffBehavior="SnapshotAndReplace">
+                                    <Storyboard>
+                                        <DoubleAnimation Storyboard.TargetName="hoverScale"
+                                                         Storyboard.TargetProperty="ScaleX"
+                                                         To="1" Duration="0:0:0.12" FillBehavior="Stop">
+                                            <DoubleAnimation.EasingFunction>
+                                                <QuadraticEase EasingMode="EaseOut" />
+                                            </DoubleAnimation.EasingFunction>
+                                        </DoubleAnimation>
+                                        <DoubleAnimation Storyboard.TargetName="hoverScale"
+                                                         Storyboard.TargetProperty="ScaleY"
+                                                         To="1" Duration="0:0:0.12" FillBehavior="Stop">
+                                            <DoubleAnimation.EasingFunction>
+                                                <QuadraticEase EasingMode="EaseOut" />
+                                            </DoubleAnimation.EasingFunction>
+                                        </DoubleAnimation>
+                                    </Storyboard>
+                                </BeginStoryboard>
+                            </Trigger.ExitActions>
                         </Trigger>
+                        <!-- 按下：透明度 0.76 + 收缩到 0.96（100ms），松开 140ms 回到 1:1（悬停放大同时保留时两者相乘） -->
                         <Trigger Property="IsPressed" Value="True">
                             <Setter TargetName="bd" Property="Opacity" Value="0.76" />
+                            <Trigger.EnterActions>
+                                <BeginStoryboard x:Name="ButtonPressIn" HandoffBehavior="SnapshotAndReplace">
+                                    <Storyboard>
+                                        <DoubleAnimation Storyboard.TargetName="pressScale"
+                                                         Storyboard.TargetProperty="ScaleX"
+                                                         To="0.96" Duration="0:0:0.1">
+                                            <DoubleAnimation.EasingFunction>
+                                                <CubicEase EasingMode="EaseOut" />
+                                            </DoubleAnimation.EasingFunction>
+                                        </DoubleAnimation>
+                                        <DoubleAnimation Storyboard.TargetName="pressScale"
+                                                         Storyboard.TargetProperty="ScaleY"
+                                                         To="0.96" Duration="0:0:0.1">
+                                            <DoubleAnimation.EasingFunction>
+                                                <CubicEase EasingMode="EaseOut" />
+                                            </DoubleAnimation.EasingFunction>
+                                        </DoubleAnimation>
+                                    </Storyboard>
+                                </BeginStoryboard>
+                            </Trigger.EnterActions>
+                            <Trigger.ExitActions>
+                                <BeginStoryboard x:Name="ButtonPressOut" HandoffBehavior="SnapshotAndReplace">
+                                    <Storyboard>
+                                        <DoubleAnimation Storyboard.TargetName="pressScale"
+                                                         Storyboard.TargetProperty="ScaleX"
+                                                         To="1" Duration="0:0:0.14" FillBehavior="Stop">
+                                            <DoubleAnimation.EasingFunction>
+                                                <QuadraticEase EasingMode="EaseOut" />
+                                            </DoubleAnimation.EasingFunction>
+                                        </DoubleAnimation>
+                                        <DoubleAnimation Storyboard.TargetName="pressScale"
+                                                         Storyboard.TargetProperty="ScaleY"
+                                                         To="1" Duration="0:0:0.14" FillBehavior="Stop">
+                                            <DoubleAnimation.EasingFunction>
+                                                <QuadraticEase EasingMode="EaseOut" />
+                                            </DoubleAnimation.EasingFunction>
+                                        </DoubleAnimation>
+                                    </Storyboard>
+                                </BeginStoryboard>
+                            </Trigger.ExitActions>
                         </Trigger>
                         <Trigger Property="IsEnabled" Value="False">
                             <Setter TargetName="bd" Property="Opacity" Value="0.45" />
@@ -121,7 +217,7 @@
         </Style.Triggers>
     </Style>
 
-    <!-- 顶部导航按钮 -->
+    <!-- 顶部导航按钮：悬停时轻微放大（140ms），选中背景 / 圆角仍是原来的硬切换 -->
     <Style x:Key="TopNavButton" TargetType="RadioButton">
         <Setter Property="Foreground" Value="{DynamicResource MutedBrush}" />
         <Setter Property="FontSize" Value="12.5" />
@@ -133,13 +229,57 @@
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="RadioButton">
-                    <Border x:Name="bd" CornerRadius="9" Background="Transparent" Padding="{TemplateBinding Padding}">
+                    <Border x:Name="bd" CornerRadius="9" Background="Transparent" Padding="{TemplateBinding Padding}"
+                            RenderTransformOrigin="0.5,0.5">
+                        <Border.RenderTransform>
+                            <ScaleTransform x:Name="navScale" ScaleX="1" ScaleY="1" />
+                        </Border.RenderTransform>
                         <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
                     </Border>
                     <ControlTemplate.Triggers>
                         <Trigger Property="IsMouseOver" Value="True">
                             <Setter TargetName="bd" Property="Background" Value="{DynamicResource HoverBrush}" />
                             <Setter Property="Foreground" Value="{DynamicResource TextBrush}" />
+                            <Trigger.EnterActions>
+                                <BeginStoryboard x:Name="TopNavHoverIn" HandoffBehavior="SnapshotAndReplace">
+                                    <Storyboard>
+                                        <DoubleAnimation Storyboard.TargetName="navScale"
+                                                         Storyboard.TargetProperty="ScaleX"
+                                                         To="1.03" Duration="0:0:0.14">
+                                            <DoubleAnimation.EasingFunction>
+                                                <QuadraticEase EasingMode="EaseOut" />
+                                            </DoubleAnimation.EasingFunction>
+                                        </DoubleAnimation>
+                                        <DoubleAnimation Storyboard.TargetName="navScale"
+                                                         Storyboard.TargetProperty="ScaleY"
+                                                         To="1.03" Duration="0:0:0.14">
+                                            <DoubleAnimation.EasingFunction>
+                                                <QuadraticEase EasingMode="EaseOut" />
+                                            </DoubleAnimation.EasingFunction>
+                                        </DoubleAnimation>
+                                    </Storyboard>
+                                </BeginStoryboard>
+                            </Trigger.EnterActions>
+                            <Trigger.ExitActions>
+                                <BeginStoryboard x:Name="TopNavHoverOut" HandoffBehavior="SnapshotAndReplace">
+                                    <Storyboard>
+                                        <DoubleAnimation Storyboard.TargetName="navScale"
+                                                         Storyboard.TargetProperty="ScaleX"
+                                                         To="1" Duration="0:0:0.12" FillBehavior="Stop">
+                                            <DoubleAnimation.EasingFunction>
+                                                <QuadraticEase EasingMode="EaseOut" />
+                                            </DoubleAnimation.EasingFunction>
+                                        </DoubleAnimation>
+                                        <DoubleAnimation Storyboard.TargetName="navScale"
+                                                         Storyboard.TargetProperty="ScaleY"
+                                                         To="1" Duration="0:0:0.12" FillBehavior="Stop">
+                                            <DoubleAnimation.EasingFunction>
+                                                <QuadraticEase EasingMode="EaseOut" />
+                                            </DoubleAnimation.EasingFunction>
+                                        </DoubleAnimation>
+                                    </Storyboard>
+                                </BeginStoryboard>
+                            </Trigger.ExitActions>
                         </Trigger>
                         <Trigger Property="IsChecked" Value="True">
                             <Setter TargetName="bd" Property="Background" Value="{DynamicResource AccentSoftBrush}" />
@@ -191,6 +331,7 @@
         <Setter Property="SnapsToDevicePixels" Value="True" />
     </Style>
 
+    <!-- 分段按钮：悬停时轻微放大（140ms），选中背景 / 圆角仍是原来的硬切换 -->
     <Style x:Key="SegmentButton" TargetType="RadioButton">
         <Setter Property="Foreground" Value="{DynamicResource MutedBrush}" />
         <Setter Property="FontSize" Value="12.5" />
@@ -200,13 +341,57 @@
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="RadioButton">
-                    <Border x:Name="bd" CornerRadius="8" Background="Transparent" Padding="{TemplateBinding Padding}">
+                    <Border x:Name="bd" CornerRadius="8" Background="Transparent" Padding="{TemplateBinding Padding}"
+                            RenderTransformOrigin="0.5,0.5">
+                        <Border.RenderTransform>
+                            <ScaleTransform x:Name="segScale" ScaleX="1" ScaleY="1" />
+                        </Border.RenderTransform>
                         <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
                     </Border>
                     <ControlTemplate.Triggers>
                         <Trigger Property="IsMouseOver" Value="True">
                             <Setter TargetName="bd" Property="Background" Value="{DynamicResource HoverBrush}" />
                             <Setter Property="Foreground" Value="{DynamicResource TextBrush}" />
+                            <Trigger.EnterActions>
+                                <BeginStoryboard x:Name="SegmentHoverIn" HandoffBehavior="SnapshotAndReplace">
+                                    <Storyboard>
+                                        <DoubleAnimation Storyboard.TargetName="segScale"
+                                                         Storyboard.TargetProperty="ScaleX"
+                                                         To="1.03" Duration="0:0:0.14">
+                                            <DoubleAnimation.EasingFunction>
+                                                <QuadraticEase EasingMode="EaseOut" />
+                                            </DoubleAnimation.EasingFunction>
+                                        </DoubleAnimation>
+                                        <DoubleAnimation Storyboard.TargetName="segScale"
+                                                         Storyboard.TargetProperty="ScaleY"
+                                                         To="1.03" Duration="0:0:0.14">
+                                            <DoubleAnimation.EasingFunction>
+                                                <QuadraticEase EasingMode="EaseOut" />
+                                            </DoubleAnimation.EasingFunction>
+                                        </DoubleAnimation>
+                                    </Storyboard>
+                                </BeginStoryboard>
+                            </Trigger.EnterActions>
+                            <Trigger.ExitActions>
+                                <BeginStoryboard x:Name="SegmentHoverOut" HandoffBehavior="SnapshotAndReplace">
+                                    <Storyboard>
+                                        <DoubleAnimation Storyboard.TargetName="segScale"
+                                                         Storyboard.TargetProperty="ScaleX"
+                                                         To="1" Duration="0:0:0.12" FillBehavior="Stop">
+                                            <DoubleAnimation.EasingFunction>
+                                                <QuadraticEase EasingMode="EaseOut" />
+                                            </DoubleAnimation.EasingFunction>
+                                        </DoubleAnimation>
+                                        <DoubleAnimation Storyboard.TargetName="segScale"
+                                                         Storyboard.TargetProperty="ScaleY"
+                                                         To="1" Duration="0:0:0.12" FillBehavior="Stop">
+                                            <DoubleAnimation.EasingFunction>
+                                                <QuadraticEase EasingMode="EaseOut" />
+                                            </DoubleAnimation.EasingFunction>
+                                        </DoubleAnimation>
+                                    </Storyboard>
+                                </BeginStoryboard>
+                            </Trigger.ExitActions>
                         </Trigger>
                         <Trigger Property="IsChecked" Value="True">
                             <Setter TargetName="bd" Property="Background" Value="{DynamicResource AccentSoftBrush}" />
@@ -220,6 +405,7 @@
     </Style>
 
     <!-- 外观预设预览卡：Tag 传预览渐变画刷，Content 是预设名称；选中时描边换成强调色 -->
+    <!-- 悬停时轻微放大到 1.02（140ms）；选中描边 / 圆角保持原样，避免动画改动布局 -->
     <Style x:Key="PresetCard" TargetType="RadioButton">
         <Setter Property="Cursor" Value="Hand" />
         <Setter Property="FontSize" Value="12.5" />
@@ -230,7 +416,11 @@
                 <ControlTemplate TargetType="RadioButton">
                     <Border x:Name="bd" Width="156" Padding="8" CornerRadius="14" SnapsToDevicePixels="True"
                             Background="{DynamicResource PanelStrongBrush}"
-                            BorderBrush="{DynamicResource LineBrush}" BorderThickness="1">
+                            BorderBrush="{DynamicResource LineBrush}" BorderThickness="1"
+                            RenderTransformOrigin="0.5,0.5">
+                        <Border.RenderTransform>
+                            <ScaleTransform x:Name="presetScale" ScaleX="1" ScaleY="1" />
+                        </Border.RenderTransform>
                         <StackPanel>
                             <Border Height="64" CornerRadius="10" ClipToBounds="True"
                                     Background="{Binding Tag, RelativeSource={RelativeSource TemplatedParent}}" />
@@ -240,6 +430,46 @@
                     <ControlTemplate.Triggers>
                         <Trigger Property="IsMouseOver" Value="True">
                             <Setter TargetName="bd" Property="BorderBrush" Value="{DynamicResource LineStrongBrush}" />
+                            <Trigger.EnterActions>
+                                <BeginStoryboard x:Name="PresetHoverIn" HandoffBehavior="SnapshotAndReplace">
+                                    <Storyboard>
+                                        <DoubleAnimation Storyboard.TargetName="presetScale"
+                                                         Storyboard.TargetProperty="ScaleX"
+                                                         To="1.02" Duration="0:0:0.14">
+                                            <DoubleAnimation.EasingFunction>
+                                                <QuadraticEase EasingMode="EaseOut" />
+                                            </DoubleAnimation.EasingFunction>
+                                        </DoubleAnimation>
+                                        <DoubleAnimation Storyboard.TargetName="presetScale"
+                                                         Storyboard.TargetProperty="ScaleY"
+                                                         To="1.02" Duration="0:0:0.14">
+                                            <DoubleAnimation.EasingFunction>
+                                                <QuadraticEase EasingMode="EaseOut" />
+                                            </DoubleAnimation.EasingFunction>
+                                        </DoubleAnimation>
+                                    </Storyboard>
+                                </BeginStoryboard>
+                            </Trigger.EnterActions>
+                            <Trigger.ExitActions>
+                                <BeginStoryboard x:Name="PresetHoverOut" HandoffBehavior="SnapshotAndReplace">
+                                    <Storyboard>
+                                        <DoubleAnimation Storyboard.TargetName="presetScale"
+                                                         Storyboard.TargetProperty="ScaleX"
+                                                         To="1" Duration="0:0:0.12" FillBehavior="Stop">
+                                            <DoubleAnimation.EasingFunction>
+                                                <QuadraticEase EasingMode="EaseOut" />
+                                            </DoubleAnimation.EasingFunction>
+                                        </DoubleAnimation>
+                                        <DoubleAnimation Storyboard.TargetName="presetScale"
+                                                         Storyboard.TargetProperty="ScaleY"
+                                                         To="1" Duration="0:0:0.12" FillBehavior="Stop">
+                                            <DoubleAnimation.EasingFunction>
+                                                <QuadraticEase EasingMode="EaseOut" />
+                                            </DoubleAnimation.EasingFunction>
+                                        </DoubleAnimation>
+                                    </Storyboard>
+                                </BeginStoryboard>
+                            </Trigger.ExitActions>
                         </Trigger>
                         <Trigger Property="IsChecked" Value="True">
                             <Setter TargetName="bd" Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
@@ -252,7 +482,7 @@
         </Setter>
     </Style>
 
-    <!-- 左侧子菜单按钮 -->
+    <!-- 左侧子菜单按钮：悬停时背景层轻微放大（文字不缩放），选中时左侧强调条淡入 -->
     <Style x:Key="SubNavButton" TargetType="RadioButton">
         <Setter Property="Foreground" Value="{DynamicResource TextBrush}" />
         <Setter Property="FontSize" Value="13" />
@@ -267,20 +497,80 @@
             <Setter.Value>
                 <ControlTemplate TargetType="RadioButton">
                     <Grid>
-                        <Border x:Name="bd" CornerRadius="9" Background="Transparent" />
+                        <Border x:Name="bd" CornerRadius="9" Background="Transparent" RenderTransformOrigin="0.5,0.5">
+                            <Border.RenderTransform>
+                                <ScaleTransform x:Name="subNavScale" ScaleX="1" ScaleY="1" />
+                            </Border.RenderTransform>
+                        </Border>
+                        <!-- 强调条静止时完全透明（未选中时背景也是 Transparent），选中瞬间淡入 120ms；
+                             取消选中时背景立刻变透明，所以不需要退场动画 -->
                         <Border x:Name="bar" Width="3" HorizontalAlignment="Left" Margin="-10,9,0,9"
-                                CornerRadius="0,2,2,0" Background="Transparent" />
+                                CornerRadius="0,2,2,0" Background="Transparent" Opacity="0" />
                         <ContentPresenter Margin="10,0" VerticalAlignment="Center" HorizontalAlignment="Left" />
                     </Grid>
                     <ControlTemplate.Triggers>
                         <Trigger Property="IsMouseOver" Value="True">
                             <Setter TargetName="bd" Property="Background" Value="{DynamicResource HoverBrush}" />
+                            <Trigger.EnterActions>
+                                <BeginStoryboard x:Name="SubNavHoverIn" HandoffBehavior="SnapshotAndReplace">
+                                    <Storyboard>
+                                        <DoubleAnimation Storyboard.TargetName="subNavScale"
+                                                         Storyboard.TargetProperty="ScaleX"
+                                                         To="1.02" Duration="0:0:0.14">
+                                            <DoubleAnimation.EasingFunction>
+                                                <QuadraticEase EasingMode="EaseOut" />
+                                            </DoubleAnimation.EasingFunction>
+                                        </DoubleAnimation>
+                                        <DoubleAnimation Storyboard.TargetName="subNavScale"
+                                                         Storyboard.TargetProperty="ScaleY"
+                                                         To="1.02" Duration="0:0:0.14">
+                                            <DoubleAnimation.EasingFunction>
+                                                <QuadraticEase EasingMode="EaseOut" />
+                                            </DoubleAnimation.EasingFunction>
+                                        </DoubleAnimation>
+                                    </Storyboard>
+                                </BeginStoryboard>
+                            </Trigger.EnterActions>
+                            <Trigger.ExitActions>
+                                <BeginStoryboard x:Name="SubNavHoverOut" HandoffBehavior="SnapshotAndReplace">
+                                    <Storyboard>
+                                        <DoubleAnimation Storyboard.TargetName="subNavScale"
+                                                         Storyboard.TargetProperty="ScaleX"
+                                                         To="1" Duration="0:0:0.12" FillBehavior="Stop">
+                                            <DoubleAnimation.EasingFunction>
+                                                <QuadraticEase EasingMode="EaseOut" />
+                                            </DoubleAnimation.EasingFunction>
+                                        </DoubleAnimation>
+                                        <DoubleAnimation Storyboard.TargetName="subNavScale"
+                                                         Storyboard.TargetProperty="ScaleY"
+                                                         To="1" Duration="0:0:0.12" FillBehavior="Stop">
+                                            <DoubleAnimation.EasingFunction>
+                                                <QuadraticEase EasingMode="EaseOut" />
+                                            </DoubleAnimation.EasingFunction>
+                                        </DoubleAnimation>
+                                    </Storyboard>
+                                </BeginStoryboard>
+                            </Trigger.ExitActions>
                         </Trigger>
                         <Trigger Property="IsChecked" Value="True">
                             <Setter TargetName="bd" Property="Background" Value="{DynamicResource AccentSoftBrush}" />
                             <Setter TargetName="bar" Property="Background" Value="{DynamicResource AccentBrush}" />
+                            <Setter TargetName="bar" Property="Opacity" Value="1" />
                             <Setter Property="Foreground" Value="{DynamicResource AccentTextBrush}" />
                             <Setter Property="FontWeight" Value="SemiBold" />
+                            <Trigger.EnterActions>
+                                <BeginStoryboard x:Name="SubNavBarIn">
+                                    <Storyboard>
+                                        <DoubleAnimation Storyboard.TargetName="bar"
+                                                         Storyboard.TargetProperty="Opacity"
+                                                         From="0" To="1" Duration="0:0:0.12" FillBehavior="Stop">
+                                            <DoubleAnimation.EasingFunction>
+                                                <QuadraticEase EasingMode="EaseOut" />
+                                            </DoubleAnimation.EasingFunction>
+                                        </DoubleAnimation>
+                                    </Storyboard>
+                                </BeginStoryboard>
+                            </Trigger.EnterActions>
                         </Trigger>
                     </ControlTemplate.Triggers>
                 </ControlTemplate>
@@ -311,6 +601,8 @@
     </Style>
 
     <!-- ======== 输入 ======== -->
+    <!-- 聚焦过渡：在内容 Border 上再叠一层 1px 强调色描边，默认 Opacity=0（完全不可见，静止外观与原来一致），
+         聚焦时 140ms 淡入、失焦 140ms 淡出；只动画 Opacity，不改变 BorderThickness，也不会触发重新布局。 -->
     <Style x:Key="GlassTextBox" TargetType="TextBox">
         <Setter Property="Height" Value="34" />
         <Setter Property="FontSize" Value="12.5" />
@@ -324,11 +616,48 @@
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="TextBox">
-                    <Border CornerRadius="10" Background="{TemplateBinding Background}"
-                            BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}">
-                        <ScrollViewer x:Name="PART_ContentHost" Margin="{TemplateBinding Padding}"
-                                      VerticalAlignment="Center" />
-                    </Border>
+                    <Grid>
+                        <Border CornerRadius="10" Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}">
+                            <ScrollViewer x:Name="PART_ContentHost" Margin="{TemplateBinding Padding}"
+                                          VerticalAlignment="Center" />
+                        </Border>
+                        <Border x:Name="focusRing" CornerRadius="10" BorderThickness="1"
+                                BorderBrush="{DynamicResource AccentBrush}"
+                                Opacity="0" IsHitTestVisible="False" />
+                    </Grid>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsFocused" Value="True">
+                            <!-- 静止值交给 Setter，动画只负责过渡：结束用 FillBehavior=Stop，不会留下保持值 -->
+                            <Setter TargetName="focusRing" Property="Opacity" Value="1" />
+                            <Trigger.EnterActions>
+                                <BeginStoryboard x:Name="TextBoxFocusIn">
+                                    <Storyboard>
+                                        <DoubleAnimation Storyboard.TargetName="focusRing"
+                                                         Storyboard.TargetProperty="Opacity"
+                                                         From="0" To="1" Duration="0:0:0.14" FillBehavior="Stop">
+                                            <DoubleAnimation.EasingFunction>
+                                                <QuadraticEase EasingMode="EaseOut" />
+                                            </DoubleAnimation.EasingFunction>
+                                        </DoubleAnimation>
+                                    </Storyboard>
+                                </BeginStoryboard>
+                            </Trigger.EnterActions>
+                            <Trigger.ExitActions>
+                                <BeginStoryboard x:Name="TextBoxFocusOut">
+                                    <Storyboard>
+                                        <DoubleAnimation Storyboard.TargetName="focusRing"
+                                                         Storyboard.TargetProperty="Opacity"
+                                                         From="1" To="0" Duration="0:0:0.14" FillBehavior="Stop">
+                                            <DoubleAnimation.EasingFunction>
+                                                <QuadraticEase EasingMode="EaseOut" />
+                                            </DoubleAnimation.EasingFunction>
+                                        </DoubleAnimation>
+                                    </Storyboard>
+                                </BeginStoryboard>
+                            </Trigger.ExitActions>
+                        </Trigger>
+                    </ControlTemplate.Triggers>
                 </ControlTemplate>
             </Setter.Value>
         </Setter>
@@ -361,6 +690,10 @@
 
     <!-- ======== 多页面共用控件：开关 / 滑杆 / 进度条 ======== -->
     <!-- 设置、游戏配置、版本、下载等页原先各自复制了同一份模板，统一放到这里 -->
+    <!-- 开关：滑块固定在左侧（Margin 3,0,0,0），用 TranslateTransform.X 在 0 / 20 之间平滑滑动
+         （44 - 18 滑块 - 两侧各 3 边距 = 20，静止位置与原来的 HorizontalAlignment=Right 完全一致）。
+         两个方向都用 HoldEnd 保持当前状态，靠 SnapshotAndReplace 让新动画接管旧动画，
+         快速反复切换时从当前值继续，不会卡在中间或停在错误位置。 -->
     <Style x:Key="Switch" TargetType="ToggleButton">
         <Setter Property="Width" Value="44" />
         <Setter Property="Height" Value="24" />
@@ -371,16 +704,71 @@
                     <Grid>
                         <Border x:Name="track" CornerRadius="12" Background="{DynamicResource LineStrongBrush}" />
                         <Border x:Name="knob" Width="18" Height="18" CornerRadius="9" Margin="3,0,0,0"
-                                HorizontalAlignment="Left" Background="{DynamicResource SurfaceBrush}" />
+                                HorizontalAlignment="Left" Background="{DynamicResource SurfaceBrush}">
+                            <Border.RenderTransform>
+                                <TranslateTransform x:Name="knobShift" X="0" />
+                            </Border.RenderTransform>
+                        </Border>
                     </Grid>
                     <ControlTemplate.Triggers>
                         <Trigger Property="IsChecked" Value="True">
                             <Setter TargetName="track" Property="Background" Value="{DynamicResource AccentGradientBrush}" />
-                            <Setter TargetName="knob" Property="HorizontalAlignment" Value="Right" />
-                            <Setter TargetName="knob" Property="Margin" Value="0,0,3,0" />
+                            <Trigger.EnterActions>
+                                <BeginStoryboard x:Name="SwitchKnobOn" HandoffBehavior="SnapshotAndReplace">
+                                    <Storyboard>
+                                        <DoubleAnimation Storyboard.TargetName="knobShift"
+                                                         Storyboard.TargetProperty="X"
+                                                         To="20" Duration="0:0:0.14">
+                                            <DoubleAnimation.EasingFunction>
+                                                <CubicEase EasingMode="EaseOut" />
+                                            </DoubleAnimation.EasingFunction>
+                                        </DoubleAnimation>
+                                    </Storyboard>
+                                </BeginStoryboard>
+                            </Trigger.EnterActions>
+                            <Trigger.ExitActions>
+                                <BeginStoryboard x:Name="SwitchKnobOff" HandoffBehavior="SnapshotAndReplace">
+                                    <Storyboard>
+                                        <DoubleAnimation Storyboard.TargetName="knobShift"
+                                                         Storyboard.TargetProperty="X"
+                                                         To="0" Duration="0:0:0.14">
+                                            <DoubleAnimation.EasingFunction>
+                                                <CubicEase EasingMode="EaseOut" />
+                                            </DoubleAnimation.EasingFunction>
+                                        </DoubleAnimation>
+                                    </Storyboard>
+                                </BeginStoryboard>
+                            </Trigger.ExitActions>
                         </Trigger>
                         <Trigger Property="IsMouseOver" Value="True">
                             <Setter TargetName="track" Property="Opacity" Value="0.86" />
+                            <Trigger.EnterActions>
+                                <BeginStoryboard x:Name="SwitchTrackHoverIn" HandoffBehavior="SnapshotAndReplace">
+                                    <Storyboard>
+                                        <!-- 目标值就是悬停时的静止值 0.86，所以要显式 From=1，动画结束后由 Setter 接管 -->
+                                        <DoubleAnimation Storyboard.TargetName="track"
+                                                         Storyboard.TargetProperty="Opacity"
+                                                         From="1" To="0.86" Duration="0:0:0.12" FillBehavior="Stop">
+                                            <DoubleAnimation.EasingFunction>
+                                                <QuadraticEase EasingMode="EaseOut" />
+                                            </DoubleAnimation.EasingFunction>
+                                        </DoubleAnimation>
+                                    </Storyboard>
+                                </BeginStoryboard>
+                            </Trigger.EnterActions>
+                            <Trigger.ExitActions>
+                                <BeginStoryboard x:Name="SwitchTrackHoverOut" HandoffBehavior="SnapshotAndReplace">
+                                    <Storyboard>
+                                        <DoubleAnimation Storyboard.TargetName="track"
+                                                         Storyboard.TargetProperty="Opacity"
+                                                         From="0.86" To="1" Duration="0:0:0.12" FillBehavior="Stop">
+                                            <DoubleAnimation.EasingFunction>
+                                                <QuadraticEase EasingMode="EaseOut" />
+                                            </DoubleAnimation.EasingFunction>
+                                        </DoubleAnimation>
+                                    </Storyboard>
+                                </BeginStoryboard>
+                            </Trigger.ExitActions>
                         </Trigger>
                     </ControlTemplate.Triggers>
                 </ControlTemplate>
@@ -509,6 +897,8 @@
         </Setter>
     </Style>
 
+    <!-- 只读下拉的弹出层：打开时淡入 + 从上方 6px 轻微下沉到位（140ms），关闭不播动画（Popup 关闭时不可见）。
+         只动画 Popup 内容的 Opacity 与 RenderTransform，不影响 Popup 的测量 / 宽度绑定 / 列表滚动。 -->
     <Style x:Key="GlassComboBox" TargetType="ComboBox">
         <Setter Property="Height" Value="34" />
         <Setter Property="FontSize" Value="12.5" />
@@ -540,16 +930,95 @@
                         </ToggleButton>
                         <Popup IsOpen="{Binding IsDropDownOpen, Mode=TwoWay, RelativeSource={RelativeSource TemplatedParent}}"
                                AllowsTransparency="True" Placement="Bottom" Focusable="False">
-                            <Border Margin="0,4,0,0" Padding="4" CornerRadius="10"
+                            <Border x:Name="ddPanel" Margin="0,4,0,0" Padding="4" CornerRadius="10"
                                     Background="{DynamicResource PanelOpacityStrongBrush}"
                                     BorderBrush="{DynamicResource LineStrongBrush}" BorderThickness="1"
                                     Width="{Binding ActualWidth, RelativeSource={RelativeSource TemplatedParent}}">
+                                <Border.RenderTransform>
+                                    <TranslateTransform x:Name="ddShift" X="0" Y="0" />
+                                </Border.RenderTransform>
                                 <ScrollViewer MaxHeight="240" HorizontalScrollBarVisibility="Disabled">
                                     <StackPanel IsItemsHost="True" />
                                 </ScrollViewer>
                             </Border>
                         </Popup>
                     </Grid>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsDropDownOpen" Value="True">
+                            <Trigger.EnterActions>
+                                <BeginStoryboard x:Name="ComboDropIn" HandoffBehavior="SnapshotAndReplace">
+                                    <Storyboard>
+                                        <DoubleAnimation Storyboard.TargetName="ddPanel"
+                                                         Storyboard.TargetProperty="Opacity"
+                                                         From="0" To="1" Duration="0:0:0.14" FillBehavior="Stop">
+                                            <DoubleAnimation.EasingFunction>
+                                                <QuadraticEase EasingMode="EaseOut" />
+                                            </DoubleAnimation.EasingFunction>
+                                        </DoubleAnimation>
+                                        <DoubleAnimation Storyboard.TargetName="ddShift"
+                                                         Storyboard.TargetProperty="Y"
+                                                         From="-6" To="0" Duration="0:0:0.14">
+                                            <DoubleAnimation.EasingFunction>
+                                                <QuadraticEase EasingMode="EaseOut" />
+                                            </DoubleAnimation.EasingFunction>
+                                        </DoubleAnimation>
+                                    </Storyboard>
+                                </BeginStoryboard>
+                            </Trigger.EnterActions>
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <!-- ======== 提示（ToolTip） ======== -->
+    <!-- 隐式样式：内容仍是原来的 ToolTip.Content（绑定、换行都不变），只把系统默认的浅色外观换成与主题一致的
+         液态玻璃面板（深 / 浅主题跟随 DynamicResource），并在弹出时淡入 + 从上方 4px 落下（120ms）。
+         静止时 Opacity=1、位移 0，不做任何常驻变换。 -->
+    <Style TargetType="ToolTip">
+        <Setter Property="Foreground" Value="{DynamicResource TextBrush}" />
+        <Setter Property="FontSize" Value="12" />
+        <Setter Property="Padding" Value="9,5" />
+        <Setter Property="SnapsToDevicePixels" Value="True" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="ToolTip">
+                    <Border x:Name="tip" CornerRadius="8"
+                            Background="{DynamicResource GlassStrongBrush}"
+                            BorderBrush="{DynamicResource LineStrongBrush}"
+                            BorderThickness="1"
+                            Padding="{TemplateBinding Padding}"
+                            RenderTransformOrigin="0.5,0.5">
+                        <Border.RenderTransform>
+                            <TranslateTransform x:Name="tipShift" X="0" Y="0" />
+                        </Border.RenderTransform>
+                        <ContentPresenter />
+                    </Border>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsOpen" Value="True">
+                            <Trigger.EnterActions>
+                                <BeginStoryboard x:Name="ToolTipFadeIn" HandoffBehavior="SnapshotAndReplace">
+                                    <Storyboard>
+                                        <DoubleAnimation Storyboard.TargetName="tip"
+                                                         Storyboard.TargetProperty="Opacity"
+                                                         From="0" To="1" Duration="0:0:0.12" FillBehavior="Stop">
+                                            <DoubleAnimation.EasingFunction>
+                                                <QuadraticEase EasingMode="EaseOut" />
+                                            </DoubleAnimation.EasingFunction>
+                                        </DoubleAnimation>
+                                        <DoubleAnimation Storyboard.TargetName="tipShift"
+                                                         Storyboard.TargetProperty="Y"
+                                                         From="-4" To="0" Duration="0:0:0.12">
+                                            <DoubleAnimation.EasingFunction>
+                                                <QuadraticEase EasingMode="EaseOut" />
+                                            </DoubleAnimation.EasingFunction>
+                                        </DoubleAnimation>
+                                    </Storyboard>
+                                </BeginStoryboard>
+                            </Trigger.EnterActions>
+                        </Trigger>
+                    </ControlTemplate.Triggers>
                 </ControlTemplate>
             </Setter.Value>
         </Setter>

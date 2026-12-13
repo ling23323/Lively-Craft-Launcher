@@ -8,100 +8,53 @@
         <Style TargetType="ScrollBar" BasedOn="{StaticResource ThinScrollBar}" />
 
         <!--
-            版本图标：不用首字母，改成按加载器配色的方块 / 立方体图标。
-            版本有自定义图标（Instance.IconPath）时把图片盖在方块上；
-            路径为空或文件无效时图片不显示，自动露出底下的方块图标。
+            版本图标：PCL2 风格 32×32 贴图（Assets/version-icons），按加载器 / 错误状态显示。
+            版本有自定义图标（Instance.IconPath）时把图片整块盖住加载器图标；
+            路径为空或文件无效时图片不显示，自动露出底下的加载器图标。
         -->
         <DataTemplate x:Key="InstanceLoaderIcon">
             <Viewbox Stretch="Uniform">
                 <Grid Width="40" Height="40">
                     <Border x:Name="IconShell" CornerRadius="12" Background="{DynamicResource AccentSoftBrush}" />
-                    <Grid>
-                        <!-- PCL2 风格加载器图标：原版草方块、Fabric 纸片、Forge 铁砧等 -->
-                        <TextBlock x:Name="LoaderGlyph" Text="🌱" FontSize="20" Visibility="Collapsed"
-                                   HorizontalAlignment="Center" VerticalAlignment="Center" />
-                        <Grid Width="26" Height="26" HorizontalAlignment="Center" VerticalAlignment="Center">
-                            <Canvas x:Name="GrassIcon">
-                                <Rectangle Canvas.Left="2" Canvas.Top="2" Width="22" Height="9" RadiusX="1" RadiusY="1" Fill="#63B84A" />
-                                <Rectangle Canvas.Left="2" Canvas.Top="9" Width="22" Height="15" RadiusX="1" RadiusY="1" Fill="#8B5A2B" />
-                                <Rectangle Canvas.Left="2" Canvas.Top="9" Width="22" Height="3" Fill="#9AD56F" Opacity="0.85" />
-                            </Canvas>
-                            <Canvas x:Name="PaperIcon" Visibility="Collapsed">
-                                <Path Data="M 5,2 L 17,2 L 23,8 L 23,24 L 5,24 Z" Fill="#F7F7F7" Stroke="#D8D8D8" StrokeThickness="1" />
-                                <Path Data="M 17,2 L 17,8 L 23,8 Z" Fill="#DDDDDD" />
-                                <Rectangle Canvas.Left="8" Canvas.Top="12" Width="12" Height="2" Fill="#C9C9C9" />
-                                <Rectangle Canvas.Left="8" Canvas.Top="17" Width="8" Height="2" Fill="#C9C9C9" />
-                            </Canvas>
-                            <Canvas x:Name="ForgeIcon" Visibility="Collapsed">
-                                <Path Data="M 3,16 L 23,16 L 20,21 L 6,21 Z" Fill="#5B5F66" />
-                                <Path Data="M 7,9 L 19,9 L 21,16 L 5,16 Z" Fill="#8A9099" />
-                                <Rectangle Canvas.Left="11" Canvas.Top="3" Width="4" Height="6" Fill="#6B7078" />
-                            </Canvas>
-                            <Canvas x:Name="NeoIcon" Visibility="Collapsed">
-                                <Path Data="M 13,2 L 23,8 L 23,19 L 13,25 L 3,19 L 3,8 Z" Fill="#8B5CF6" />
-                                <Path Data="M 13,7 L 18,10 L 18,16 L 13,19 L 8,16 L 8,10 Z" Fill="#C4B5FD" />
-                            </Canvas>
-                            <Canvas x:Name="QuiltIcon" Visibility="Collapsed">
-                                <Path Data="M 13,2 L 23,8 L 13,14 L 3,8 Z" Fill="#F472B6" />
-                                <Path Data="M 3,8 L 13,14 L 13,25 L 3,19 Z" Fill="#DB2777" />
-                                <Path Data="M 23,8 L 13,14 L 13,25 L 23,19 Z" Fill="#F9A8D4" />
-                            </Canvas>
-                            <Canvas x:Name="OptiIcon" Visibility="Collapsed">
-                                <Path Data="M 13,2 L 23,13 L 13,24 L 3,13 Z" Fill="#3B82F6" />
-                                <Path Data="M 13,6 L 19,13 L 13,20 L 7,13 Z" Fill="#BFDBFE" />
-                            </Canvas>
-                        </Grid>
-                        <Image x:Name="CustomIcon" Width="40" Height="40" Stretch="UniformToFill"
-                               Source="{Binding IconPath}">
-                            <Image.Clip>
-                                <RectangleGeometry Rect="0,0,40,40" RadiusX="12" RadiusY="12" />
-                            </Image.Clip>
-                        </Image>
-                    </Grid>
+                    <!-- 加载器 / 错误状态图标：最近邻缩放，保持 32×32 像素贴图的硬边（PCL2 观感） -->
+                    <Image x:Name="LoaderIcon" Width="32" Height="32" Stretch="Uniform"
+                           HorizontalAlignment="Center" VerticalAlignment="Center"
+                           RenderOptions.BitmapScalingMode="NearestNeighbor"
+                           Source="{Binding Icon}" />
+                    <!-- 自定义图标：铺满 40×40 的圆角底，盖住上面的加载器图标 -->
+                    <Image x:Name="CustomIcon" Width="40" Height="40" Stretch="UniformToFill"
+                           Source="{Binding IconPath}">
+                        <Image.Clip>
+                            <RectangleGeometry Rect="0,0,40,40" RadiusX="12" RadiusY="12" />
+                        </Image.Clip>
+                    </Image>
                 </Grid>
             </Viewbox>
             <DataTemplate.Triggers>
-                <!-- 原版：绿色 -->
+                <!-- 加载器配色底：原版绿 / Fabric 蓝 / Forge 红 / NeoForge 紫 / Quilt 粉紫 / OptiFine 蓝 -->
                 <DataTrigger Binding="{Binding Loader}" Value="vanilla">
                     <Setter TargetName="IconShell" Property="Background" Value="{DynamicResource GreenSoftBrush}" />
-                    
                 </DataTrigger>
-                <!-- Fabric：蓝色 -->
                 <DataTrigger Binding="{Binding Loader}" Value="fabric">
                     <Setter TargetName="IconShell" Property="Background" Value="{DynamicResource BlueSoftBrush}" />
-                    <Setter TargetName="GrassIcon" Property="Visibility" Value="Collapsed" />
-                    <Setter TargetName="LoaderGlyph" Property="Visibility" Value="Collapsed" />
-                    <Setter TargetName="PaperIcon" Property="Visibility" Value="Visible" />
                 </DataTrigger>
-                <!-- Forge：偏橙的强调色 -->
                 <DataTrigger Binding="{Binding Loader}" Value="forge">
                     <Setter TargetName="IconShell" Property="Background" Value="{DynamicResource RedSoftBrush}" />
-                    <Setter TargetName="GrassIcon" Property="Visibility" Value="Collapsed" />
-                    <Setter TargetName="LoaderGlyph" Property="Visibility" Value="Collapsed" />
-                    <Setter TargetName="ForgeIcon" Property="Visibility" Value="Visible" />
                 </DataTrigger>
-                <!-- NeoForge：紫色 -->
                 <DataTrigger Binding="{Binding Loader}" Value="neoforge">
                     <Setter TargetName="IconShell" Property="Background" Value="{DynamicResource PurpleSoftBrush}" />
-                    <Setter TargetName="GrassIcon" Property="Visibility" Value="Collapsed" />
-                    <Setter TargetName="LoaderGlyph" Property="Visibility" Value="Collapsed" />
-                    <Setter TargetName="NeoIcon" Property="Visibility" Value="Visible" />
                 </DataTrigger>
-                <!-- Quilt：粉紫 -->
                 <DataTrigger Binding="{Binding Loader}" Value="quilt">
                     <Setter TargetName="IconShell" Property="Background" Value="{DynamicResource AccentSoftBrush}" />
-                    <Setter TargetName="GrassIcon" Property="Visibility" Value="Collapsed" />
-                    <Setter TargetName="LoaderGlyph" Property="Visibility" Value="Collapsed" />
-                    <Setter TargetName="QuiltIcon" Property="Visibility" Value="Visible" />
                 </DataTrigger>
-                <!-- OptiFine：蓝色 -->
                 <DataTrigger Binding="{Binding Loader}" Value="optifine">
                     <Setter TargetName="IconShell" Property="Background" Value="{DynamicResource BlueSoftBrush}" />
-                    <Setter TargetName="GrassIcon" Property="Visibility" Value="Collapsed" />
-                    <Setter TargetName="LoaderGlyph" Property="Visibility" Value="Collapsed" />
-                    <Setter TargetName="OptiIcon" Property="Visibility" Value="Visible" />
                 </DataTrigger>
-                <!-- 没有自定义图标时隐藏图片层 -->
+                <!-- 错误的版本：红色底 + 红石块图标，比普通行更醒目 -->
+                <DataTrigger Binding="{Binding NeedsRepair}" Value="True">
+                    <Setter TargetName="IconShell" Property="Background" Value="{DynamicResource RedSoftBrush}" />
+                </DataTrigger>
+                <!-- 没有自定义图标时隐藏覆盖层 -->
                 <DataTrigger Binding="{Binding IconPath}" Value="{x:Null}">
                     <Setter TargetName="CustomIcon" Property="Visibility" Value="Collapsed" />
                 </DataTrigger>
@@ -409,7 +362,7 @@
                         <TextBlock Text="{Binding ListGroupTitle}" Style="{StaticResource EyebrowText}" VerticalAlignment="Center"
                                    TextTrimming="CharacterEllipsis" Margin="0,0,10,0" />
                         <StackPanel Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
-                            <!-- 分组方式切换：默认「游戏目录」保持原有分组；切到「版本分类」按 可安装 Mod / 常规版本 / 错误的版本 分组 -->
+                            <!-- 分组方式切换：默认「版本分类」（PCL2 风格：可安装 Mod / 常规版本 / 错误的版本）；可切回「游戏目录」 -->
                             <ComboBox x:Name="GroupModeBox" Width="96" Height="28" Margin="0,0,8,0"
                                       Style="{StaticResource GlassComboBox}"
                                       ItemsSource="{Binding GroupModes}"
@@ -536,9 +489,10 @@
                                         <ColumnDefinition Width="Auto" />
                                     </Grid.ColumnDefinitions>
 
+                                    <!-- 这里传 InstanceRow（而不是 Instance）：模板要用 row.Icon 显示内置加载器 / 错误图标 -->
                                     <ContentControl Width="40" Height="40" VerticalAlignment="Center"
                                                     HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch"
-                                                    Content="{Binding Instance}"
+                                                    Content="{Binding}"
                                                     ContentTemplate="{StaticResource InstanceLoaderIcon}"
                                                     ToolTip="{Binding VersionText}" />
 
@@ -611,9 +565,10 @@
                         <StackPanel>
                             <Grid>
                                 <StackPanel Orientation="Horizontal">
+                                    <!-- 详情面板同样传 InstanceRow（Selected 是行对象），与列表行的图标来源保持一致 -->
                                     <ContentControl Width="52" Height="52" VerticalAlignment="Center"
                                                     HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch"
-                                                    Content="{Binding Selected.Instance}"
+                                                    Content="{Binding Selected}"
                                                     ContentTemplate="{StaticResource InstanceLoaderIcon}"
                                                     ToolTip="{Binding Selected.VersionText}" />
                                     <StackPanel Margin="12,0,0,0" VerticalAlignment="Center">

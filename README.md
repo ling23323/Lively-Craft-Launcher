@@ -31,10 +31,10 @@ tests/
   LivelyCraft.Checks/     控制台自检程序（引用构建产物，无第三方包，失败返回非 0 退出码）
 docs/
   ARCHITECTURE.md         进程模型、数据流、启动链路
-  VERIFICATION.md         构建 / 冒烟 / 网络 / 功能 / 安全验证记录（含 0.92.0）
+  VERIFICATION.md         构建 / 冒烟 / 网络 / 功能 / 安全验证记录（含 1.0.0）
   CODE-REVIEW-0.89.md     0.89.0 全项目检查报告（已修复项、验证与后续建议）
   FEATURE-GAP-2026-12.md  与主流启动器的功能对照、缺口与后续优先级
-  ROADMAP.md              与成熟启动器的功能对标与后续优先级
+  ROADMAP.md              历史功能规划（0.8.0 时期，已归档；当前状态以 README / CHANGELOG 为准）
   WPF-CORE-CONTRACT.md    WPF 迁移期的接口契约（已归档，仅作历史参考）
 LICENSE                   GPL-3.0 许可证全文
 THIRD-PARTY-NOTICES.md    第三方服务、参考项目、EULA/账户授权与商标声明
@@ -131,6 +131,15 @@ powershell -ExecutionPolicy Bypass -File scripts\run-checks.ps1
 - 数据目录、主题 / 强调色 / 背景图、Java 自动下载（8 / 17 / 21 / 25）与**手动导入本地 Java**。
 - 拖拽导入：`.jar` 进当前实例 mods；`.mrpack` / CurseForge 整合包走整合包安装。
 - 模组管理：启用 / 禁用 / 删除 / 冲突检测（重复模组、缺失前置、损坏文件）。
+- 1.0.0：全面 QA 与收尾——干净构建 0 警告、102 项断言、30 个页面冒烟全部通过；删除 NBT 工具 / NewsItem / TaskProgress / 无引用事件等死代码；修正设置页与关于页过时文案；文档与版本状态更新。
+- 0.99.1：启动游戏后等待游戏窗口真正出现才结束启动流程（等待期间显示「等待游戏窗口出现…」），进程提前退出仍按启动失败处理。
+- 0.99.0：全项目动画——按钮/导航/开关/下拉/输入框/提示的悬停与切换过渡，窗口打开、进度卡、运行中按钮、Toast 动画。
+- 0.98.4：移除设置账户页的微软登录说明块。
+- 0.98.3：版本图标换用 HMCL（GPL-3.0）素材，含原版草方块 / Fabric / Forge / NeoForge / Quilt / OptiFine / Legacy Fabric。
+- 0.98.2：删除账户设置里的内置应用 ID 提示句。
+- 0.98.1：「下载 → 原版」版本列表图标改为草方块。
+- 0.98.0：下载模组/整合包/资源包/数据包/光影的来源改为 PCL2 风格分段按钮，来源跨资源页同步并写回默认平台，分类跟随来源（新增 CurseForge 官方分类与 categoryId 搜索）。
+- 0.97.0：内置官方 Steve/Alex 默认头像并支持离线账户借用微软头像；版本列表默认按 PCL2 分类并换成方块图标（含错误的版本）；微软登录内置应用 ID、设备码自动复制、403 原因提示；登录页增加拖拽失效兜底入口。
 - 0.96.0：修复第三方拖拽登录（含 LittleSkin）、默认头像改为正版 Steve、版本列表分类分组、页面/弹层动画、启动圆环改进、移除外观「浅粉」。
 - 0.95.0：参考 PCL2 / HMCL / Prism 增加版本右键菜单、克隆版本、Mod 更新检查与一键更新。
 - 0.94.0：清理废旧代码（删除开服服务层、Electron 存档、无入口的旧弹层与死方法、未使用主题资源），发布体积减少约 87 KB，启动中位 548 ms。
@@ -195,7 +204,6 @@ powershell -ExecutionPolicy Bypass -File scripts\run-checks.ps1
 
 ![主题与强调色](shots/wpf-settings-appearance.png)
 
-![CurseForge 与社区资源](shots/wpf-settings-community.png)
 
 ![日志查看器](shots/wpf-logs.png)
 

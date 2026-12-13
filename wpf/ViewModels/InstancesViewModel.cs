@@ -1,6 +1,8 @@
 using System.Collections.ObjectModel;
 using System.IO;
 using System.Windows;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
 using LivelyCraft.Models;
 using LivelyCraft.Services;
 using LivelyCraft.Views;
@@ -164,6 +166,59 @@ public sealed class InstanceRow : PageVmBase
     /// <summary>是否在版本行尾显示「修复」按钮（可在 设置 → 启动 中关闭）。</summary>
     public bool ShowRepairAction => NeedsRepair && _showRepairAction;
 
+    /// <summary>加载器下标（模板据此切换图标底色；与 Instance.Loader 保持一致）。</summary>
+    public string Loader => Instance.Loader;
+
+    /// <summary>版本自定义图标路径；为空时模板只显示内置加载器图标。</summary>
+    public string? IconPath => Instance.IconPath;
+
+    /// <summary>
+    /// 版本行 / 详情的图标（PCL2 风格 32×32 PNG）：安装出错 → error.png（红石块）；
+    /// 其余按加载器取 fabric / forge / neoforge / quilt / optifine，原版与未知加载器 → vanilla.png（草方块）。
+    /// 静态字典缓存已冻结的 BitmapImage，列表虚拟化反复求值不会重复解码。
+    /// </summary>
+    public ImageSource? Icon => LoadVersionIcon(Instance);
+
+    /// <summary>内置版本图标缓存（文件名 → 已冻结图片；null 表示加载失败，避免反复重试）。</summary>
+    private static readonly Dictionary<string, ImageSource?> IconCache = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>按状态 / 加载器选择内置图标并加载；资源缺失或解码失败时返回 null（界面只留圆角底色）。</summary>
+    private static ImageSource? LoadVersionIcon(Instance instance)
+    {
+        var name = instance.Status is "error" or "broken"
+            ? "error"
+            : (instance.Loader ?? "").Trim().ToLowerInvariant() switch
+            {
+                "fabric" => "fabric",
+                "legacyfabric" => "legacyfabric",
+                "forge" => "forge",
+                "neoforge" => "neoforge",
+                "quilt" => "quilt",
+                "optifine" => "optifine",
+                _ => "vanilla",
+            };
+        lock (IconCache)
+        {
+            if (IconCache.TryGetValue(name, out var cached)) return cached;
+        }
+        try
+        {
+            var image = new BitmapImage();
+            image.BeginInit();
+            image.CacheOption = BitmapCacheOption.OnLoad;
+            image.UriSource = new Uri($"pack://application:,,,/Assets/version-icons/{name}.png", UriKind.Absolute);
+            image.EndInit();
+            image.Freeze();
+            lock (IconCache) { IconCache[name] = image; }
+            return image;
+        }
+        catch
+        {
+            lock (IconCache) { IconCache[name] = null; }
+            return null;
+        }
+    }
+
     public void Refresh() => OnPropertyChanged(string.Empty);
 
 
@@ -269,14 +324,14 @@ public sealed class InstancesViewModel : PageVmBase
         set { if (_sortMode == value) return; _sortMode = string.IsNullOrWhiteSpace(value) ? "默认" : value; Notify(nameof(SortMode)); }
     }
 
-    // ---------- 分组方式（默认按游戏目录分组；可切换为按版本分类分组） ----------
+    // ---------- 分组方式（PCL2 默认按「版本分类」分组；可切换为按「游戏目录」分组） ----------
     private const string GroupByDir = "游戏目录";
     private const string GroupByClass = "版本分类";
 
-    /// <summary>版本列表的分组方式选项；第一项是默认值，保持原有「按游戏目录分组」行为。</summary>
-    public IReadOnlyList<string> GroupModes { get; } = new[] { GroupByDir, GroupByClass };
+    /// <summary>版本列表的分组方式选项；第一项是默认值，PCL2 风格默认按「版本分类」分组。</summary>
+    public IReadOnlyList<string> GroupModes { get; } = new[] { GroupByClass, GroupByDir };
 
-    private string _groupMode = GroupByDir;
+    private string _groupMode = GroupByClass;
 
     /// <summary>当前分组方式；变化后视图会重建分组描述（GroupDescriptions）。</summary>
     public string GroupMode
@@ -284,9 +339,11 @@ public sealed class InstancesViewModel : PageVmBase
         get => _groupMode;
         set
         {
-            // 只认「游戏目录 / 版本分类」两种值：绑定偶发 null / 未知值时归一化，避免分组方式被意外清空。
-            var mode = string.Equals(value, GroupByClass, StringComparison.Ordinal) ? GroupByClass : GroupByDir;
-            if (!Set(ref _groupMode, mode)) return;
+            // 只认「版本分类 / 游戏目录」两种值：绑定偶发 null / 未知值（下拉框重建）时保持当前模式，
+            // 避免默认的「版本分类」被归一化成「游戏目录」。
+            if (!string.Equals(value, GroupByClass, StringComparison.Ordinal)
+                && !string.Equals(value, GroupByDir, StringComparison.Ordinal)) return;
+            if (!Set(ref _groupMode, value)) return;
             Notify(nameof(IsGroupByClass), nameof(ListGroupTitle));
         }
     }
@@ -2382,12 +2439,19 @@ public sealed class InstancesViewModel : PageVmBase
         if (!Directory.Exists(versionsDir)) return;
 
         var scanned = new List<ScannedVersion>();
+        // 版本 JSON 缺失 / 解析失败的目录也收进列表（参考 PCL2 的「错误的版本」分类），
+        // 否则这些目录在版本页完全不可见，用户无法知道哪里坏了。
+        var broken = new List<(string Folder, string Reason)>();
         foreach (var folder in Directory.EnumerateDirectories(versionsDir))
         {
             try
             {
                 var jsonPath = FindVersionJson(folder);
-                if (jsonPath is null) continue;
+                if (jsonPath is null)
+                {
+                    broken.Add((folder, "找不到版本 JSON"));
+                    continue;
+                }
 
                 var raw = File.ReadAllText(jsonPath);
                 var json = MojangClient.ReadJson<VersionJson>(jsonPath);
@@ -2406,6 +2470,7 @@ public sealed class InstancesViewModel : PageVmBase
             catch (Exception ex)
             {
                 AppServices.Log($"扫描版本失败 {folder}：{ex.Message}");
+                broken.Add((folder, ex.Message));
             }
         }
 
@@ -2447,6 +2512,45 @@ public sealed class InstancesViewModel : PageVmBase
                 Path = instancePath,
                 VersionIsolation = false, // 已有游戏目录里的版本直接使用原目录
                 Status = IsVersionReady(version, versionsDir) ? "ready" : "broken",
+                CreatedAt = DateTimeOffset.Now.ToUnixTimeMilliseconds(),
+            });
+            addedNames.Add(instanceName);
+        }
+
+        // 损坏的版本：仍然保留一条记录，让版本页的「错误的版本」分组可以列出原因并允许删除 / 修复。
+        foreach (var (folder, reason) in broken)
+        {
+            found++;
+            var folderName = Path.GetFileName(folder.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar));
+            if (string.IsNullOrWhiteSpace(folderName)) continue;
+
+            var target = SafeFullPath(folder);
+            var reused = _store.Instances.FirstOrDefault(instance =>
+                string.Equals(SafeFullPath(PageUi.InstanceDir(_store, instance)), target, StringComparison.OrdinalIgnoreCase));
+            if (reused is not null)
+            {
+                if (!string.Equals(reused.Status, "error", StringComparison.OrdinalIgnoreCase))
+                {
+                    reused.Status = "error";
+                }
+                if (string.IsNullOrWhiteSpace(reused.Description))
+                {
+                    reused.Description = "无法识别：初始化版本 JSON 时失败（" + reason + "）";
+                }
+                existing++;
+                continue;
+            }
+
+            var instanceName = UniqueScanName(folderName, root);
+            _store.Instances.Add(new Instance
+            {
+                Name = instanceName,
+                Version = folderName,
+                Loader = "vanilla",
+                Path = folder,
+                VersionIsolation = false,
+                Status = "error",
+                Description = "无法识别：初始化版本 JSON 时失败（" + reason + "）",
                 CreatedAt = DateTimeOffset.Now.ToUnixTimeMilliseconds(),
             });
             addedNames.Add(instanceName);

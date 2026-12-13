@@ -22,7 +22,13 @@
     </shell:WindowChrome.WindowChrome>
 
     <!-- 内容层：圆角与 WindowChrome.CornerRadius 保持一致；代码里按窗口尺寸设置圆角裁剪 -->
-    <Border x:Name="WindowSurface" CornerRadius="12" Background="{DynamicResource WindowBgBrush}">
+    <!-- 窗口打开动画：内容层从「透明 + 0.985」过渡到「不透明 + 1」，在 Loaded 后开始（见 MainWindow.PlayWindowOpenAnimation）；
+         关闭界面动画时由代码直接切到终态，不会停在透明 / 缩放状态。 -->
+    <Border x:Name="WindowSurface" CornerRadius="12" Background="{DynamicResource WindowBgBrush}"
+            Opacity="0" RenderTransformOrigin="0.5,0.5">
+        <Border.RenderTransform>
+            <ScaleTransform x:Name="WindowSurfaceScale" ScaleX="0.985" ScaleY="0.985" />
+        </Border.RenderTransform>
         <Grid>
             <Grid.RowDefinitions>
                 <RowDefinition Height="48" />
@@ -117,7 +123,11 @@
             <Button x:Name="RunningGamesButton" Grid.Row="2" Panel.ZIndex="61"
                     HorizontalAlignment="Left" VerticalAlignment="Bottom" Width="246" Margin="16,0,0,64"
                     Height="36" Style="{StaticResource SecondaryButton}" Click="RunningGames_Click"
-                    Visibility="Collapsed">
+                    Visibility="Collapsed" Opacity="0" RenderTransformOrigin="0.5,1">
+                <!-- 显示 / 隐藏时淡入淡出 + 轻微上滑（见 MainWindow.ShowRunningGamesButton / HideRunningGamesButton） -->
+                <Button.RenderTransform>
+                    <TranslateTransform x:Name="RunningGamesSlide" Y="8" />
+                </Button.RenderTransform>
                 <TextBlock x:Name="RunningGamesText" FontSize="11.5" TextTrimming="CharacterEllipsis" />
             </Button>
 
@@ -131,7 +141,8 @@
                     IsHitTestVisible="True" Cursor="Hand" MouseLeftButtonUp="GlobalProgressCard_MouseLeftButtonUp" Visibility="Collapsed" Opacity="0"
                     RenderTransformOrigin="0.5,1">
                 <Border.RenderTransform>
-                    <TranslateTransform x:Name="GlobalProgressSlide" Y="8" />
+                    <!-- 显示时从下方 16px 滑入、隐藏时滑回（见 MainWindow.ShowGlobalProgressCard / HideGlobalProgressCard） -->
+                    <TranslateTransform x:Name="GlobalProgressSlide" Y="16" />
                 </Border.RenderTransform>
                 <Border.Effect>
                     <DropShadowEffect BlurRadius="16" ShadowDepth="3" Direction="270" Color="#22111114" Opacity="0.35" />

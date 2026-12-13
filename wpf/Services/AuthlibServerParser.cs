@@ -38,7 +38,8 @@ public static class AuthlibServerParser
                 }
             }
 
-            return NormalizeUrl(text);
+            // 文本也走 NormalizeAddress：允许直接粘贴 / 拖入整段 authlib-injector JSON。
+            return NormalizeAddress(text);
         }
         catch
         {
@@ -47,11 +48,39 @@ public static class AuthlibServerParser
         }
     }
 
+    /// <summary>
+    /// 公开的地址规范化入口：把用户粘贴 / 输入的文本变成可用的认证服务器地址。
+    /// 支持 authlib-injector 的 JSON 文本（整段粘贴配置而非文件）、单行地址，
+    /// 以及皮肤站根地址自动补全（littleskin.cn → /api/yggdrasil）；无法识别时返回 null。
+    /// </summary>
+    public static string? NormalizeAddress(string? text)
+    {
+        var raw = (text ?? "").Trim();
+        if (raw.Length == 0) return null;
+        // 整段 JSON 配置粘贴进来时按字段解析，避免只把它当成「不是地址」的普通文本。
+        if (raw[0] == '{' && TryReadJsonText(raw) is { } fromJson) return fromJson;
+        return NormalizeUrl(raw);
+    }
+
     private static string? TryReadJson(string file)
     {
         try
         {
-            using var document = JsonDocument.Parse(File.ReadAllText(file));
+            return TryReadJsonText(File.ReadAllText(file));
+        }
+        catch
+        {
+            // 文件读不出来（权限 / 被占用）：忽略这个文件，继续看其它文件 / 文本。
+        }
+        return null;
+    }
+
+    /// <summary>从 authlib-injector 的 JSON 文本里按常见字段取值；不是合法 JSON 时返回 null。</summary>
+    private static string? TryReadJsonText(string json)
+    {
+        try
+        {
+            using var document = JsonDocument.Parse(json);
             if (document.RootElement.ValueKind != JsonValueKind.Object) return null;
             foreach (var key in Keys)
             {
@@ -65,7 +94,7 @@ public static class AuthlibServerParser
         }
         catch
         {
-            // 不是合法 JSON：忽略这个文件，继续看其它文件 / 文本。
+            // 不是合法 JSON：忽略，继续看其它文件 / 文本。
         }
         return null;
     }

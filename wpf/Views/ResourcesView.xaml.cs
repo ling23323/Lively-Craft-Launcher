@@ -16,11 +16,25 @@ public partial class ResourcesView : UserControl
         InitializeComponent();
         _vm = new ResourcesViewModel(store, sub);
         DataContext = _vm;
+        // 多个下载页各有一套同名分段按钮：按页面生成唯一 GroupName，避免 Shell 缓存页面之间互相取消选中。
+        var sourceGroup = "ResourceSource_" + Guid.NewGuid().ToString("N");
+        SourceAllButton.GroupName = sourceGroup;
+        SourceCurseForgeButton.GroupName = sourceGroup;
+        SourceModrinthButton.GroupName = sourceGroup;
         Loaded += OnLoaded;
+        // Shell 复用页面：重新可见时对齐「设置 → 下载 → 资源平台」里最新的来源（其它下载页 / 设置页可能改过）。
+        IsVisibleChanged += OnVisibleChanged;
+    }
+
+    private void OnVisibleChanged(object sender, DependencyPropertyChangedEventArgs e)
+    {
+        if (e.NewValue is true) _vm.SyncSourceFromSettings();
     }
 
     private async void OnLoaded(object sender, RoutedEventArgs e)
     {
+        // 每次重新加载都对齐来源；首次加载时这里不改变来源（构造函数已按设置初始化）。
+        _vm.SyncSourceFromSettings();
         if (_loaded) return;
         _loaded = true;
         await _vm.SearchAsync();

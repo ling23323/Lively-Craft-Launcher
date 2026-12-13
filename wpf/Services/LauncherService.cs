@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.IO;
+using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.RegularExpressions;
 using LivelyCraft.Models;
@@ -382,11 +383,10 @@ public sealed class LauncherService
             {
                 lock (_runningInstances) _runningInstances[pid.Value] = instance.Id;
             }
-            launchProgress.Report(new LaunchProgress { Stage = "running", Detail = "游戏已启动", Percent = 100 });
-
-            // 若进程在很短时间内就退出（常见于参数/文件错误），把原因带回给 UI
-            var exitedEarly = await WaitForEarlyExitAsync(process, 1500, ct).ConfigureAwait(false);
-            if (exitedEarly)
+            // 等待游戏窗口真正出现后再结束启动流程：只等进程创建成功会让「启动完成」早于游戏画面，
+            // 左下角启动圆圈/进度卡会在窗口出现前就收尾，用户会以为启动已结束。
+            var windowState = await WaitForGameWindowAsync(process, launchProgress).ConfigureAwait(false);
+            if (windowState == GameWindowState.Exited)
             {
                 ended = true;
                 GlobalProgress.End(globalId, "启动失败");
@@ -412,6 +412,16 @@ public sealed class LauncherService
                 };
             }
 
+            if (windowState == GameWindowState.TimedOut)
+            {
+                AppServices.Log("启动：等待游戏窗口出现超时，进程仍在运行，按启动成功处理。");
+            }
+            else
+            {
+                AppServices.Log($"启动：游戏窗口已出现（PID {pid}）。");
+            }
+
+            launchProgress.Report(new LaunchProgress { Stage = "running", Detail = "游戏已启动", Percent = 100 });
             ended = true;
             GlobalProgress.End(globalId, "游戏已启动");
 
@@ -1368,23 +1378,95 @@ public sealed class LauncherService
         return reason + Environment.NewLine + "日志末尾：" + Environment.NewLine + text;
     }
 
-    private static async Task<bool> WaitForEarlyExitAsync(Process process, int timeoutMs, CancellationToken ct)
+    /// <summary>等待游戏窗口出现的结果。</summary>
+    private enum GameWindowState
     {
+        Shown,
+        Exited,
+        TimedOut,
+    }
+
+    /// <summary>
+    /// 等待游戏窗口出现：轮询进程的 MainWindowHandle（Minecraft 创建并显示窗口后才有值）。
+    /// 进程提前退出返回 <see cref="GameWindowState.Exited"/>；
+    /// 超过 180 秒仍未出现返回 <see cref="GameWindowState.TimedOut"/>（调用方按启动成功处理并记日志）。
+    /// 启动流程一旦拉起进程就不再响应页面级取消，避免把已开始启动的游戏丢在半路。
+    /// </summary>
+    private static async Task<GameWindowState> WaitForGameWindowAsync(Process process, IProgress<LaunchProgress>? progress)
+    {
+        const int timeoutMs = 180_000;
+        var started = Stopwatch.StartNew();
+        var reported = false;
+        while (started.ElapsedMilliseconds < timeoutMs)
+        {
+            try
+            {
+                if (process.HasExited) return GameWindowState.Exited;
+                process.Refresh();
+                if (process.MainWindowHandle != IntPtr.Zero) return GameWindowState.Shown;
+                // 个别 Java / 启动器组合下 Process.MainWindowHandle 可能保持 0（如窗口由子线程创建），
+                // 退回到按 PID 枚举顶层可见窗口，避免一直等到超时。
+                if (TryFindVisibleWindow(process.Id)) return GameWindowState.Shown;
+            }
+            catch
+            {
+                return GameWindowState.Exited;
+            }
+
+            if (!reported)
+            {
+                reported = true;
+                progress?.Report(new LaunchProgress { Stage = "running", Detail = "等待游戏窗口出现…", Percent = 90 });
+            }
+
+            try
+            {
+                await Task.Delay(150).ConfigureAwait(false);
+            }
+            catch
+            {
+                return process.HasExited ? GameWindowState.Exited : GameWindowState.TimedOut;
+            }
+        }
+
+        return process.HasExited ? GameWindowState.Exited : GameWindowState.TimedOut;
+    }
+
+    /// <summary>按进程 ID 枚举顶层可见且带标题的窗口（Process.MainWindowHandle 的兜底）。</summary>
+    private static bool TryFindVisibleWindow(int processId)
+    {
+        var found = false;
         try
         {
-            var exitTask = process.WaitForExitAsync(CancellationToken.None);
-            var completed = await Task.WhenAny(exitTask, Task.Delay(timeoutMs, ct)).ConfigureAwait(false);
-            return completed == exitTask && process.HasExited;
-        }
-        catch (OperationCanceledException)
-        {
-            return process.HasExited;
+            EnumWindows((hWnd, _) =>
+            {
+                if (!IsWindowVisible(hWnd) || GetWindowTextLength(hWnd) <= 0) return true;
+                GetWindowThreadProcessId(hWnd, out var ownerPid);
+                if (ownerPid != processId) return true;
+                found = true;
+                return false;
+            }, IntPtr.Zero);
         }
         catch
         {
-            return process.HasExited;
+            /* 枚举失败时继续用 MainWindowHandle 判断 */
         }
+        return found;
     }
+
+    private delegate bool EnumWindowsProc(IntPtr hWnd, IntPtr lParam);
+
+    [DllImport("user32.dll")]
+    private static extern bool EnumWindows(EnumWindowsProc callback, IntPtr lParam);
+
+    [DllImport("user32.dll")]
+    private static extern bool IsWindowVisible(IntPtr hWnd);
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    private static extern int GetWindowTextLength(IntPtr hWnd);
+
+    [DllImport("user32.dll")]
+    private static extern uint GetWindowThreadProcessId(IntPtr hWnd, out int processId);
 
     /// <summary>按设置调整游戏进程优先级（失败不影响启动，例如权限不足）。</summary>
     private static void ApplyProcessPriority(Process process, string? label)

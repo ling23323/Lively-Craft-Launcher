@@ -12,13 +12,18 @@ namespace LivelyCraft.ViewModels;
 public sealed class AccountRow
 {
     public Account Account { get; init; } = new();
+    /// <summary>账户所属配置：离线账户回退微软账户头像时需要遍历 Store.Accounts（为空时只解析自己）。</summary>
+    public Store Store { get; init; } = null!;
     public bool IsActive { get; init; }
 
     public string Name => Account.Name;
     public string Initial => string.IsNullOrWhiteSpace(Account.Name) ? "?" : Account.Name[..1].ToUpperInvariant();
     public string Uuid => Account.Uuid;
-    /// <summary>账户头像：本地皮肤 / 已缓存的远程皮肤裁剪头部；都没有时回退内置默认头颅（Steve）。</summary>
-    public ImageSource? Avatar => PageImages.LoadHead(AccountSkins.ResolveLocalHeadSource(Account)) ?? PageImages.DefaultHead();
+    /// <summary>
+    /// 账户头像：账户自己的皮肤 → 离线账户借用微软账户头像（AccountSkins.ResolveHeadSource）→
+    /// 按账户名回退默认头颅（含 alex → Alex，否则 Steve）。
+    /// </summary>
+    public ImageSource? Avatar => PageImages.LoadHead(AccountSkins.ResolveHeadSource(Store, Account)) ?? PageImages.DefaultHeadFor(Account);
 
     public string TypeLabel => Account.Type switch
     {
@@ -271,7 +276,7 @@ public sealed class AccountsViewModel : PageVmBase
     {
         var activeId = _store.ActiveAccount?.Id;
         var rows = _store.Accounts
-            .Select(a => new AccountRow { Account = a, IsActive = a.Id == activeId })
+            .Select(a => new AccountRow { Account = a, IsActive = a.Id == activeId, Store = _store })
             .OrderByDescending(r => r.IsActive)
             .ThenBy(r => r.Name)
             .ToList();
@@ -566,27 +571,49 @@ internal static class PageImages
     }
 
     private static ImageSource? _defaultHead;
+    private static ImageSource? _defaultAlexHead;
 
     /// <summary>
-    /// 未设置皮肤时使用的默认头像（内置 Steve 风格头部）。
+    /// 未设置皮肤时使用的默认头像（内置 Steve / Alex 风格头部）。
     /// 账户没有本地皮肤、远程皮肤也还没下载完时用它占位，比只显示名字首字更符合「头像」的预期。
+    /// <paramref name="alex"/> 为 true 时读 Assets/default-alex.png（官方 Alex 皮肤），否则读 default-head.png（Steve）。
     /// </summary>
-    public static ImageSource? DefaultHead()
+    public static ImageSource? DefaultHead(bool alex = false)
     {
-        if (_defaultHead is not null) return _defaultHead;
+        var cached = alex ? _defaultAlexHead : _defaultHead;
+        if (cached is not null) return cached;
+        var built = BuildDefaultHead(alex);
+        if (alex) _defaultAlexHead = built;
+        else _defaultHead = built;
+        return built;
+    }
+
+    /// <summary>
+    /// 按账户名选择默认头像：账户名包含「alex」（不区分大小写）用 Alex 皮肤，否则用 Steve。
+    /// 只在账户没有可用皮肤时作为最后回退，不影响皮肤库 / 微软账户的真实头颅。
+    /// </summary>
+    public static ImageSource? DefaultHeadFor(Account? account)
+        => DefaultHead(account is not null
+            && (account.Name ?? "").Contains("alex", StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>加载内置默认皮肤纹理并裁出 8,8,8,8 头部，最近邻放大（与皮肤头颅一致，保持像素硬边）。</summary>
+    private static ImageSource? BuildDefaultHead(bool alex)
+    {
         try
         {
-            var image = new BitmapImage(new Uri("pack://application:,,,/Assets/default-head.png"));
+            var uri = alex
+                ? "pack://application:,,,/Assets/default-alex.png"
+                : "pack://application:,,,/Assets/default-head.png";
+            var image = new BitmapImage(new Uri(uri));
             image.Freeze();
             var crop = new CroppedBitmap(image, new Int32Rect(8, 8, 8, 8));
-            // 与皮肤头颅一致：最近邻放大，保持像素硬边。
-            _defaultHead = ScaleUpNearest(crop, 8);
+            return ScaleUpNearest(crop, 8);
         }
         catch
         {
-            _defaultHead = null;
+            // 资源缺失 / 尺寸异常：返回 null，界面退化为首字块（不抛异常影响列表渲染）。
+            return null;
         }
-        return _defaultHead;
     }
 
     public static ImageSource? Load(string? path)

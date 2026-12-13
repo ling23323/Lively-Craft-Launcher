@@ -43,8 +43,17 @@ public partial class MainWindow : Window
     {
         InitializeComponent();
         Current = this;
+        // 以管理员身份运行时 Windows 会拦截普通权限进程（浏览器）发起的拖拽（UIPI）：
+        // 启动时先写一条诊断日志，方便排查「拖拽完全没反应」的情况。
+        if (IsRunningAsAdministrator())
+        {
+            AppServices.Log("拖拽诊断：当前以管理员身份运行，浏览器拖拽可能被 UIPI 阻止（可改用登录页的「选择 authlib 配置…」或「从剪贴板填入」）。");
+        }
         // 内容层圆角裁剪：窗口尺寸变化时重新生成裁剪区域（最大化时取消裁剪）
         WindowSurface.SizeChanged += (_, _) => UpdateWindowSurfaceClip();
+        // 窗口打开动画：等首帧布局完成（Loaded）后再开始，避免动画在窗口出现前就播完；
+        // 初始状态（透明 + 0.985）写在 XAML 里，关闭界面动画时在 Loaded 里直接切到终态。
+        Loaded += (_, _) => PlayWindowOpenAnimation();
         _vm = new ShellViewModel(AppServices.Store);
         // 静态事件（Launcher / AppServices）会强引用窗口：一律用具名处理器订阅，Closed 时逐个退订。
         AppServices.Launcher.Launched += OnLauncherLaunchedRefreshRunning;
@@ -314,12 +323,90 @@ public partial class MainWindow : Window
         return IsGameSubKey(text) ? text : "saves";
     }
 
+    /// <summary>左下角「运行中」按钮是否处于显示状态：只在显示 / 隐藏切换时播动画，重复事件不重放。</summary>
+    private bool _runningGamesVisible;
+
+    /// <summary>显示 / 隐藏动画代际：淡出途中重新显示时让旧的收起回调失效。</summary>
+    private int _runningGamesGeneration;
+
     private void UpdateRunningGamesButton()
     {
         if (RunningGamesButton is null) return;
         var count = AppServices.Launcher.RunningInstanceIds.Distinct().Count();
-        RunningGamesButton.Visibility = count > 0 ? Visibility.Visible : Visibility.Collapsed;
+        // 先更新文字再切显示状态：淡入过程中显示的已经是新的数量。
         RunningGamesText.Text = $"▶ 运行中 {count} 个版本 · 点击查看";
+        if (count > 0) ShowRunningGamesButton();
+        else HideRunningGamesButton();
+    }
+
+    /// <summary>显示「运行中」按钮；开启界面动画时淡入 + 轻微上滑，否则直接显示。</summary>
+    private void ShowRunningGamesButton()
+    {
+        if (_runningGamesVisible) return;
+        _runningGamesVisible = true;
+        RunningGamesButton.Visibility = Visibility.Visible;
+
+        if (!AppServices.Store.Settings.AnimationsEnabled)
+        {
+            ApplyRunningGamesState(shown: true);
+            return;
+        }
+
+        var duration = AnimationDuration();
+        var ease = new QuadraticEase { EasingMode = EasingMode.EaseOut };
+        // 从当前值开始（淡出途中又出现运行中的版本）：直接跳到 0 会闪一下；旧动画由 BeginAnimation 覆盖。
+        var generation = ++_runningGamesGeneration;
+        var fade = new DoubleAnimation(RunningGamesButton.Opacity, 1, duration) { EasingFunction = ease };
+        // 动画结束后清掉动画值，只留终态；期间又被隐藏 / 重新显示时（代际变化）交给新动画处理。
+        fade.Completed += (_, _) =>
+        {
+            if (!_runningGamesVisible || generation != _runningGamesGeneration) return;
+            ApplyRunningGamesState(shown: true);
+        };
+        RunningGamesButton.BeginAnimation(UIElement.OpacityProperty, fade);
+        RunningGamesSlide.BeginAnimation(TranslateTransform.YProperty,
+            new DoubleAnimation(RunningGamesSlide.Y, 0, duration) { EasingFunction = ease });
+    }
+
+    /// <summary>收起「运行中」按钮；重复调用安全，淡出结束后再真正 Collapsed。</summary>
+    private void HideRunningGamesButton()
+    {
+        if (!_runningGamesVisible)
+        {
+            RunningGamesButton.Visibility = Visibility.Collapsed;
+            return;
+        }
+        _runningGamesVisible = false;
+
+        if (!AppServices.Store.Settings.AnimationsEnabled)
+        {
+            ApplyRunningGamesState(shown: false);
+            return;
+        }
+
+        var duration = AnimationDuration();
+        var ease = new QuadraticEase { EasingMode = EasingMode.EaseIn };
+        var generation = ++_runningGamesGeneration;
+        var fade = new DoubleAnimation(RunningGamesButton.Opacity, 0, duration) { EasingFunction = ease };
+        fade.Completed += (_, _) =>
+        {
+            // 淡出途中又出现运行中的版本：不要真的收起（那时动画已被重新接管）。
+            if (_runningGamesVisible || generation != _runningGamesGeneration) return;
+            ApplyRunningGamesState(shown: false);
+        };
+        RunningGamesButton.BeginAnimation(UIElement.OpacityProperty, fade);
+        RunningGamesSlide.BeginAnimation(TranslateTransform.YProperty,
+            new DoubleAnimation(RunningGamesSlide.Y, 8, duration) { EasingFunction = ease });
+    }
+
+    /// <summary>把「运行中」按钮直接切到显示 / 隐藏的最终状态：先清动画再赋值，避免被动画保持值盖住。</summary>
+    private void ApplyRunningGamesState(bool shown)
+    {
+        RunningGamesButton.BeginAnimation(UIElement.OpacityProperty, null);
+        RunningGamesSlide.BeginAnimation(TranslateTransform.YProperty, null);
+        RunningGamesButton.Opacity = shown ? 1 : 0;
+        RunningGamesSlide.Y = shown ? 0 : 8;
+        RunningGamesButton.Visibility = shown ? Visibility.Visible : Visibility.Collapsed;
     }
 
     private void RunningGames_Click(object sender, RoutedEventArgs e)
@@ -664,6 +751,57 @@ public partial class MainWindow : Window
     [DllImport("dwmapi.dll")]
     private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attribute, ref int attributeValue, int attributeSize);
 
+    /* ---------------- 窗口打开动画：内容层淡入 + 从 0.985 轻微放大 ---------------- */
+
+    /// <summary>内容层收起时的缩放：与 MainWindow.xaml 里 WindowSurfaceScale 的初值保持一致。</summary>
+    private const double WindowSurfaceHiddenScale = 0.985;
+
+    /// <summary>窗口打开动画只该播一次（Loaded 重复触发时不重放）。</summary>
+    private bool _windowOpenAnimationPlayed;
+
+    /// <summary>
+    /// 主窗口首帧显示时播放打开动画：内容层从「透明 + 0.985」过渡到「不透明 + 1」。
+    /// 不直接动 Window.Opacity：那需要 AllowsTransparency=True（会破坏 WindowChrome 的圆角 / 缩放边框），
+    /// 这里改为内容层动画；窗口底色与内容层同色，视觉上就是窗口淡入。
+    /// </summary>
+    private void PlayWindowOpenAnimation()
+    {
+        if (_windowOpenAnimationPlayed) return;
+        _windowOpenAnimationPlayed = true;
+
+        // 关闭界面动画：直接设终态，避免内容层停在透明 / 缩放状态。
+        if (!AppServices.Store.Settings.AnimationsEnabled)
+        {
+            ApplyWindowOpenState();
+            return;
+        }
+
+        var duration = WindowOpenDuration();
+        var ease = new QuadraticEase { EasingMode = EasingMode.EaseOut };
+        // 先清掉可能存在的旧动画，再用显式起止值覆盖；结束后统一清理动画值，只留终态。
+        WindowSurface.BeginAnimation(UIElement.OpacityProperty, null);
+        WindowSurfaceScale.BeginAnimation(ScaleTransform.ScaleXProperty, null);
+        WindowSurfaceScale.BeginAnimation(ScaleTransform.ScaleYProperty, null);
+        var fade = new DoubleAnimation(0, 1, duration) { EasingFunction = ease };
+        fade.Completed += (_, _) => ApplyWindowOpenState();
+        WindowSurface.BeginAnimation(UIElement.OpacityProperty, fade);
+        WindowSurfaceScale.BeginAnimation(ScaleTransform.ScaleXProperty,
+            new DoubleAnimation(WindowSurfaceHiddenScale, 1, duration) { EasingFunction = ease });
+        WindowSurfaceScale.BeginAnimation(ScaleTransform.ScaleYProperty,
+            new DoubleAnimation(WindowSurfaceHiddenScale, 1, duration) { EasingFunction = ease });
+    }
+
+    /// <summary>把内容层直接切到打开后的终态：先清动画再赋值，避免被动画的保持值盖住。</summary>
+    private void ApplyWindowOpenState()
+    {
+        WindowSurface.BeginAnimation(UIElement.OpacityProperty, null);
+        WindowSurfaceScale.BeginAnimation(ScaleTransform.ScaleXProperty, null);
+        WindowSurfaceScale.BeginAnimation(ScaleTransform.ScaleYProperty, null);
+        WindowSurface.Opacity = 1;
+        WindowSurfaceScale.ScaleX = 1;
+        WindowSurfaceScale.ScaleY = 1;
+    }
+
     /* ---------------- 自定义背景：跟随主题 / 纯色 / 自定义图片 ---------------- */
 
     /// <summary>
@@ -886,6 +1024,58 @@ public partial class MainWindow : Window
     private string? _dragThirdPartyServer;
     private string? _dragThirdPartyKey;
 
+    /// <summary>本次拖拽是否已经记过「可用格式」诊断日志（DragOver 连续触发，只记一次避免刷屏）。</summary>
+    private bool _dragFormatsLogged;
+
+    /// <summary>最近一次 DragOver 的时间：间隔超过阈值视为新的一次拖拽，重新记录「可用格式」。</summary>
+    private DateTime? _dragLastOverAt;
+
+    /// <summary>当前进程是否以管理员身份运行（结果缓存：只用于拖拽诊断，查询失败按非管理员处理）。</summary>
+    private static bool? _runningAsAdministrator;
+
+    /// <summary>当前进程是否以管理员身份运行；管理员窗口收不到普通权限浏览器拖来的数据（UIPI 拦截）。</summary>
+    private static bool IsRunningAsAdministrator()
+    {
+        if (_runningAsAdministrator is { } cached) return cached;
+        var elevated = false;
+        try
+        {
+            // Environment.IsPrivilegedProcess（.NET 8+）直接判断当前进程是否有提升权限，无需额外程序集。
+            elevated = Environment.IsPrivilegedProcess;
+        }
+        catch
+        {
+            // 查询失败不影响拖拽本身，按非管理员处理。
+        }
+        _runningAsAdministrator = elevated;
+        return elevated;
+    }
+
+    /// <summary>
+    /// 拖拽诊断：记录拖入数据对象里可用的剪贴板格式（以及管理员权限提示），
+    /// 排查「浏览器拖了没反应」时能直接看出浏览器到底给了什么格式、还是根本没给数据。
+    /// DragOver 在拖动过程中会反复触发，每次拖拽只记一次。
+    /// </summary>
+    private void LogDragEnterDiagnostics(IDataObject data)
+    {
+        if (_dragFormatsLogged) return;
+        _dragFormatsLogged = true;
+        try
+        {
+            var formats = data.GetFormats(false) ?? Array.Empty<string>();
+            AppServices.Log("拖拽进入：可用格式 = " + (formats.Length > 0 ? string.Join("、", formats) : "（无）"));
+        }
+        catch (Exception ex)
+        {
+            AppServices.Log("拖拽进入：读取可用格式失败 - " + ex.Message);
+        }
+        // 管理员进程收不到普通权限进程（浏览器）的拖拽数据：日志里明确写出来，避免误判成启动器 bug。
+        if (IsRunningAsAdministrator())
+        {
+            AppServices.Log("拖拽进入：当前以管理员身份运行，浏览器拖拽可能被 UIPI 阻止（可改用登录页的「选择 authlib 配置…」或「从剪贴板填入」）。");
+        }
+    }
+
     private static bool IsImportableFile(string path)
         => ImportableExtensions.Any(extension => HasExtension(path, extension));
 
@@ -944,6 +1134,15 @@ public partial class MainWindow : Window
     /// </summary>
     private void Window_PreviewDragOver(object sender, DragEventArgs e)
     {
+        // 诊断日志：每次拖拽进入只在第一次 DragOver 记一行「可用格式」，排查浏览器到不了启动器的情况。
+        // 两次 DragOver 间隔超过 1.5 秒视为新的一次拖拽（覆盖 Esc 取消拖拽、松开在窗口外等没有 DragLeave 的情况）。
+        var now = DateTime.UtcNow;
+        if (_dragLastOverAt is { } last && now - last > TimeSpan.FromSeconds(1.5))
+        {
+            _dragFormatsLogged = false;
+        }
+        _dragLastOverAt = now;
+        LogDragEnterDiagnostics(e.Data);
         var files = GetDroppedFiles(e);
         // 可导入的文件（.jar / .mrpack / 整合包 zip）仍走原来的「松开导入」逻辑，不在这里抢。
         if (files.Any(IsImportableFile)) return;
@@ -959,6 +1158,9 @@ public partial class MainWindow : Window
     /// <summary>同上（隧道阶段 Drop）：识别出 authlib 登录数据时在这里直接拉起第三方登录，其它拖放一律放行。</summary>
     private async void Window_PreviewDrop(object sender, DragEventArgs e)
     {
+        // 放下时再补一次诊断：个别拖拽源在 Drop 时才把数据填进 data object，进入阶段可能读不到格式。
+        LogDragEnterDiagnostics(e.Data);
+        _dragFormatsLogged = false; // 本次拖拽结束：下一次拖拽重新记录可用格式
         var files = GetDroppedFiles(e).Where(File.Exists).ToArray();
         if (files.Any(IsImportableFile)) return;
         if (DragThirdPartyServer(e.Data) is not { } loginServer) return;
@@ -1038,12 +1240,20 @@ public partial class MainWindow : Window
     {
         _dragThirdPartyKey = null;
         _dragThirdPartyServer = null;
+        // DragLeave 在子控件之间移动时也会冒泡到窗口：只有指针真的离开窗口范围才重置去重标记，
+        // 否则「拖拽进入」诊断日志会随鼠标划过卡片而反复打印。
+        var position = e.GetPosition(this);
+        if (position.X < 0 || position.Y < 0 || position.X >= ActualWidth || position.Y >= ActualHeight)
+        {
+            _dragFormatsLogged = false;
+        }
         HideDropOverlay();
     }
 
     private async void Window_Drop(object sender, DragEventArgs e)
     {
         e.Handled = true;
+        _dragFormatsLogged = false; // 本次拖拽结束：下一次拖拽重新记录可用格式
         var files = GetDroppedFiles(e).Where(File.Exists).ToArray();
         // 立即收起提示层：放下文件后 toast 才是主角，避免提示层再闪一下。
         ApplyDropOverlayState(shown: false);
@@ -1449,10 +1659,22 @@ public partial class MainWindow : Window
             _ => 160,
         });
 
+    /// <summary>窗口打开动画时长：180–320 毫秒（正常 260），跟随 设置 → 外观 的动画速度。</summary>
+    private static TimeSpan WindowOpenDuration() => TimeSpan.FromMilliseconds(
+        AppServices.Store.Settings.AnimationSpeed switch
+        {
+            "快" => 180,
+            "慢" => 320,
+            _ => 260,
+        });
+
     /* ---------------- 全局进度卡片：左下角的启动 / 安装 / 修复进度 ---------------- */
 
     private bool _globalProgressVisible;
     private long _appliedProgressVersion;
+
+    /// <summary>进度卡片收起时的下移距离（px）：与 MainWindow.xaml 里 GlobalProgressSlide 的初值保持一致。</summary>
+    private const double GlobalProgressHiddenOffset = 16;
 
     /// <summary>全局进度事件可能在后台线程触发，这里统一切回 UI 线程再渲染。</summary>
     private void OnGlobalProgressChanged(GlobalProgressState state)
@@ -1512,10 +1734,11 @@ public partial class MainWindow : Window
 
         var duration = AnimationDuration();
         var ease = new QuadraticEase { EasingMode = EasingMode.EaseOut };
+        // 从当前值开始（淡出途中又来了新任务）：直接跳到 0 会闪一下；旧动画由 BeginAnimation 覆盖。
         GlobalProgressCard.BeginAnimation(UIElement.OpacityProperty,
-            new DoubleAnimation(0, 1, duration) { EasingFunction = ease });
+            new DoubleAnimation(GlobalProgressCard.Opacity, 1, duration) { EasingFunction = ease });
         GlobalProgressSlide.BeginAnimation(TranslateTransform.YProperty,
-            new DoubleAnimation(8, 0, duration) { EasingFunction = ease });
+            new DoubleAnimation(GlobalProgressSlide.Y, 0, duration) { EasingFunction = ease });
     }
 
     /// <summary>收起卡片（任务结束且没有别的任务时）。重复调用安全。</summary>
@@ -1541,7 +1764,7 @@ public partial class MainWindow : Window
         };
         GlobalProgressCard.BeginAnimation(UIElement.OpacityProperty, fade);
         GlobalProgressSlide.BeginAnimation(TranslateTransform.YProperty,
-            new DoubleAnimation(GlobalProgressSlide.Y, 8, duration) { EasingFunction = ease });
+            new DoubleAnimation(GlobalProgressSlide.Y, GlobalProgressHiddenOffset, duration) { EasingFunction = ease });
     }
 
     /// <summary>把卡片直接切到显示 / 隐藏的最终状态：先清动画再赋值，避免被动画保持值盖住。</summary>
@@ -1550,7 +1773,7 @@ public partial class MainWindow : Window
         GlobalProgressCard.BeginAnimation(UIElement.OpacityProperty, null);
         GlobalProgressSlide.BeginAnimation(TranslateTransform.YProperty, null);
         GlobalProgressCard.Opacity = shown ? 1 : 0;
-        GlobalProgressSlide.Y = shown ? 0 : 8;
+        GlobalProgressSlide.Y = shown ? 0 : GlobalProgressHiddenOffset;
         GlobalProgressCard.Visibility = shown ? Visibility.Visible : Visibility.Collapsed;
     }
 
@@ -1826,10 +2049,12 @@ public partial class MainWindow : Window
         {
             var duration = AnimationDuration();
             var ease = new QuadraticEase { EasingMode = EasingMode.EaseOut };
+            // 从当前值开始：上一条 toast 的淡出动画还没播完时直接跳到 0 会闪一下；
+            // 连续 toast（wasVisible 分支）只替换文字并重新计时，不重放动画，因此不会叠加残留。
             ToastCard.BeginAnimation(UIElement.OpacityProperty,
-                new DoubleAnimation(0, 1, duration) { EasingFunction = ease });
+                new DoubleAnimation(ToastCard.Opacity, 1, duration) { EasingFunction = ease });
             ToastSlide.BeginAnimation(TranslateTransform.YProperty,
-                new DoubleAnimation(10, 0, duration) { EasingFunction = ease });
+                new DoubleAnimation(ToastSlide.Y, 0, duration) { EasingFunction = ease });
         }
 
         // 多条 toast 时直接替换文字并重新计时，不排队。
@@ -2196,18 +2421,6 @@ public partial class MainWindow : Window
 
     private void Close_Click(object sender, RoutedEventArgs e) => Close();
 
-
-    private void Theme_Click(object sender, RoutedEventArgs e)
-    {
-        var settings = AppServices.Store.Settings;
-        // 顶部按钮在浅色 / 深色之间切换；「跟随系统」模式下取当前实际主题的反面
-        var current = string.Equals(settings.Theme, "system", StringComparison.OrdinalIgnoreCase)
-            ? ThemeService.Current
-            : settings.Theme;
-        settings.Theme = current == "dark" ? "light" : "dark";
-        ThemeService.Apply(settings.Theme, settings.AccentColor);
-        AppServices.Store.Save();
-    }
 
     protected override void OnClosing(System.ComponentModel.CancelEventArgs e)
     {

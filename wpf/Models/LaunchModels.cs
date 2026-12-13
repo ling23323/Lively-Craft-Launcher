@@ -55,12 +55,3 @@ public sealed class PingResult
     public int? Ping { get; init; }
     public string? Icon { get; init; }
 }
-
-public sealed class TaskProgress
-{
-    public string Id { get; init; } = Guid.NewGuid().ToString("N")[..6];
-    public string Title { get; init; } = "";
-    public string? Subtitle { get; init; }
-    public double Percent { get; init; }
-    public string Status { get; init; } = "running";
-}

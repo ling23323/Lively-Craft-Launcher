@@ -8,6 +8,7 @@ namespace LivelyCraft.Services;
 /// 在后台下载到本地缓存（<see cref="SkinCache"/>），缓存完成后改写为本地路径并保存配置，
 /// 同时发布 <see cref="Updated"/> 让主页 / 账户页刷新头像。任何失败都只写日志，不影响启动与页面展示。
 /// 第三方账户登录时没能取到皮肤地址的话，预热时会向认证服务器补取一次（登录后自动修好，无需重新登录）。
+/// 离线账户自己没有可用皮肤时，头像解析会借用本机微软账户的头像（见 <see cref="ResolveHeadSource"/>）。
 /// </summary>
 public static class AccountSkins
 {
@@ -64,6 +65,51 @@ public static class AccountSkins
         // 本地路径即使暂时不存在也原样返回：PageImages 会自行判空，路径可能稍后才被写入。
         return skin;
     }
+
+    /// <summary>
+    /// 解析头像来源（带跨账户回退）：优先账户自己的头像（本地皮肤 / 已缓存的远程皮肤）；
+    /// 离线账户自己没有可用皮肤时，借用本机第一个能解析出头像的微软账户的头像
+    /// （用户要求「离线账户优先读取微软账户的头像，读取不出来才会使用 Steve 或 Alex」）。
+    /// 仍没有时返回 null，由调用方按账户名回退到默认 Steve / Alex 头颅。
+    /// <paramref name="store"/> 为 null 时等价于只解析账户自己（保留旧行为）。
+    /// </summary>
+    public static string? ResolveHeadSource(Store? store, Account? account)
+    {
+        if (account is null) return null;
+        var own = UsableHead(ResolveLocalHeadSource(account));
+        if (own is not null) return own;
+
+        // 只有离线账户才借用微软账户头像：微软 / 第三方账户自己的皮肤就是权威来源，
+        // 它们在没皮肤时应当显示默认头颅，而不是被另一个账户的头像顶替。
+        if (store is null || !IsOfflineAccount(account)) return null;
+
+        // 快照账户列表：后台预热可能同时在改写账户皮肤字段，遍历时避免「集合已修改」。
+        foreach (var candidate in store.Accounts.ToList())
+        {
+            if (candidate is null || !IsMicrosoftAccount(candidate)) continue;
+            // 跳过没有皮肤（或皮肤还没缓存）的微软账户，继续找下一个；
+            // 不是「只认列表里第一个微软账户」，否则第一个账户没皮肤时回退会失效。
+            var inherited = UsableHead(ResolveLocalHeadSource(candidate));
+            if (inherited is not null) return inherited;
+        }
+        return null;
+    }
+
+    /// <summary>
+    /// 把解析结果收紧成「PageImages 一定能打开的本地文件」：
+    /// 本地路径必须真实存在（ResolveLocalHeadSource 对本地 SkinPath 会原样返回不存在的路径），
+    /// 远程地址在 ResolveLocalHeadSource 内只有命中缓存才会返回，因此这里统一判存在性即可。
+    /// </summary>
+    private static string? UsableHead(string? source)
+        => source is not null && File.Exists(source) ? source : null;
+
+    /// <summary>是否离线账户（旧配置可能没有 Type 字段，按离线处理）。</summary>
+    private static bool IsOfflineAccount(Account account)
+        => string.IsNullOrWhiteSpace(account.Type)
+           || string.Equals(account.Type.Trim(), "offline", StringComparison.OrdinalIgnoreCase);
+
+    private static bool IsMicrosoftAccount(Account account)
+        => string.Equals(account.Type?.Trim(), "microsoft", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>
     /// 确保账户的皮肤 / 披风已缓存到本地；成功后把远程 URL 改写为本地路径并保存一次配置。

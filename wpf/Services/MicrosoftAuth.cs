@@ -8,8 +8,9 @@ namespace LivelyCraft.Services;
 /// <summary>
 /// 微软正版登录（设备码 → Xbox Live → XSTS → Minecraft Services）。
 /// 端点使用 Microsoft Entra ID 的 consumers 租户（XboxLive.signin 作用域只支持该租户）。
-/// 客户端 ID 必须是用户自己在 Azure 注册的应用（GUID），启动器不内置任何第三方应用 ID；
-/// 未配置时给出可读提示，而不是发送注定失败的请求。
+/// 客户端 ID 使用启动器内置的 Azure 应用（<see cref="BuiltInClientId"/>），用户不需要（也看不到）自己配置；
+/// 该应用必须先通过 Mojang 审核（https://aka.ms/mce-reviewappid）才能换取 Minecraft 令牌，
+/// 未通过审核时 Minecraft 登录接口返回 403 Invalid app registration，见 <see cref="DescribeMinecraftLoginError"/>。
 /// </summary>
 public static class MicrosoftAuth
 {
@@ -21,22 +22,11 @@ public static class MicrosoftAuth
     private const string McProfileUrl = "https://api.minecraftservices.com/minecraft/profile";
     private const string Scope = "XboxLive.signin offline_access";
 
-    /// <summary>Azure 应用（客户端）ID 缺失时的引导文案。</summary>
-    public const string MissingClientIdMessage =
-        "尚未配置微软应用 ID。请到 Microsoft Entra 注册一个应用："
-        + "账户类型选「所有 Microsoft 账户」、身份验证里勾选「允许公共客户端流（设备代码流）」、"
-        + "API 权限添加 XboxLive.signin，然后把「应用程序(客户端) ID」填到 设置 → 账户 → 客户端 ID。"
-        + "注册说明见 https://minecraft.wiki/w/Microsoft_authentication";
-
-    /// <summary>设置页展示的客户端 ID 状态：未配置 / 格式不正确 / 已配置。</summary>
-    public static string DescribeClientId(string? clientId)
-    {
-        var text = (clientId ?? "").Trim();
-        if (text.Length == 0) return "未配置：微软账户登录不可用";
-        return Guid.TryParse(text, out _)
-            ? $"已配置：{text}"
-            : "格式不正确：应为 Azure 应用的 GUID（可在 Azure 门户「概述」里复制）";
-    }
+    /// <summary>
+    /// 内置 Azure 应用（客户端）ID：启动器自带，用户无需在设置里填写，也不在界面上显示。
+    /// 应用本身仍需在 https://aka.ms/mce-reviewappid 通过 Mojang 审核才能换取 Minecraft 令牌。
+    /// </summary>
+    public const string BuiltInClientId = "b605d958-24c8-439b-aad7-88b0cefcf3c4";
 
     private static readonly HttpClient Http = new() { Timeout = TimeSpan.FromSeconds(30) };
 
@@ -48,18 +38,20 @@ public static class MicrosoftAuth
         int ExpiresIn,
         int Interval);
 
-    /// <summary>校验并返回可用的客户端 ID；为空或格式不对时抛出可读错误。</summary>
+    /// <summary>
+    /// 解析实际使用的客户端 ID：配置为空或不是合法 GUID（旧配置 / 旧版 Live SDK 的 client id）时
+    /// 统一回落到内置应用 ID，保证用户不需要配置也能登录；合法 GUID 保留以兼容旧账户的令牌续期。
+    /// </summary>
     public static string RequireClientId(string? clientId)
     {
         var text = (clientId ?? "").Trim();
-        if (text.Length == 0) throw new InvalidOperationException(MissingClientIdMessage);
-        if (!Guid.TryParse(text, out _))
+        if (Guid.TryParse(text, out _)) return text;
+        if (text.Length > 0)
         {
-            throw new InvalidOperationException(
-                "微软应用 ID 格式不正确：应为 Azure 应用的 GUID（例如 00000000-0000-0000-0000-000000000000）。"
-                + "旧版 Live SDK 的 client id 不能用于新版登录端点。");
+            // 界面上已经不再提供客户端 ID 编辑，这里只记日志说明为什么改用内置 ID。
+            AppServices.Log("微软应用 ID 配置无效，已改用内置应用 ID：" + text);
         }
-        return text;
+        return BuiltInClientId;
     }
 
     public static async Task<DeviceCode> BeginAsync(string clientId, CancellationToken ct = default)
@@ -114,20 +106,36 @@ public static class MicrosoftAuth
         {
             var refreshToken = AccountTokens.GetRefresh(account.Id);
             if (string.IsNullOrWhiteSpace(refreshToken)) return false;
-            clientId = RequireClientId(clientId);
+            // 续期令牌与登录时的客户端 ID 绑定：先按配置里的 ID 续期（兼容用户以前用自己的应用登录的账户），
+            // 失败且配置里是另一个应用 ID 时再用内置 ID 重试（新登录一律走内置应用）。
+            var preferred = RequireClientId(clientId);
+            var candidates = new List<string> { preferred };
+            if (!string.Equals(preferred, BuiltInClientId, StringComparison.OrdinalIgnoreCase))
+            {
+                candidates.Add(BuiltInClientId);
+            }
 
-            using var content = new FormUrlEncodedContent(new Dictionary<string, string>
+            string? text = null;
+            foreach (var candidate in candidates)
             {
-                ["grant_type"] = "refresh_token",
-                ["client_id"] = clientId,
-                ["refresh_token"] = refreshToken,
-                ["scope"] = Scope,
-            });
-            using var res = await Http.PostAsync(TokenUrl, content, ct).ConfigureAwait(false);
-            var text = await res.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
-            if (!res.IsSuccessStatusCode)
+                using var content = new FormUrlEncodedContent(new Dictionary<string, string>
+                {
+                    ["grant_type"] = "refresh_token",
+                    ["client_id"] = candidate,
+                    ["refresh_token"] = refreshToken,
+                    ["scope"] = Scope,
+                });
+                using var res = await Http.PostAsync(TokenUrl, content, ct).ConfigureAwait(false);
+                var body = await res.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
+                if (res.IsSuccessStatusCode)
+                {
+                    text = body;
+                    break;
+                }
+                AppServices.Log($"微软令牌续期失败（客户端 {candidate}）：{DescribeError(res, body)}");
+            }
+            if (text is null)
             {
-                AppServices.Log($"微软令牌续期失败：{DescribeError(res, text)}");
                 account.NeedsLogin = true;
                 return false;
             }
@@ -236,7 +244,10 @@ public static class MicrosoftAuth
 
         using var mcRes = await Http.PostAsync(McLoginUrl, Json(new { identityToken = $"XBL3.0 x={uhs};{xstsToken}" }), ct).ConfigureAwait(false);
         var mcText = await mcRes.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
-        if (!mcRes.IsSuccessStatusCode) throw new InvalidOperationException($"Minecraft 登录失败：{DescribeError(mcRes, mcText)}");
+        if (!mcRes.IsSuccessStatusCode)
+        {
+            throw new InvalidOperationException(DescribeMinecraftLoginError(mcRes, mcText));
+        }
         using var mcDoc = JsonDocument.Parse(mcText);
         var accessToken = mcDoc.RootElement.GetProperty("access_token").GetString() ?? "";
         var expiresIn = mcDoc.RootElement.TryGetProperty("expires_in", out var ei) ? ei.GetInt32() : 86400;
@@ -282,6 +293,64 @@ public static class MicrosoftAuth
         }
     }
 
+    /// <summary>
+    /// Minecraft 登录接口（login_with_xbox）失败时的可读原因。
+    /// 403 绝大多数是「内置 Azure 应用未通过 Mojang 审核」（响应体里的 Invalid app registration），
+    /// 其次是该微软账户没有 Minecraft: Java Edition 授权；其它状态附带服务端 errorMessage（截断）。
+    /// 响应体会先写日志，便于排查时核对服务端原始报错。
+    /// </summary>
+    private static string DescribeMinecraftLoginError(HttpResponseMessage res, string body)
+    {
+        var status = (int)res.StatusCode;
+        var bodyForLog = ShortenForLog(body, 500);
+        AppServices.Log($"Minecraft 登录接口返回 HTTP {status}：{bodyForLog}");
+        if (status == 403)
+        {
+            // Mojang 对新注册应用返回的拒绝原因：应用必须先在 https://aka.ms/mce-reviewappid 通过审核。
+            if (body.Contains("Invalid app registration", StringComparison.OrdinalIgnoreCase))
+            {
+                return "Minecraft 登录被拒绝（403 Invalid app registration）：内置应用 ID 尚未通过 Mojang 审核，暂时无法微软登录，"
+                       + "可先用离线/第三方账户；应用审核见 https://aka.ms/mce-reviewappid";
+            }
+            return "Minecraft 登录被拒绝（403）：该微软账户可能没有 Minecraft: Java Edition 授权，或网络被限制。";
+        }
+        // 其它状态：优先展示服务端返回的 errorMessage（Minecraft API 的报错格式），没有再退回状态码。
+        var message = ReadServerErrorMessage(body);
+        return string.IsNullOrWhiteSpace(message)
+            ? $"Minecraft 登录失败：HTTP {status}"
+            : $"Minecraft 登录失败：HTTP {status}：{ShortenForLog(message, 200)}";
+    }
+
+    /// <summary>读取 Minecraft API 报错体里的 errorMessage / message 字段（非 JSON 时返回空串）。</summary>
+    private static string ReadServerErrorMessage(string body)
+    {
+        try
+        {
+            using var doc = JsonDocument.Parse(body);
+            foreach (var key in new[] { "errorMessage", "error_description", "message" })
+            {
+                if (doc.RootElement.TryGetProperty(key, out var value)
+                    && value.ValueKind == JsonValueKind.String)
+                {
+                    var text = value.GetString() ?? "";
+                    if (!string.IsNullOrWhiteSpace(text)) return text;
+                }
+            }
+        }
+        catch
+        {
+            // 非 JSON 响应（网关错误页等）：没有可提取的 errorMessage。
+        }
+        return "";
+    }
+
+    /// <summary>日志 / 提示里只保留一行、最多 <paramref name="max"/> 个字符，避免把整页响应塞进界面。</summary>
+    private static string ShortenForLog(string? text, int max)
+    {
+        var oneLine = (text ?? "").Replace('\r', ' ').Replace('\n', ' ').Trim();
+        return oneLine.Length <= max ? oneLine : oneLine[..max] + "…";
+    }
+
     private static string DescribeError(HttpResponseMessage res, string text)
     {
         var code = TryReadError(text);
@@ -305,7 +374,9 @@ public static class MicrosoftAuth
         // 直接展示 AADSTS 长串对用户没意义，按常见错误码给出可操作的中文提示。
         if (detail.Contains("AADSTS700016", StringComparison.OrdinalIgnoreCase))
         {
-            return "应用 ID 未被 Microsoft 认可（AADSTS700016）。请在 设置 → 账户 填写自己注册的 Azure 应用 ID，或检查是否误用了旧版客户端 ID。";
+            // 启动器已改为内置应用 ID：这里不再让用户去设置里填客户端 ID，只提示应用侧异常。
+            return "内置应用 ID 未被 Microsoft 认可（AADSTS700016）：该应用可能已被删除 / 禁用，或登录请求被代理改写。"
+                   + "请稍后重试；如果持续出现，请联系启动器作者。";
         }
         if (detail.Contains("AADSTS65001", StringComparison.OrdinalIgnoreCase))
         {

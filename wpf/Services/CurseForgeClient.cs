@@ -26,6 +26,12 @@ public sealed class CurseForgeFile
     public override string ToString() => string.IsNullOrWhiteSpace(DisplayName) ? FileName : DisplayName;
 }
 
+/// <summary>CurseForge 的一个分类（资源页「类型」下拉按来源切换时使用）。</summary>
+/// <param name="Id">官方 categories 接口里的分类 id，搜索时作为 categoryId 过滤。</param>
+/// <param name="Name">分类名称（官方返回的英文名，例如 Technology / Magic）。</param>
+/// <param name="ClassId">所属 class（6 = 模组、12 = 资源包、6552 = 光影、6945 = 数据包…）。</param>
+public sealed record CurseForgeCategory(int Id, string Name, int ClassId);
+
 /// <summary>
 /// CurseForge 官方 v1 API 客户端：搜索、文件列表、依赖查询、单文件安装与整合包安装。
 /// 需要用户在设置里配置 API Key（https://console.curseforge.com/ 申请）。
@@ -39,6 +45,11 @@ public sealed class CurseForgeClient
     /// <summary>文件列表每页条数与单次查询的条数上限（只翻到前 500 个文件，避免一次拉太多）。</summary>
     private const int FilePageSize = 50;
     private const int MaxFiles = 500;
+
+    /// <summary>分类接口结果缓存：按资源类型（kind）缓存在进程内，切换来源 / 重开资源页无需重复请求。</summary>
+    private static readonly Dictionary<string, IReadOnlyList<CurseForgeCategory>> CategoryCache =
+        new(StringComparer.OrdinalIgnoreCase);
+    private static readonly object CategoryCacheLock = new();
 
     /// <summary>429 / 503 重试的最长等待时间。</summary>
     private static readonly TimeSpan MaxRetryDelay = TimeSpan.FromSeconds(30);
@@ -113,6 +124,7 @@ public sealed class CurseForgeClient
         int limit,
         string? gameVersion,
         string? loader,
+        int? categoryId = null,
         CancellationToken ct = default)
     {
         var result = new List<ModrinthProject>();
@@ -132,6 +144,8 @@ public sealed class CurseForgeClient
         if (!string.IsNullOrWhiteSpace(gameVersion)) parameters.Add("gameVersion=" + Uri.EscapeDataString(gameVersion.Trim()));
         var loaderType = LoaderType(loader);
         if (loaderType > 0) parameters.Add("modLoaderType=" + loaderType);
+        // 可选分类过滤（来源 = CurseForge 时传所选分类 id）；为 null 时保持旧行为：只按 classId + 关键词搜索。
+        if (categoryId is > 0) parameters.Add("categoryId=" + categoryId.Value);
 
         using var doc = await SendAsync(HttpMethod.Get, $"{Api}/mods/search?{string.Join('&', parameters)}", null, ct)
             .ConfigureAwait(false);
@@ -212,6 +226,61 @@ public sealed class CurseForgeClient
         6 => "neoforge",
         _ => null,
     };
+
+    /* ---------------- 分类 ---------------- */
+
+    /// <summary>
+    /// 获取指定资源类型对应的 CurseForge 官方分类（资源页「类型」下拉按来源切换时使用）。
+    /// 复用 classId 映射与统一请求头（API Key / UA）；结果按 kind 缓存在进程内。
+    /// 请求失败 / 未配置 API Key 时只记录中文日志并返回空列表，不把异常抛给 UI。
+    /// </summary>
+    public async Task<IReadOnlyList<CurseForgeCategory>> GetCategoriesAsync(string kind, CancellationToken ct = default)
+    {
+        var classId = ClassIdFor(kind);
+        if (classId is null)
+        {
+            AppServices.Log($"获取 CurseForge 分类失败：不支持的资源类型（{kind}）。");
+            return Array.Empty<CurseForgeCategory>();
+        }
+
+        var cacheKey = kind ?? "";
+        lock (CategoryCacheLock)
+        {
+            if (CategoryCache.TryGetValue(cacheKey, out var cached)) return cached;
+        }
+
+        // 没配置 API Key 时接口必然鉴权失败：直接返回空列表，由资源页的来源提示引导用户填写 Key。
+        if (!HasApiKey) return Array.Empty<CurseForgeCategory>();
+
+        try
+        {
+            var url = $"{Api}/categories?gameId={MinecraftGameId}&classId={classId.Value}";
+            using var doc = await SendAsync(HttpMethod.Get, url, null, ct).ConfigureAwait(false);
+
+            var result = new List<CurseForgeCategory>();
+            if (doc.RootElement.TryGetProperty("data", out var data) && data.ValueKind == JsonValueKind.Array)
+            {
+                foreach (var item in data.EnumerateArray())
+                {
+                    var id = (int)GetLong(item, "id");
+                    var name = GetString(item, "name");
+                    if (id <= 0 || string.IsNullOrWhiteSpace(name)) continue;
+                    // class 本身（例如「Mods」）只是分组，不作为可选分类项。
+                    if (id == classId.Value) continue;
+                    var itemClassId = (int)GetLong(item, "classId");
+                    result.Add(new CurseForgeCategory(id, name, itemClassId > 0 ? itemClassId : classId.Value));
+                }
+            }
+
+            lock (CategoryCacheLock) CategoryCache[cacheKey] = result;
+            return result;
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            AppServices.Log("获取 CurseForge 分类失败：" + ex.Message);
+            return Array.Empty<CurseForgeCategory>();
+        }
+    }
 
     /* ---------------- 文件 / 版本 ---------------- */
 

@@ -24,6 +24,9 @@ public sealed class SearchCategoryOption
     /// <summary>前端兜底关键词（标题 / 描述包含即命中，主要用于 Modrinth 没有对应分类的选项）。</summary>
     public IReadOnlyList<string> Keywords { get; init; } = Array.Empty<string>();
 
+    /// <summary>CurseForge 分类 id（来自官方 categories 接口）；为空表示不是 CurseForge 分类项。</summary>
+    public int? CurseForgeCategoryId { get; init; }
+
     public bool HasClientFilter => MatchSlugs.Count > 0 || Keywords.Count > 0;
 
     /// <summary>是否已映射到 Modrinth 分类（映射到的交给 facets，映射不到的在前端过滤）。</summary>
@@ -183,7 +186,7 @@ public sealed class ProjectRow : PageVmBase
     public bool HasStatus => !string.IsNullOrWhiteSpace(StatusText);
 }
 
-/// <summary>资源页（Modrinth 搜索 / 安装）。</summary>
+/// <summary>资源页（Modrinth / CurseForge 搜索与安装）；来源在各下载页之间同步，类型分类按来源切换。</summary>
 public sealed class ResourcesViewModel : PageVmBase
 {
     public const string VersionAllLabel = "全部（也可自行输入）";
@@ -193,6 +196,13 @@ public sealed class ResourcesViewModel : PageVmBase
 
     private static readonly string[] CommonVersions = { "1.20.1", "1.21.1", "1.21.4", "1.21.11" };
     private readonly List<string> _manifestVersions = new();
+
+    /// <summary>
+    /// 全局来源变化：任一下载页切换来源（全部 / CurseForge / Modrinth）后广播，其它已缓存的资源页据此同步。
+    /// 订阅生命周期：ResourcesViewModel 由 Shell 的页面缓存持有、应用生命周期内常驻（最多 5 个资源页），
+    /// 所以这里不主动退订；接收方只同步 UI、重建分类并在需要时重搜，不再写回设置或二次广播，避免递归。
+    /// </summary>
+    public static event Action<string>? SourceChanged;
 
     /// <summary>把版本清单中的全部游戏版本加入筛选下拉，避免只显示少量常用版本。</summary>
     private async Task LoadManifestVersionsAsync()
@@ -224,10 +234,14 @@ public sealed class ResourcesViewModel : PageVmBase
     private SearchCategoryOption? _selectedCategory;
     private bool _isLoading;
     private bool _hasSearched;
+    /// <summary>来源变化计数：搜索期间来源又变了的话，这一次的结果已过时，结束后要按新来源再搜一次。</summary>
+    private int _searchVersion;
     private bool _isImportingModPack;
     private string _errorText = "";
     private string _statusText = "";
     private string _categoryHintText = "";
+    /// <summary>分类列表加载失败时的提示（与搜索产生的提示一起显示在结果区）。</summary>
+    private string _categoryLoadHint = "";
     private Instance? _selectedInstance;
     private ProjectRow? _selectedProject;
 
@@ -245,12 +259,12 @@ public sealed class ResourcesViewModel : PageVmBase
             "world" => "",
             _ => "mod",
         };
-        SourceOptions = new List<string> { SourceAll, SourceCurseForge, SourceModrinth };
-        // 默认来源取「设置 → 下载 → 资源平台」；页面里切换只影响当前页面，
-        // 不写回设置，避免打开资源页就把全局默认值改掉。
+        // 新页面仍以「设置 → 下载 → 资源平台」为初始来源；页面里切换来源会写回设置并广播给其它下载页。
         _selectedSource = NormalizeSource(store.Settings.ResourcePlatform);
-        foreach (var option in BuildCategoryOptions(Kind)) CategoryOptions.Add(option);
-        _selectedCategory = CategoryOptions.FirstOrDefault(option => !option.IsGroupHeader);
+        // 其它下载页切换来源时同步本页（订阅生命周期见 SourceChanged 的注释）。
+        SourceChanged += OnGlobalSourceChanged;
+        // 分类选项按来源生成：CurseForge 分类要请求官方接口，这里异步加载（先给「全部」）。
+        _ = RebuildCategoryOptionsAsync();
         ReloadInstances();
         RebuildVersionOptions();
     }
@@ -259,9 +273,6 @@ public sealed class ResourcesViewModel : PageVmBase
 
     /// <summary>版本筛选下拉：当前版本 + 常用版本，可自行输入。</summary>
     public ObservableCollection<string> VersionOptions { get; } = new();
-
-    /// <summary>来源下拉：全部 / CurseForge / Modrinth（CurseForge 需要用户自己配置 API Key）。</summary>
-    public IReadOnlyList<string> SourceOptions { get; }
 
     /// <summary>类型下拉：按当前资源类型生成不同选项；带分组标题（标题项不可选）。</summary>
     public ObservableCollection<SearchCategoryOption> CategoryOptions { get; } = new();
@@ -344,23 +355,131 @@ public sealed class ResourcesViewModel : PageVmBase
     /// <summary>是否指定了具体游戏版本（默认项 / 空串视为全部）。</summary>
     public bool HasVersionFilter => !string.IsNullOrWhiteSpace(EffectiveVersion);
 
+    /// <summary>来源：全部 / CurseForge / Modrinth；用户切换后写回设置并广播到其它下载页。</summary>
     public string SelectedSource
     {
         get => _selectedSource;
-        set
-        {
-            if (!Set(ref _selectedSource, value ?? SourceAll)) return;
-            Notify(nameof(HasSourceHint), nameof(SourceHintText), nameof(CanSearch));
-        }
+        set => SetSource(value);
     }
 
-    /// <summary>设置里的资源平台（全部 / Modrinth / CurseForge）→ 来源下拉的取值。</summary>
-    private static string NormalizeSource(string? platform) => platform switch
+    /// <summary>分段按钮「全部」的选中状态。</summary>
+    public bool IsSourceAll
     {
-        SourceModrinth => SourceModrinth,
-        SourceCurseForge => SourceCurseForge,
-        _ => SourceAll,
-    };
+        get => string.Equals(_selectedSource, SourceAll, StringComparison.Ordinal);
+        set { if (value) SetSource(SourceAll); }
+    }
+
+    /// <summary>分段按钮「CurseForge」的选中状态。</summary>
+    public bool IsSourceCurseForge
+    {
+        get => string.Equals(_selectedSource, SourceCurseForge, StringComparison.Ordinal);
+        set { if (value) SetSource(SourceCurseForge); }
+    }
+
+    /// <summary>分段按钮「Modrinth」的选中状态。</summary>
+    public bool IsSourceModrinth
+    {
+        get => string.Equals(_selectedSource, SourceModrinth, StringComparison.Ordinal);
+        set { if (value) SetSource(SourceModrinth); }
+    }
+
+    /// <summary>
+    /// 设置里的资源平台（全部 / Modrinth / CurseForge）→ 来源取值。
+    /// 兼容「资源来源」设置页保存的小写值（all / modrinth / curseforge）。
+    /// </summary>
+    private static string NormalizeSource(string? platform)
+    {
+        var text = (platform ?? "").Trim();
+        if (string.Equals(text, SourceModrinth, StringComparison.OrdinalIgnoreCase)) return SourceModrinth;
+        if (string.Equals(text, SourceCurseForge, StringComparison.OrdinalIgnoreCase)) return SourceCurseForge;
+        return SourceAll;
+    }
+
+    /// <summary>切换来源：更新分段按钮 / 提示，写回设置，广播其它下载页，并重建分类、必要时重搜。</summary>
+    private void SetSource(string? source)
+    {
+        var normalized = NormalizeSource(source);
+        if (string.Equals(_selectedSource, normalized, StringComparison.Ordinal)) return;
+        _selectedSource = normalized;
+        _searchVersion++;
+        NotifySource();
+        _ = ApplySourceChangeAsync(persist: true);
+    }
+
+    /// <summary>来源相关属性统一通知（来源、三个分段按钮、来源提示、搜索可用性）。</summary>
+    private void NotifySource()
+    {
+        Notify(nameof(SelectedSource), nameof(IsSourceAll), nameof(IsSourceCurseForge), nameof(IsSourceModrinth),
+            nameof(HasSourceHint), nameof(SourceHintText), nameof(CanSearch));
+    }
+
+    /// <summary>
+    /// 来源变化后的统一处理：persist 为 true 时写回设置并广播给其它下载页；
+    /// 接收广播 / 页面重新可见的同步路径传 false，避免再次写回与递归广播。
+    /// </summary>
+    private async Task ApplySourceChangeAsync(bool persist)
+    {
+        if (persist)
+        {
+            try
+            {
+                // 保留「设置 → 下载 → 资源平台」作为默认来源的语义：页面里切换即更新默认平台。
+                _store.Settings.ResourcePlatform = _selectedSource;
+                _store.Save();
+            }
+            catch (Exception ex)
+            {
+                AppServices.Log("保存资源来源失败：" + ex.Message);
+            }
+
+            try
+            {
+                SourceChanged?.Invoke(_selectedSource);
+            }
+            catch (Exception ex)
+            {
+                // 单个订阅者异常不影响本页来源切换。
+                AppServices.Log("广播资源来源失败：" + ex.Message);
+            }
+        }
+
+        // 来源变了分类列表要跟着换：默认回到「全部」；已经搜索过的话按新来源自动重搜一次。
+        await RebuildCategoryOptionsAsync();
+        if (HasSearched) await SearchAsync();
+    }
+
+    /// <summary>其它下载页切换来源后同步本页：只更新 UI / 分类 / 结果，不再写回设置或广播。</summary>
+    private void OnGlobalSourceChanged(string source)
+    {
+        var dispatcher = System.Windows.Application.Current?.Dispatcher;
+        if (dispatcher is not null && !dispatcher.CheckAccess())
+        {
+            dispatcher.BeginInvoke(new Action(() => SyncSource(source)));
+            return;
+        }
+        SyncSource(source);
+    }
+
+    /// <summary>
+    /// 页面重新可见 / 重新加载时调用：对齐「设置 → 下载 → 资源平台」里的来源
+    /// （其它下载页切换来源后已写回设置），并顺手刷新来源提示（API Key 可能刚在设置页改过）。
+    /// </summary>
+    public void SyncSourceFromSettings()
+    {
+        NotifySource();
+        SyncSource(NormalizeSource(_store.Settings.ResourcePlatform));
+    }
+
+    /// <summary>静默对齐来源：不写回设置、不广播（广播接收方与页面重新可见时使用）。</summary>
+    private void SyncSource(string source)
+    {
+        var normalized = NormalizeSource(source);
+        if (string.Equals(_selectedSource, normalized, StringComparison.Ordinal)) return;
+        _selectedSource = normalized;
+        _searchVersion++;
+        NotifySource();
+        _ = ApplySourceChangeAsync(persist: false);
+    }
 
     public SearchCategoryOption? SelectedCategory
     {
@@ -648,10 +767,70 @@ public sealed class ResourcesViewModel : PageVmBase
         }
     }
 
+    /// <summary>
+    /// 按当前来源重建「类型」下拉并默认回到「全部」：
+    /// 全部 / Modrinth → 本地 Modrinth 分类表；CurseForge → 官方分类接口（异步，进程内缓存）。
+    /// </summary>
+    private async Task RebuildCategoryOptionsAsync()
+    {
+        var source = SelectedSource;
+        _categoryLoadHint = "";
+        var options = new List<SearchCategoryOption> { new SearchCategoryOption { Label = "全部" } };
+
+        if (!string.Equals(source, SourceCurseForge, StringComparison.Ordinal))
+        {
+            options.AddRange(BuildCategoryOptions(Kind));
+            ReplaceCategoryOptions(options);
+            return;
+        }
+
+        // CurseForge 分类还没加载回来之前先只给「全部」，避免把 Modrinth 分类误显示成 CurseForge 分类。
+        ReplaceCategoryOptions(options);
+        if (!IsSupported) return;
+
+        IReadOnlyList<CurseForgeCategory> categories;
+        try
+        {
+            categories = await AppServices.CurseForge.GetCategoriesAsync(Kind);
+        }
+        catch (Exception ex)
+        {
+            // GetCategoriesAsync 内部已吞掉异常并记日志；这里只是兜底，保证错误不会抛到 UI。
+            AppServices.Log("加载 CurseForge 分类失败：" + ex.Message);
+            categories = Array.Empty<CurseForgeCategory>();
+        }
+
+        // 请求期间用户可能又切换了来源：丢弃这次结果，避免把 CurseForge 分类填进 Modrinth 来源的下拉。
+        if (!string.Equals(source, SelectedSource, StringComparison.Ordinal)) return;
+
+        foreach (var category in categories)
+        {
+            options.Add(new SearchCategoryOption
+            {
+                Label = category.Name,
+                CurseForgeCategoryId = category.Id,
+            });
+        }
+        ReplaceCategoryOptions(options);
+        if (categories.Count == 0 && AppServices.CurseForge.HasApiKey)
+        {
+            _categoryLoadHint = "CurseForge 分类加载失败，本次可按关键词搜索；稍后切换来源可重新加载。";
+        }
+    }
+
+    /// <summary>替换类型下拉内容，并默认选中第一个非分组项（「全部」）。</summary>
+    private void ReplaceCategoryOptions(IReadOnlyList<SearchCategoryOption> options)
+    {
+        CategoryOptions.Clear();
+        foreach (var option in options) CategoryOptions.Add(option);
+        SelectedCategory = CategoryOptions.FirstOrDefault(option => !option.IsGroupHeader);
+    }
+
     // ---------- 搜索 ----------
     public async Task SearchAsync()
     {
         if (!IsSupported || IsLoading) return;
+        var searchVersion = _searchVersion;
         IsLoading = true;
         ErrorText = "";
         StatusText = "";
@@ -659,11 +838,15 @@ public sealed class ResourcesViewModel : PageVmBase
         try
         {
             var category = SelectedCategory is { IsGroupHeader: false } selected ? selected : null;
+            // 是否选了具体的 Modrinth 分类（「全部」项没有 facet / 关键词，不算具体分类）。
+            var hasModrinthCategory = category is not null && (category.IsMapped || category.HasClientFilter);
             var version = EffectiveVersion;
+            // 来源 = Modrinth 时不请求 CurseForge；来源 = CurseForge 时只请求 CurseForge。
             var wantModrinth = !string.Equals(SelectedSource, SourceCurseForge, StringComparison.OrdinalIgnoreCase);
             var wantCurseForge = !string.Equals(SelectedSource, SourceModrinth, StringComparison.OrdinalIgnoreCase);
             var cfConfigured = AppServices.CurseForge.HasApiKey;
             var notes = new List<string>();
+            if (_categoryLoadHint.Length > 0) notes.Add(_categoryLoadHint);
             var list = new List<ModrinthProject>();
 
             if (wantModrinth)
@@ -697,11 +880,16 @@ public sealed class ResourcesViewModel : PageVmBase
                     try
                     {
                         var loader = Kind is "resourcepack" or "shader" or "datapack" ? null : EffectiveLoader();
-                        var curseForge = await AppServices.CurseForge.SearchAsync(Kind, Query ?? "", 40, version, loader);
+                        // 来源 = CurseForge 时用所选 CurseForge 分类过滤；来源 = 全部时分类只能是 Modrinth 分类，
+                        // 不传给 CurseForge（CurseForge 结果不参与 Modrinth 分类筛选）。
+                        var cfCategoryId = string.Equals(SelectedSource, SourceCurseForge, StringComparison.OrdinalIgnoreCase)
+                            ? category?.CurseForgeCategoryId
+                            : null;
+                        var curseForge = await AppServices.CurseForge.SearchAsync(Kind, Query ?? "", 40, version, loader, cfCategoryId);
                         list.AddRange(curseForge);
-                        if (category is not null && curseForge.Count > 0)
+                        if (wantModrinth && hasModrinthCategory)
                         {
-                            notes.Add("CurseForge 的分类筛选暂未映射，该来源按关键词 / 版本 / 加载器过滤。");
+                            notes.Add("CurseForge 结果不参与 Modrinth 分类筛选；需要按 CurseForge 分类筛选时，请切换到「CurseForge」来源。");
                         }
                     }
                     catch (Exception ex) when (ex is not OperationCanceledException)
@@ -737,6 +925,8 @@ public sealed class ResourcesViewModel : PageVmBase
         {
             IsLoading = false;
             Notify(nameof(ShowEmpty), nameof(EmptyTitle), nameof(EmptyHint));
+            // 搜索期间来源又切换过：本次结果属于旧来源，按新来源自动再搜一次（IsLoading 已复位，可以重入）。
+            if (searchVersion != _searchVersion) _ = SearchAsync();
         }
     }
 

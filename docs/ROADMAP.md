@@ -1,3 +1,5 @@
+> 归档说明：本文是 0.8.0 时期的功能规划与对标记录，部分条目（如本地内容批量操作、NBT 存档编辑）后来随功能调整被移除或重构；当前实现与验证状态以 README、CHANGELOG、docs/VERIFICATION.md 为准。
+
 # 功能路线图（对标成熟 WPF 启动器）
 
 参考对象：BlockHelm Launcher（<https://github.com/zqq-699/BlockHelm-Launcher>，GPL-3.0）、

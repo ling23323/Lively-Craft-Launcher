@@ -380,7 +380,7 @@ public sealed class SettingsViewModel : PageVmBase
         // 自定义外观卡片：只在启动 / 新增 / 删除时重建，套用预设时只改 IsActive。
         RebuildCustomPresets();
 
-        // 「启动」页改为点「保存」才落盘：记录一份已保存值快照，用于脏标记 / 放弃修改时还原。
+        // 「启动」页的改动延迟落盘：记录一份已保存值快照，用于脏标记 / 放弃修改时还原。
         _startupSnapshot = StartupSnapshot.Capture(store.Settings);
 
         // 帮助页的卡片内容（搜索过滤基于这份数据）。
@@ -433,7 +433,7 @@ public sealed class SettingsViewModel : PageVmBase
 
     public string Subtitle => _sub switch
     {
-        "launch" => "内存、Java、启动行为与参数，修改后点右下角「保存」生效。",
+        "launch" => "内存、Java、启动行为与参数，离开本页时会询问是否保存。",
         "download" => "下载源、速度、网络、资源平台与模组更新。",
         "appearance" => "外观预设、背景与面板、风格与主题、主页与动效。",
         "account" => "登录相关配置。",
@@ -459,9 +459,9 @@ public sealed class SettingsViewModel : PageVmBase
         AppServices.NotifySettingsChanged();
     }
 
-        // ---------- 「启动」页：保存按钮 / 未保存状态 ----------
+        // ---------- 「启动」页：未保存状态 / 离开时询问 ----------
 
-    /// <summary>「启动」页是否有未保存的修改（保存按钮、底栏提示与退出确认都据此显示）。</summary>
+    /// <summary>「启动」页是否有未保存的修改（离开确认与退出确认都据此显示）。</summary>
     public bool IsDirty
     {
         get => _isDirty;
@@ -478,7 +478,7 @@ public sealed class SettingsViewModel : PageVmBase
         : _startupSavedAt is { } saved ? $"已保存 {saved:HH:mm:ss}" : "当前设置已保存";
 
     /// <summary>
-    /// 「启动」页的属性改动只改内存，不写配置文件：只有点「保存」（或退出时选「保存」）才落盘。
+    /// 「启动」页的属性改动只改内存，不写配置文件：只有离开页面 / 退出时选「保存」才落盘。
     /// 其它页面的属性仍然保持「改动立即保存」的旧行为。
     /// </summary>
     private void RefreshStartupDirty()
@@ -906,7 +906,7 @@ public sealed class SettingsViewModel : PageVmBase
         }
     }
 
-    /// <summary>手动导入本地 Java（选择 java.exe 后验证并写入内存；启动页点「保存」才落盘）。</summary>
+    /// <summary>手动导入本地 Java（选择 java.exe 后验证并写入内存；启动页离开时选「保存」才落盘）。</summary>
     public void ImportJavaPath(string path)
     {
         var runtime = AppServices.Java.InspectExe(path);
@@ -2374,22 +2374,6 @@ public sealed class SettingsViewModel : PageVmBase
     }
 
     // ---------- 账户 ----------
-    public string MsClientId
-    {
-        get => _store.Settings.MsClientId;
-        set
-        {
-            if (_store.Settings.MsClientId == value) return;
-            _store.Settings.MsClientId = value ?? "";
-            Save();
-            OnPropertyChanged();
-            OnPropertyChanged(nameof(MsClientIdState));
-        }
-    }
-
-    /// <summary>客户端 ID 状态（未配置 / 格式不正确 / 已配置），帮助用户确认 Azure 应用是否可用。</summary>
-    public string MsClientIdState => MicrosoftAuth.DescribeClientId(_store.Settings.MsClientId);
-
     public string ActiveAccountText => _store.ActiveAccount is { } account
         ? $"{account.Name} · {AccountTypeLabel(account.Type)}"
         : "未登录";

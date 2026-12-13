@@ -53,7 +53,7 @@ public partial class LoginWindow : Window
         {
             MsStatus.Text = "正在申请设备码…";
             // 客户端 ID 必须是用户自己的 Azure 应用；缺失 / 格式错误时在申请前就给出可读提示。
-            var clientId = MicrosoftAuth.RequireClientId(_store.Settings.MsClientId);
+            var clientId = MicrosoftAuth.BuiltInClientId;
 
             _cts?.Cancel();
             _cts?.Dispose();

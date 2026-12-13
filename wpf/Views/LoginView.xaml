@@ -113,6 +113,15 @@
                 <TextBox x:Name="ApiBox" Style="{StaticResource GlassTextBox}" Margin="0,4,0,10"
                          Text="https://littleskin.cn/api/yggdrasil"
                          ToolTip="可把皮肤站的 authlib-injector JSON / URL 文本拖到登录页任意位置" />
+                <!-- 拖拽兜底入口：管理员权限运行 / 某些浏览器下拖拽会被系统拦截，改用按钮或剪贴板 -->
+                <StackPanel Orientation="Horizontal" Margin="0,0,0,10">
+                    <Button Content="选择 authlib 配置…" Style="{StaticResource SecondaryButton}" Height="30"
+                            Padding="12,0" Click="YggPickFile_Click" />
+                    <Button Content="从剪贴板填入" Style="{StaticResource SecondaryButton}" Height="30"
+                            Padding="12,0" Margin="8,0,0,0" Click="YggPaste_Click" />
+                </StackPanel>
+                <TextBlock Style="{StaticResource CaptionText}" TextWrapping="Wrap" Margin="0,0,0,10"
+                           Text="拖拽无效时：以管理员身份运行会被 Windows 阻止拖拽，可用上面的按钮选择配置文件或粘贴认证地址。" />
                 <TextBlock Text="用户名" Style="{StaticResource CaptionText}" />
                 <TextBox x:Name="UserBox" Style="{StaticResource GlassTextBox}" Margin="0,4,0,10" />
                 <TextBlock Text="密码" Style="{StaticResource CaptionText}" />

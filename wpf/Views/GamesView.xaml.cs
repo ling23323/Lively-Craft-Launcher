@@ -1886,9 +1886,9 @@ private async void MultiLaunch_Click(object sender, RoutedEventArgs e)
         /// <summary>同名账户用「名字 · 类型」区分，避免多开时选错。</summary>
         public string DisplayName => string.IsNullOrWhiteSpace(TypeText) ? Name : $"{Name} · {TypeText}";
 
-        /// <summary>账户头像：本地皮肤 / 已缓存的远程皮肤裁剪头颅，没有时回退内置默认头颅。</summary>
+        /// <summary>账户头像：本地皮肤 / 已缓存的远程皮肤裁剪头颅；离线账户可借用微软账户头像，最后回退 Steve/Alex。</summary>
         public ImageSource? Avatar
-            => PageImages.LoadHead(AccountSkins.ResolveLocalHeadSource(Account)) ?? PageImages.DefaultHead();
+            => PageImages.LoadHead(AccountSkins.ResolveHeadSource(null, Account)) ?? PageImages.DefaultHeadFor(Account);
 
         public bool Selected
         {

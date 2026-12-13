@@ -2,7 +2,7 @@
 
 > 目标：对照主流 Windows Minecraft 启动器，判断本项目缺什么、哪些值得补、哪些不值得做。
 > 参考对象：PCL2 / PCL CE、HMCL、Prism Launcher、MultiMC、ATLauncher、GDLauncher、Modrinth App、CurseForge App、BakaXL、XMCL。
-> 结论基于 2026-12 的公开文档 / 官方仓库与发布说明；本项目状态以当前代码为准（0.91.0）。
+> 结论基于 2026-12 的公开文档 / 官方仓库与发布说明；本项目状态以当前代码为准（1.0.0）。
 
 ## 一、总体判断
 
