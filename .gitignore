@@ -1,6 +1,8 @@
 # .NET / WPF
 wpf/bin/
 wpf/obj/
+tests/bin/
+tests/obj/
 .wpfdata/
 .publish-wpf/
 dist-wpf/

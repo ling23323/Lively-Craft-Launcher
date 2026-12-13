@@ -167,7 +167,8 @@ public sealed class ServerPingService
     private static async Task<(int id, string Payload)?> ReadPacketAsync(Stream stream, CancellationToken ct)
     {
         var length = await ReadVarIntAsync(stream, ct);
-        if (length <= 0) return null;
+        // 硬上限：对端可以在长度字段里谎报任意大的值，直接按它分配会瞬间吃掉内存，甚至触发 OOM。
+        if (length is <= 0 or > 2 * 1024 * 1024) return null;
         var buffer = new byte[length];
         var read = 0;
         while (read < length)

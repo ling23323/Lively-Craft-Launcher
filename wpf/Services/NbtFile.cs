@@ -92,8 +92,8 @@ public static class NbtFile
     private static object ReadList(BinaryReader reader)
     {
         var itemType = reader.ReadByte();
-        var count = reader.ReadInt32();
-        var items = new List<NbtTag>(Math.Max(0, count));
+        var count = ReadArrayLength(reader);
+        var items = new List<NbtTag>(Math.Min(count, 4096));
         for (var i = 0; i < count; i++)
         {
             items.Add(new NbtTag
@@ -123,15 +123,34 @@ public static class NbtFile
         _ => throw new InvalidDataException("未知 NBT 列表项类型：" + type),
     };
 
-    private static byte[] ReadByteArray(BinaryReader reader)
+    /// <summary>
+    /// 数组 / 列表长度上限（元素数）。GZipStream 不可 Seek，无法用剩余字节数校验，
+    /// 这里用固定上限挡住「损坏 / 恶意文件用一个长度字段申请几百 MB 内存」的情况。
+    /// </summary>
+    private const int MaxArrayLength = 16 * 1024 * 1024;
+
+    private static int ReadArrayLength(BinaryReader reader)
     {
         var length = reader.ReadInt32();
-        return reader.ReadBytes(length);
+        if (length is < 0 or > MaxArrayLength)
+        {
+            throw new InvalidDataException($"NBT 数组长度非法（{length}），文件可能已损坏。");
+        }
+        return length;
+    }
+
+    private static byte[] ReadByteArray(BinaryReader reader)
+    {
+        var length = ReadArrayLength(reader);
+        var bytes = reader.ReadBytes(length);
+        // ReadBytes 在数据不足时返回短数组：视为文件截断，避免把半截数据当成有效标签。
+        if (bytes.Length != length) throw new EndOfStreamException("NBT 字节数组数据不完整。");
+        return bytes;
     }
 
     private static int[] ReadIntArray(BinaryReader reader)
     {
-        var length = reader.ReadInt32();
+        var length = ReadArrayLength(reader);
         var values = new int[length];
         for (var i = 0; i < length; i++) values[i] = reader.ReadInt32();
         return values;
@@ -139,7 +158,7 @@ public static class NbtFile
 
     private static long[] ReadLongArray(BinaryReader reader)
     {
-        var length = reader.ReadInt32();
+        var length = ReadArrayLength(reader);
         var values = new long[length];
         for (var i = 0; i < length; i++) values[i] = reader.ReadInt64();
         return values;
@@ -197,12 +216,22 @@ public static class NbtFile
                 writer.Write(NbtTag.TagEnd);
                 break;
             }
+            // 数组标签的格式是「int 长度 + 元素」，漏写长度会让存档 level.dat 整体错位，
+            // 所以这里必须与 ReadIntArray / ReadLongArray 的读取顺序严格对称。
             case NbtTag.TagIntArray:
-                foreach (var item in (int[])value!) writer.Write(item);
+            {
+                var values = (int[])value!;
+                writer.Write(values.Length);
+                foreach (var item in values) writer.Write(item);
                 break;
+            }
             case NbtTag.TagLongArray:
-                foreach (var item in (long[])value!) writer.Write(item);
+            {
+                var values = (long[])value!;
+                writer.Write(values.Length);
+                foreach (var item in values) writer.Write(item);
                 break;
+            }
             default: throw new InvalidDataException("未知 NBT 标签类型：" + type);
         }
     }

@@ -23,9 +23,20 @@ public static class MicrosoftAuth
 
     /// <summary>Azure 应用（客户端）ID 缺失时的引导文案。</summary>
     public const string MissingClientIdMessage =
-        "尚未配置微软应用 ID。请到 Microsoft Entra 注册一个应用（公共客户端、无需密钥），"
-        + "把「应用程序(客户端) ID」填到 设置 → 账户 → 微软应用 ID。"
+        "尚未配置微软应用 ID。请到 Microsoft Entra 注册一个应用："
+        + "账户类型选「所有 Microsoft 账户」、身份验证里勾选「允许公共客户端流（设备代码流）」、"
+        + "API 权限添加 XboxLive.signin，然后把「应用程序(客户端) ID」填到 设置 → 账户 → 客户端 ID。"
         + "注册说明见 https://minecraft.wiki/w/Microsoft_authentication";
+
+    /// <summary>设置页展示的客户端 ID 状态：未配置 / 格式不正确 / 已配置。</summary>
+    public static string DescribeClientId(string? clientId)
+    {
+        var text = (clientId ?? "").Trim();
+        if (text.Length == 0) return "未配置：微软账户登录不可用";
+        return Guid.TryParse(text, out _)
+            ? $"已配置：{text}"
+            : "格式不正确：应为 Azure 应用的 GUID（可在 Azure 门户「概述」里复制）";
+    }
 
     private static readonly HttpClient Http = new() { Timeout = TimeSpan.FromSeconds(30) };
 
@@ -291,14 +302,38 @@ public static class MicrosoftAuth
             return $"Microsoft 登录服务暂时不可用（HTTP {status}），请稍后重试。";
         }
         var detail = string.IsNullOrWhiteSpace(description) ? code ?? "" : description;
-        // 直接展示 AADSTS 长串对用户没意义，给出可操作提示
+        // 直接展示 AADSTS 长串对用户没意义，按常见错误码给出可操作的中文提示。
         if (detail.Contains("AADSTS700016", StringComparison.OrdinalIgnoreCase))
         {
             return "应用 ID 未被 Microsoft 认可（AADSTS700016）。请在 设置 → 账户 填写自己注册的 Azure 应用 ID，或检查是否误用了旧版客户端 ID。";
         }
         if (detail.Contains("AADSTS65001", StringComparison.OrdinalIgnoreCase))
         {
-            return "应用没有 Xbox Live 权限（AADSTS65001）。请在 Azure 应用里添加 XboxLive.signin 权限并让用户重新同意。";
+            return "应用没有 Xbox Live 权限或用户未同意（AADSTS65001）。请在 Azure 应用里添加 XboxLive.signin 权限并让用户重新同意；"
+                   + "新注册的多租户应用若未验证发布者，用户同意可能被拒绝，可换用已验证发布者的应用 ID。";
+        }
+        if (detail.Contains("AADSTS50020", StringComparison.OrdinalIgnoreCase)
+            || detail.Contains("AADSTS90072", StringComparison.OrdinalIgnoreCase)
+            || detail.Contains("AADSTS50059", StringComparison.OrdinalIgnoreCase))
+        {
+            return "该微软账户不在应用支持的租户内（AADSTS50020/90072）。请把 Azure 应用「支持的账户类型」改为「所有 Microsoft 账户」，"
+                   + "并使用个人微软账户登录。";
+        }
+        if (detail.Contains("AADSTS7000218", StringComparison.OrdinalIgnoreCase))
+        {
+            return "Azure 应用被配置成机密客户端（AADSTS7000218）。请到 应用注册 → 身份验证 勾选「允许公共客户端流（设备代码流）」，不要使用客户端密码。";
+        }
+        if (detail.Contains("AADSTS50105", StringComparison.OrdinalIgnoreCase))
+        {
+            return "该账户没有被分配到应用（AADSTS50105）。个人微软账户请把应用账户类型改成「所有 Microsoft 账户」，或由管理员分配用户。";
+        }
+        if (detail.Contains("AADSTS53003", StringComparison.OrdinalIgnoreCase))
+        {
+            return "该账户被组织条件访问策略拦截（AADSTS53003），需要使用个人微软账户或在组织内申请访问。";
+        }
+        if (detail.Contains("AADSTS7000112", StringComparison.OrdinalIgnoreCase))
+        {
+            return "Azure 应用已被禁用（AADSTS7000112），请在 Azure 门户把应用状态改为「已启用」。";
         }
         // 兜底：不把 AADSTS 内部错误串直接抛给用户
         if (detail.Contains("AADSTS", StringComparison.OrdinalIgnoreCase))

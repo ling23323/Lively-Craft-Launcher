@@ -15,7 +15,9 @@ public partial class HomeView : UserControl
         InitializeComponent();
         _vm = new HomeViewModel(store);
         DataContext = _vm;
-        Loaded += (_, _) => EnableModuleDrag();
+        // 拖拽处理器只挂一次：页面被导航缓存后会反复 Loaded，每次重挂会累积闭包并让回调重复执行。
+        AttachModuleDragHandlers();
+        Loaded += (_, _) => ApplySavedLayout();
     }
 
     private global::System.Windows.UIElement? _dragModule;
@@ -64,10 +66,13 @@ public partial class HomeView : UserControl
         _vm.SaveHomeModuleOrder(keys);
     }
 
-        private void EnableModuleDrag()
+    private bool _dragHandlersAttached;
+
+    /// <summary>给首页带 Tag 的卡片挂上 Alt+拖拽排序处理器；只调用一次，避免 Loaded 时重复订阅。</summary>
+    private void AttachModuleDragHandlers()
     {
-        if (HomeModules is null) return;
-        ApplySavedLayout();
+        if (_dragHandlersAttached || HomeModules is null) return;
+        _dragHandlersAttached = true;
         foreach (global::System.Windows.UIElement child in HomeModules.Children)
         {
             if (child is not global::System.Windows.FrameworkElement element) continue;

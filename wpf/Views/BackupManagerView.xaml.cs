@@ -23,7 +23,54 @@ public partial class BackupManagerView : UserControl
         _instance = instance;
         BackupList.ItemsSource = _rows;
         SubtitleText.Text = $"版本「{instance.Name}」的备份；恢复会覆盖版本目录里的同名文件，建议恢复前先新建备份。";
+        LoadAutoBackupSettings();
         RefreshList();
+    }
+
+    /// <summary>自动备份开关 / 保留份数：直接从设置初始化，避免触发 SelectionChanged 写盘。</summary>
+    private void LoadAutoBackupSettings()
+    {
+        _loadingAutoBackup = true;
+        try
+        {
+            AutoBackupToggle.IsChecked = _store.Settings.AutoBackupOnExit;
+            var keep = Math.Clamp(_store.Settings.AutoBackupKeep, 1, 10);
+            foreach (var item in AutoBackupKeepBox.Items.OfType<ComboBoxItem>())
+            {
+                if (int.TryParse(item.Tag as string, out var value) && value == keep)
+                {
+                    AutoBackupKeepBox.SelectedItem = item;
+                    break;
+                }
+            }
+            if (AutoBackupKeepBox.SelectedItem is null && AutoBackupKeepBox.Items.Count > 0)
+            {
+                AutoBackupKeepBox.SelectedIndex = 1;
+            }
+        }
+        finally
+        {
+            _loadingAutoBackup = false;
+        }
+    }
+
+    /// <summary>初始化期间不要写盘（与服务器列表版本下拉同样的处理）。</summary>
+    private bool _loadingAutoBackup;
+
+    private void AutoBackup_Changed(object sender, RoutedEventArgs e)
+    {
+        if (_loadingAutoBackup) return;
+        _store.Settings.AutoBackupOnExit = AutoBackupToggle.IsChecked == true;
+        _store.Save();
+    }
+
+    private void AutoBackupKeep_Changed(object sender, SelectionChangedEventArgs e)
+    {
+        if (_loadingAutoBackup) return;
+        if (AutoBackupKeepBox.SelectedItem is not ComboBoxItem { Tag: string tag }
+            || !int.TryParse(tag, out var keep)) return;
+        _store.Settings.AutoBackupKeep = Math.Clamp(keep, 1, 10);
+        _store.Save();
     }
 
     private void RefreshList()
@@ -123,7 +170,8 @@ public sealed class BackupRow
 {
     public BackupRow(BackupInfo info) => Info = info;
     public BackupInfo Info { get; }
-    public string Name => Info.Name;
+    /// <summary>自动备份加标记，便于和手动备份区分（恢复 / 删除行为一致）。</summary>
+    public string Name => Info.IsAuto ? "自动 · " + Info.Name : Info.Name;
     public string SizeText => Info.SizeText;
     public string CreatedText => Info.CreatedAt.ToString("yyyy-MM-dd HH:mm");
 }

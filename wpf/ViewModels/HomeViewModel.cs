@@ -52,6 +52,7 @@ public sealed class HomeViewModel : INotifyPropertyChanged
     private bool _isLaunching;
     private CancellationTokenSource? _launchCts;
     private Instance? _selectedLaunchInstance;
+    private long _lastRefreshTicks;
 
     public HomeViewModel(Store store)
     {
@@ -73,6 +74,30 @@ public sealed class HomeViewModel : INotifyPropertyChanged
                 RefreshGameState();
             }
         };
+        // Java 检测要扫目录 / 启动 java.exe，放到后台预热；主页状态栏只读缓存，避免首帧卡在 UI 线程。
+        _ = WarmJavaAsync();
+        // 远程皮肤（微软 / 第三方账户）缓存完成后刷新右上角头像；Updated 可能在后台线程触发。
+        AccountSkins.Updated += OnAccountSkinsUpdated;
+        _ = AccountSkins.WarmAllAsync(_store);
+    }
+
+    /// <summary>后台预热 Java 检测结果，完成后回 UI 线程刷新状态栏文案。</summary>
+    private async Task WarmJavaAsync()
+    {
+        try
+        {
+            if (AppServices.Java.Cached is not null) return;
+            await AppServices.Java.DetectAsync().ConfigureAwait(false);
+            var app = Application.Current;
+            if (app?.Dispatcher is { } dispatcher && !dispatcher.HasShutdownStarted)
+            {
+                _ = dispatcher.BeginInvoke(new Action(() => OnPropertyChanged(nameof(JavaText))));
+            }
+        }
+        catch (Exception ex)
+        {
+            AppServices.Log("后台检测 Java 失败：" + ex.Message);
+        }
     }
 
     public bool IsGameRunning => AppServices.Launcher.IsRunning;
@@ -137,7 +162,7 @@ public sealed class HomeViewModel : INotifyPropertyChanged
             {
                 Name = i.Name,
                 Meta = $"{i.Version} · {i.ModCount} 个模组",
-                Initial = i.Name.Length > 0 ? i.Name[..1].ToUpperInvariant() : "?",
+                Initial = ShortInitial(i.Name),
             });
         }
     }
@@ -232,7 +257,7 @@ public sealed class HomeViewModel : INotifyPropertyChanged
                     Entry = entry,
                     Name = name,
                     AddressText = PageUi.AddressText(entry),
-                    Initial = name.Length > 0 ? name[..1].ToUpperInvariant() : "?",
+                    Initial = ShortInitial(name),
                 });
             }
         }
@@ -240,6 +265,22 @@ public sealed class HomeViewModel : INotifyPropertyChanged
         {
             AppServices.Log("读取最近服务器失败：" + ex);
         }
+    }
+
+    /// <summary>
+    /// 主页小方块里的缩写：数字开头的版本名取前两位数字（26.4 → 26），否则取首字符。
+    /// 否则「26.4 Fabric / 26.4 Forge / 26.4 原版」会全部显示成同一个「2」，看起来像坏掉了。
+    /// </summary>
+    private static string ShortInitial(string? name)
+    {
+        var text = (name ?? "").Trim();
+        if (text.Length == 0) return "?";
+        if (char.IsDigit(text[0]))
+        {
+            var digits = new string(text.Take(2).Where(char.IsDigit).ToArray());
+            return digits.Length > 0 ? digits : text[..1];
+        }
+        return text[..1].ToUpperInvariant();
     }
 
     private static string InstanceLabel(Instance instance)
@@ -265,6 +306,12 @@ public sealed class HomeViewModel : INotifyPropertyChanged
     /// <summary>页面被复用时刷新数据（导航缓存后不会重建版本）。</summary>
     public void Refresh()
     {
+        // 导航复用与 HomeView.Loaded 会同时触发刷新：300ms 内的重复调用直接忽略，
+        // 避免每次切回主页都把「最近存档 / 最近服务器」整套磁盘扫描跑两遍。
+        var now = Environment.TickCount64;
+        if (now - _lastRefreshTicks < 300) return;
+        _lastRefreshTicks = now;
+
         ReloadRecent();
         ReloadLaunchTargets();
         ReloadRecentSaves();
@@ -340,31 +387,75 @@ public sealed class HomeViewModel : INotifyPropertyChanged
         ? $"{i.Version} · {LoaderLabel(i.Loader)} · {i.ModCount} 个模组"
         : "新建一个版本，或从整合包开始";
     public string LaunchSub => SelectedLaunchInstance is { } target
-        ? $"{target.Name} · {target.Version} · {LoaderLabel(target.Loader)}"
+        ? BuildLaunchSub(target)
         : "未选择版本";
+
+    /// <summary>
+    /// 启动卡片副标题：版本名里已经包含版本号时不再重复（避免「26.4 Fabric · 26.4 · Fabric」这种读起来别扭的文案）。
+    /// </summary>
+    private static string BuildLaunchSub(Instance target)
+    {
+        var name = string.IsNullOrWhiteSpace(target.Name) ? "未命名版本" : target.Name;
+        var loader = string.IsNullOrWhiteSpace(target.Loader) ? "" : " · " + LoaderLabel(target.Loader);
+        if (!string.IsNullOrWhiteSpace(target.Version)
+            && name.Contains(target.Version, StringComparison.OrdinalIgnoreCase))
+        {
+            return name + loader;
+        }
+        var version = string.IsNullOrWhiteSpace(target.Version) ? "" : " · " + target.Version;
+        return name + version + loader;
+    }
     public string AccountName => _store.ActiveAccount?.Name ?? "未添加账户";
+
+    /// <summary>
+    /// 右上角账户头像：本地皮肤 / 已缓存的远程皮肤统一交给 PageImages 裁剪头部
+    /// （PageImages 内部按「路径 + 写入时间」缓存并返回已冻结的 ImageSource，反复求值不会重复解码）。
+    /// 远程皮肤尚未缓存时先显示内置默认头颅（Steve），同时后台预热一次，缓存完成后由 Updated 事件刷新。
+    /// </summary>
     public System.Windows.Media.ImageSource? AccountAvatar
     {
         get
         {
-            var path = _store.ActiveAccount?.AvatarPath;
-            if (string.IsNullOrWhiteSpace(path)) path = _store.ActiveAccount?.SkinPath;
-            if (string.IsNullOrWhiteSpace(path)) return null;
-            try
-            {
-                if (!path.StartsWith("http", StringComparison.OrdinalIgnoreCase) && !System.IO.File.Exists(path)) return null;
-                var bmp = new System.Windows.Media.Imaging.BitmapImage();
-                bmp.BeginInit();
-                bmp.CacheOption = System.Windows.Media.Imaging.BitmapCacheOption.OnLoad;
-                bmp.UriSource = new Uri(path, UriKind.RelativeOrAbsolute);
-                bmp.EndInit();
-                return bmp;
-            }
-            catch
-            {
-                return null;
-            }
+            var account = _store.ActiveAccount;
+            var local = AccountSkins.ResolveLocalHeadSource(account);
+            if (local is not null) return PageImages.LoadHead(local);
+            // 远程皮肤还没缓存 / 离线账户没有皮肤：先用内置默认头颅占位（比空块更像头像），
+            // 同时后台预热一次，缓存完成后由 Updated 事件通知刷新（getter 里不做网络请求）。
+            WarmAvatarOnce(account);
+            return PageImages.DefaultHead();
         }
+    }
+
+    /// <summary>已发起过后台预热的「账户 Id + 远程皮肤地址」，避免每次求值都重复触发下载。</summary>
+    private string? _avatarWarmKey;
+
+    /// <summary>远程皮肤尚未缓存时触发一次后台预热（与启动 / 账户页共享同一个串行化预热，不会重复下载）。</summary>
+    private void WarmAvatarOnce(Account? account)
+    {
+        var url = AccountSkins.RemoteSkinUrl(account);
+        if (account is null || url is null) return;
+        var key = account.Id + "|" + url;
+        if (string.Equals(_avatarWarmKey, key, StringComparison.Ordinal)) return;
+        _avatarWarmKey = key;
+        _ = AccountSkins.WarmAllAsync(_store);
+    }
+
+    /// <summary>皮肤缓存完成：Updated 可能来自后台线程，统一回 UI 线程刷新账户卡片（含头像）。</summary>
+    private void OnAccountSkinsUpdated()
+    {
+        var dispatcher = Application.Current?.Dispatcher;
+        if (dispatcher is null || dispatcher.HasShutdownStarted) return;
+        _ = dispatcher.BeginInvoke(new Action(() =>
+        {
+            OnPropertyChanged(nameof(AccountAvatar));
+            OnPropertyChanged(nameof(AccountInitial));
+            OnPropertyChanged(nameof(AccountName));
+            OnPropertyChanged(nameof(AccountType));
+            OnPropertyChanged(nameof(HasAccount));
+            OnPropertyChanged(nameof(HasNoAccount));
+            OnPropertyChanged(nameof(ShowAccountType));
+            OnPropertyChanged(nameof(AccountToolTip));
+        }));
     }
 
     public string AccountInitial => string.IsNullOrEmpty(_store.ActiveAccount?.Name)
@@ -390,7 +481,8 @@ public sealed class HomeViewModel : INotifyPropertyChanged
     {
         get
         {
-            var java = AppServices.Java.Detect();
+            var java = AppServices.Java.Cached;
+            if (java is null) return "正在检测 Java…";
             return java.Count > 0 ? $"Java {java[0].Major}" : "未检测到 Java";
         }
     }

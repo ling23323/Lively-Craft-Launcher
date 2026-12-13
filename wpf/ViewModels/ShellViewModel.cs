@@ -68,7 +68,7 @@ public sealed class ShellViewModel : INotifyPropertyChanged
                      ?? _store.Instances.FirstOrDefault();
         if (target is null)
         {
-            Navigate(NavItems.First(entry => entry.Key == "instances"));
+            Navigate(NavItems.FirstOrDefault(entry => entry.Key == "instances") ?? NavItems.First());
             return;
         }
 
@@ -103,7 +103,7 @@ public sealed class ShellViewModel : INotifyPropertyChanged
             Navigate(entry, sub);
             return;
         }
-        Navigate(NavItems.First(n => n.Key == "instances"));
+        Navigate(NavItems.FirstOrDefault(n => n.Key == "instances") ?? NavItems.First());
     }
 
         private readonly NavEntry _toolsEntry = new()
@@ -196,6 +196,9 @@ public sealed class ShellViewModel : INotifyPropertyChanged
                 new SubItem { Key = "launch", Label = "启动" },
                 new SubItem { Key = "config", Label = "游戏配置", PageOverride = "config" },
                 new SubItem { Key = "download", Label = "下载" },
+                // 社区：CurseForge API Key 与资源文件命名（SettingsView 的 IsCommunity 分区），
+                // 之前漏了入口，导致该分区永远无法打开、CurseForge 也就无法配置。
+                new SubItem { Key = "community", Label = "社区" },
                 new SubItem { Key = "appearance", Label = "外观" },
                 new SubItem { Key = "account", Label = "账户" },
                 new SubItem { Key = "join", Label = "联机" },
@@ -207,7 +210,7 @@ public sealed class ShellViewModel : INotifyPropertyChanged
             },
         });
 
-        Navigate(NavItems.First(entry => entry.Key == "home"));
+        Navigate(NavItems.FirstOrDefault(entry => entry.Key == "home") ?? NavItems.First());
     }
 
     /// <summary>从主页打开游戏相关页面（单人存档 / 服务器列表 / 联机 / 多开 / 开服）。</summary>
@@ -322,7 +325,11 @@ public sealed class ShellViewModel : INotifyPropertyChanged
         CurrentSub = target;
         _currentPageKey = pageIdentity;
 
-        if (!_viewCache.TryGetValue(pageIdentity, out var view))
+        // 设置页的所有子页共用同一个 SettingsView 实例：否则逛一圈设置会常驻 9 份
+        // 「9 个分区」的可视树。切换子页只切换可见分区（SettingsView.SwitchSub）。
+        var cacheKey = string.Equals(pageKey, "settings", StringComparison.Ordinal) ? "settings" : pageIdentity;
+
+        if (!_viewCache.TryGetValue(cacheKey, out var view))
         {
             view = pageKey switch
             {
@@ -342,23 +349,17 @@ public sealed class ShellViewModel : INotifyPropertyChanged
                 "tools" => new ToolsView(_store, target?.Key ?? "analyze", embedded: target?.PageOverride == "tools"),
                 _ => new HomeView(_store),
             };
-            _viewCache[pageIdentity] = view;
+            _viewCache[cacheKey] = view;
+        }
+        else if (view is SettingsView settingsView)
+        {
+            // 复用的设置页：只切换子页（含「启动」页未保存改动的询问）。
+            settingsView.SwitchSub(target?.Key ?? "launch");
         }
         else
         {
             // 复用页面时刷新一次数据（安装/启动进度因此不会因为切页而丢失）
-            switch (view)
-            {
-                case InstancesView instances: instances.RefreshData(); break;
-                case HomeView home: home.Refresh(); break;
-                case ConfigView config: config.RefreshData(); break;
-                case DownloadView download: download.RefreshData(); break;
-                case ResourcesView resources: resources.RefreshData(); break;
-                case ServersView servers: servers.RefreshData(); break;
-                case InstanceSettingsView instanceSettings: instanceSettings.RefreshData(); break;
-                case DownloadTasksView downloadTasks: downloadTasks.RefreshData(); break;
-                case ToolsView tools: tools.RefreshData(); break;
-            }
+            RefreshCachedView(view);
         }
 
         CurrentView = view;
@@ -366,12 +367,29 @@ public sealed class ShellViewModel : INotifyPropertyChanged
         RefreshActive();
     }
 
-    /// <summary>F5：重新进入当前页面，触发缓存页面的 RefreshData。</summary>
-    public void RefreshCurrentPage()
+    /// <summary>
+    /// 刷新一个已缓存页面的数据。F5 与「切回已访问页面」共用同一份逻辑，
+    /// 避免 F5 走 Navigate 时被「重复点击同一导航项直接返回」的守卫拦掉（表现为按 F5 无反应）。
+    /// </summary>
+    private void RefreshCachedView(object? view)
     {
-        if (_current is null) return;
-        Navigate(_current, _currentSub);
+        switch (view)
+        {
+            case InstancesView instances: instances.RefreshData(); break;
+            case HomeView home: home.Refresh(); break;
+            case ConfigView config: config.RefreshData(); break;
+            case DownloadView download: download.RefreshData(); break;
+            case ResourcesView resources: resources.RefreshData(); break;
+            case ServersView servers: servers.RefreshData(); break;
+            case InstanceSettingsView instanceSettings: instanceSettings.RefreshData(); break;
+            case DownloadTasksView downloadTasks: downloadTasks.RefreshData(); break;
+            case ToolsView tools: tools.RefreshData(); break;
+        }
+        RefreshActive();
     }
+
+    /// <summary>F5：刷新当前页面（复用缓存视图，不重建，安装/启动进度与状态保留）。</summary>
+    public void RefreshCurrentPage() => RefreshCachedView(_currentView);
 
     public void RefreshActive()
     {

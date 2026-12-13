@@ -86,18 +86,24 @@ public static class ModpackExporter
             }
 
             progress?.Report("计算文件指纹…");
-            var hashByFile = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-            var sha1ByFile = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-            var sha512ByFile = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-            foreach (var (relative, fullPath) in contentFiles)
+            // 整合包的 mods / resourcepacks 动辄上百 MB：哈希必须放到线程池里算，
+            // 否则会阻塞调用方（通常是 UI 线程）直到所有文件读完。
+            var (sha1ByFile, sha512ByFile) = await Task.Run(() =>
             {
-                // Modrinth 索引要求同时给出 sha1 与 sha512，一次读盘算完两种哈希。
-                var hashes = HashFile(fullPath);
-                if (hashes is null) continue;
-                sha1ByFile[relative] = hashes.Value.Sha1;
-                sha512ByFile[relative] = hashes.Value.Sha512;
-                hashByFile[relative] = hashes.Value.Sha1;
-            }
+                var sha1Result = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+                var sha512Result = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+                foreach (var (relative, fullPath) in contentFiles)
+                {
+                    ct.ThrowIfCancellationRequested();
+                    // Modrinth 索引要求同时给出 sha1 与 sha512，一次读盘算完两种哈希。
+                    var hashes = HashFile(fullPath);
+                    if (hashes is null) continue;
+                    sha1Result[relative] = hashes.Value.Sha1;
+                    sha512Result[relative] = hashes.Value.Sha512;
+                }
+                return (sha1Result, sha512Result);
+            }, ct).ConfigureAwait(false);
+            var hashByFile = new Dictionary<string, string>(sha1ByFile, StringComparer.OrdinalIgnoreCase);
 
             progress?.Report("查询 Modrinth 文件信息…");
             var resolved = await LookupAsync(hashByFile.Values.ToList(), ct).ConfigureAwait(false);
@@ -335,4 +341,11 @@ public static class ModpackExporter
            && value.ValueKind == JsonValueKind.String
             ? value.GetString() ?? ""
             : "";
+}
+
+public sealed class ModpackExportOptions
+{
+    public bool IncludeMods { get; set; } = true;
+    public bool IncludeResourcePacks { get; set; } = true;
+    public bool IncludeShaderPacks { get; set; } = true;
 }

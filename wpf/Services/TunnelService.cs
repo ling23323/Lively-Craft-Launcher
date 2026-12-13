@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.IO;
+using System.Text;
 
 namespace LivelyCraft.Services;
 
@@ -36,30 +37,51 @@ public sealed class TunnelService
         }
 
         var fileName = exePath;
-        var startArgs = arguments;
         var workingDirectory = Path.GetDirectoryName(exePath)!;
+        // 参数逐项放进 ArgumentList，不再拼成一整条命令行：路径含空格 / 引号时也不会被拆错。
+        var startArguments = new List<string>();
         if (exePath.EndsWith(".jar", StringComparison.OrdinalIgnoreCase))
         {
             var configured = AppServices.Store.Settings.JavaPath;
             fileName = !string.IsNullOrWhiteSpace(configured) && File.Exists(configured) ? configured : "javaw";
-            startArgs = $"-jar \"{exePath}\" {arguments}";
+            startArguments.Add("-jar");
+            startArguments.Add(exePath);
             workingDirectory = Path.GetDirectoryName(exePath)!;
         }
+        startArguments.AddRange(SplitArguments(arguments));
 
-        var psi = new ProcessStartInfo(fileName, startArgs)
+        var psi = new ProcessStartInfo
         {
+            FileName = fileName,
             UseShellExecute = false,
             CreateNoWindow = true,
             RedirectStandardOutput = true,
             RedirectStandardError = true,
             WorkingDirectory = string.IsNullOrWhiteSpace(workingDir) ? workingDirectory : workingDir,
         };
+        foreach (var argument in startArguments) psi.ArgumentList.Add(argument);
         var process = new Process { StartInfo = psi, EnableRaisingEvents = true };
         process.OutputDataReceived += (_, e) => Append(e.Data);
         process.ErrorDataReceived += (_, e) => Append(e.Data);
         process.Exited += (_, _) => Append("[隧道进程已退出]");
-        if (!process.Start()) return false;
-        _process = process;
+        try
+        {
+            if (!process.Start())
+            {
+                process.Dispose();
+                return false;
+            }
+        }
+        catch
+        {
+            // 启动抛异常（例如找不到 javaw）时同样要释放 Process，避免句柄泄漏。
+            process.Dispose();
+            throw;
+        }
+
+        // 替换 _process 前先释放旧对象：旧进程可能早已退出，但 Process 句柄一直没释放。
+        var previous = Interlocked.Exchange(ref _process, process);
+        previous?.Dispose();
         process.BeginOutputReadLine();
         process.BeginErrorReadLine();
         Append($"[已启动] {Path.GetFileName(exePath)} {arguments}");
@@ -68,11 +90,12 @@ public sealed class TunnelService
 
     public void Stop()
     {
+        var process = Interlocked.Exchange(ref _process, null);
         try
         {
-            if (_process is { HasExited: false })
+            if (process is { HasExited: false })
             {
-                _process.Kill(entireProcessTree: true);
+                process.Kill(entireProcessTree: true);
                 Append("[已停止]");
             }
         }
@@ -80,6 +103,46 @@ public sealed class TunnelService
         {
             /* ignore */
         }
+        finally
+        {
+            process?.Dispose();
+        }
+    }
+
+    /// <summary>
+    /// 按空格拆分参数模板，保留引号内的内容（引号本身去掉），规则与 Windows 命令行一致：
+    /// <c>-c "C:\my dir\frp.toml" --local_port 25565</c> → <c>-c</c> / <c>C:\my dir\frp.toml</c> / <c>--local_port</c> / <c>25565</c>。
+    /// </summary>
+    private static List<string> SplitArguments(string template)
+    {
+        var result = new List<string>();
+        if (string.IsNullOrWhiteSpace(template)) return result;
+        var current = new StringBuilder();
+        var inQuotes = false;
+        var hasToken = false;
+        foreach (var c in template)
+        {
+            if (c == '"')
+            {
+                inQuotes = !inQuotes;
+                hasToken = true;
+                continue;
+            }
+            if (!inQuotes && char.IsWhiteSpace(c))
+            {
+                if (hasToken)
+                {
+                    result.Add(current.ToString());
+                    current.Clear();
+                    hasToken = false;
+                }
+                continue;
+            }
+            current.Append(c);
+            hasToken = true;
+        }
+        if (hasToken) result.Add(current.ToString());
+        return result;
     }
 
     private void Append(string? line)

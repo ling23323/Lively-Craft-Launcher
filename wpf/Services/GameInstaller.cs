@@ -110,10 +110,24 @@ public sealed class GameInstaller
         // 合并后的版本 JSON 便于离线复用：原版直接写到 versions/<id>/<id>.json；
         // 加载器版本另写成 <id>-merged.json，避免覆盖其自身带 inheritsFrom 的 JSON
         // （否则下次安装会丢失基础版本号，重复下载客户端 jar）。
-        var mergedFile = string.Equals(baseVersionId, versionId, StringComparison.OrdinalIgnoreCase)
-            ? versionId + ".json"
-            : versionId + "-merged.json";
-        MojangClient.WriteJson(Path.Combine(versionDir, mergedFile), json);
+        var isVanilla = string.Equals(baseVersionId, versionId, StringComparison.OrdinalIgnoreCase);
+        var mergedFile = isVanilla ? versionId + ".json" : versionId + "-merged.json";
+        var mergedPath = Path.Combine(versionDir, mergedFile);
+        // 原版版本目录里的 <id>.json 是官方清单（离线复用、客户端 jar 定位都依赖它）：
+        // 已存在时绝不覆盖，只在缺失时补写；同样先写临时文件再原子改名，避免写一半留下坏 JSON。
+        if (!isVanilla || !File.Exists(mergedPath))
+        {
+            var tmpJson = mergedPath + ".tmp";
+            try
+            {
+                MojangClient.WriteJson(tmpJson, json);
+                if (File.Exists(tmpJson)) File.Move(tmpJson, mergedPath, overwrite: true);
+            }
+            finally
+            {
+                try { if (File.Exists(tmpJson)) File.Delete(tmpJson); } catch { /* ignore */ }
+            }
+        }
 
         var downloader = new Downloader(source, concurrency)
         {
@@ -929,15 +943,19 @@ public sealed class GameInstaller
                     {
                         entry.ExtractToFile(target, overwrite: true);
                     }
-                    catch
+                    catch (Exception ex)
                     {
-                        /* 单个文件（例如被占用的 dll）失败不阻断 */
+                        // 单个文件（例如被占用的 dll）失败不阻断，但必须留痕：否则启动时只会看到
+                        // 难以定位的 UnsatisfiedLinkError。
+                        AppServices.Log(
+                            $"解压 natives 文件失败（{Path.GetFileName(zipPath)} → {entry.FullName}）：{ex.Message}");
                     }
                 }
             }
-            catch
+            catch (Exception ex)
             {
-                /* 单个 natives 包解压失败不阻断 */
+                // 单个 natives 包解压失败不阻断，同样记录包名与异常便于排查缺 DLL 的启动崩溃。
+                AppServices.Log($"解压 natives 包失败（{Path.GetFileName(zipPath)}）：{ex.Message}");
             }
         }
 

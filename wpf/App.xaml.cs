@@ -17,12 +17,16 @@ public partial class App : Application
     protected override void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
-        _singleInstanceMutex = new Mutex(true, "LivelyCraftLauncher.SingleInstance", out var createdNew);
-        if (!createdNew)
+        if (string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("LCL_START_PAGE"))
+            && string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("LCL_SELFTEST")))
         {
-            ActivateExistingWindow();
-            Shutdown();
-            return;
+            _singleInstanceMutex = new Mutex(true, "LivelyCraftLauncher.SingleInstance", out var createdNew);
+            if (!createdNew)
+            {
+                ActivateExistingWindow();
+                Shutdown();
+                return;
+            }
         }
         DispatcherUnhandledException += (_, e) =>
         {
@@ -36,7 +40,9 @@ public partial class App : Application
             {
                 // 异常处理本身失败时不再递归。
             }
-            e.Handled = true;
+            // 不可恢复的异常（内存耗尽 / 堆栈溢出）不再标记为已处理：继续运行只会让状态更混乱，
+            // 交给进程结束流程，完整堆栈已经写进日志。
+            e.Handled = e.Exception is not (OutOfMemoryException or StackOverflowException or AccessViolationException);
         };
         AppDomain.CurrentDomain.UnhandledException += (_, e) =>
         {
@@ -49,6 +55,15 @@ public partial class App : Application
         };
 
         AppServices.Initialize();
+        try
+        {
+            // 远程皮肤（微软 / 第三方账户）非阻塞预热：后台下载缓存，失败只记日志，绝不阻塞启动。
+            _ = Services.AccountSkins.WarmAllAsync(AppServices.Store);
+        }
+        catch (Exception ex)
+        {
+            AppServices.Log("预热远程皮肤失败：" + ex.Message);
+        }
         try
         {
             // 首次运行自动创建默认 .minecraft（与 LCL 同级）及 versions 目录。
@@ -110,7 +125,7 @@ public partial class App : Application
         }
     }
 
-        /// <summary>
+    /// <summary>
     /// 首次启动显示用户协议；已同意 / 自动化（截图、冒烟、自检）时直接通过。
     /// </summary>
     private static bool ShowAgreementIfNeeded(MainWindow window)
@@ -154,48 +169,6 @@ public partial class App : Application
             return true;
         }
         return false;
-    }
-
-    private static bool EnsureAgreementAccepted()
-    {
-        var settings = AppServices.Store.Settings;
-        if (settings.AgreementAccepted) return true;
-        // 自动化 / 测试场景不弹协议，避免阻塞脚本
-        if (!string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("LCL_SKIP_AGREEMENT"))
-            || !string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("LCL_SELFTEST"))
-            || !string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("LCL_START_PAGE"))
-            || !string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("LCL_START_SUB"))
-            || !string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("LCL_START_DIALOG"))
-            || !string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("LCL_TRACE_BINDINGS")))
-        {
-            settings.AgreementAccepted = true;
-            AppServices.Store.Save();
-            return true;
-        }
-
-        var dialog = new Views.AgreementWindow();
-        // 默认 ShutdownMode=OnLastWindowClose 时，协议窗口关闭会直接退出进程，
-        // 导致用户同意后主窗口来不及创建（表现为需要重新打开）。这里先挂起自动退出。
-        var app = Application.Current;
-        var previousMode = app.ShutdownMode;
-        app.ShutdownMode = ShutdownMode.OnExplicitShutdown;
-        bool accepted;
-        try
-        {
-            accepted = dialog.ShowDialog() == true;
-        }
-        finally
-        {
-            app.ShutdownMode = previousMode;
-        }
-        if (!accepted)
-        {
-            AppServices.Log("用户未同意用户协议，退出启动器。");
-            return false;
-        }
-        settings.AgreementAccepted = true;
-        AppServices.Store.Save();
-        return true;
     }
 
     /// <summary>

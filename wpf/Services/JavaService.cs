@@ -8,26 +8,46 @@ namespace LivelyCraft.Services;
 
 public sealed class JavaService
 {
-    private List<JavaRuntime>? _cache;
+    /// <summary>检测结果快照（null 表示还没检测过）；volatile 保证 UI 线程能安全读到后台写入的结果。</summary>
+    private volatile List<JavaRuntime>? _cache;
+
+    /// <summary>串行化探测：首次检测要扫目录并启动 java.exe，避免 UI 线程与后台任务同时扫两遍。</summary>
+    private readonly object _detectLock = new();
+
+    /// <summary>已缓存的检测结果（不触发任何磁盘 / 进程操作，供 UI 属性 getter 使用）。</summary>
+    public IReadOnlyList<JavaRuntime>? Cached => _cache;
 
     public IReadOnlyList<JavaRuntime> Detect(bool force = false)
     {
-        if (_cache is not null && !force) return _cache;
-        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        var list = new List<JavaRuntime>();
+        var cached = _cache;
+        if (cached is not null && !force) return cached;
 
-        foreach (var exe in Candidates())
+        lock (_detectLock)
         {
-            if (!File.Exists(exe)) continue;
-            if (!seen.Add(exe)) continue;
-            var runtime = Inspect(exe);
-            if (runtime is not null) list.Add(runtime);
-        }
+            if (_cache is not null && !force) return _cache;
 
-        list.Sort((a, b) => b.Major.CompareTo(a.Major));
-        _cache = list;
-        return list;
+            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var list = new List<JavaRuntime>();
+
+            foreach (var exe in Candidates())
+            {
+                if (!File.Exists(exe)) continue;
+                if (!seen.Add(exe)) continue;
+                var runtime = Inspect(exe);
+                if (runtime is not null) list.Add(runtime);
+            }
+
+            list.Sort((a, b) => b.Major.CompareTo(a.Major));
+            _cache = list;
+            return list;
+        }
     }
+
+    /// <summary>
+    /// 后台线程版本的检测：界面加载 Java 信息时用它，避免同步扫盘 + 启动 java.exe 卡住 UI 线程。
+    /// </summary>
+    public Task<IReadOnlyList<JavaRuntime>> DetectAsync(bool force = false, CancellationToken ct = default)
+        => Task.Run(() => Detect(force), ct);
 
     public JavaRuntime? Prefer(int required, string? preferredPath = null)
     {

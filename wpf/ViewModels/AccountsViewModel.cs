@@ -17,7 +17,8 @@ public sealed class AccountRow
     public string Name => Account.Name;
     public string Initial => string.IsNullOrWhiteSpace(Account.Name) ? "?" : Account.Name[..1].ToUpperInvariant();
     public string Uuid => Account.Uuid;
-    public ImageSource? Avatar => PageImages.LoadHead(Account.SkinPath ?? Account.AvatarPath);
+    /// <summary>账户头像：本地皮肤 / 已缓存的远程皮肤裁剪头部；都没有时回退内置默认头颅（Steve）。</summary>
+    public ImageSource? Avatar => PageImages.LoadHead(AccountSkins.ResolveLocalHeadSource(Account)) ?? PageImages.DefaultHead();
 
     public string TypeLabel => Account.Type switch
     {
@@ -69,6 +70,8 @@ public sealed class AccountsViewModel : PageVmBase
         {
             AppServices.Log("创建皮肤目录失败：" + ex.Message);
         }
+        // 微软 / 第三方账户的皮肤与披风是远程地址：缓存完成后回 UI 线程刷新列表（Updated 可能在后台线程）。
+        AccountSkins.Updated += OnAccountSkinsUpdated;
         ReloadAccounts();
         // 账户页不展示皮肤库：仅皮肤页（sub=skins）才扫描皮肤目录。
         if (string.Equals(sub, "skins", StringComparison.OrdinalIgnoreCase)) ReloadSkins();
@@ -250,7 +253,16 @@ public sealed class AccountsViewModel : PageVmBase
     public string SkinCountText => Skins.Count == 0 ? "暂无皮肤" : $"{Skins.Count} 张皮肤";
 
     // ---------- 账户 ----------
-    public void ReloadAccounts()
+
+    /// <summary>远程皮肤缓存完成：Updated 可能来自后台线程，回 UI 线程重建账户行以刷新头像。</summary>
+    private void OnAccountSkinsUpdated()
+    {
+        var dispatcher = Application.Current?.Dispatcher;
+        if (dispatcher is null || dispatcher.HasShutdownStarted) return;
+        _ = dispatcher.BeginInvoke(new Action(ReloadAccounts));
+    }
+
+        public void ReloadAccounts()
     {
         var activeId = _store.ActiveAccount?.Id;
         var rows = _store.Accounts
@@ -267,6 +279,8 @@ public sealed class AccountsViewModel : PageVmBase
             nameof(ActiveAccount), nameof(ActiveAccountNeedsLogin), nameof(ActiveAccountLoginValid),
             nameof(ActiveAccountStatusText), nameof(HasMultipleAccounts), nameof(AccountsCountText),
             nameof(AccountsTabText), nameof(SummaryCountText));
+        // 账户行展示后顺带后台预热远程皮肤（内部串行化，重复调用不会重复下载）。
+        _ = AccountSkins.WarmAllAsync(_store);
     }
 
     public void SetActive(AccountRow row)
@@ -462,6 +476,7 @@ public sealed class AccountsViewModel : PageVmBase
     {
         ReloadAccounts();
         ReloadSkins();
+        _ = AccountSkins.WarmAllAsync(_store);
     }
 }
 
@@ -482,6 +497,12 @@ internal static class PageImages
             var key = "head:" + path;
             if (Cache.TryGetValue(key, out var cached) && cached.Stamp == stamp) return cached.Image;
             var full = Load(path) as BitmapSource;
+            if (full is not null && full.Format != PixelFormats.Bgra32)
+            {
+                // 统一转 Bgra32 再按 8×8 取像素：PNG 常被解码成 Pbgra32，直接当 Bgra32 用会让半透明的
+                // 帽子层颜色偏暗。
+                full = new FormatConvertedBitmap(full, PixelFormats.Bgra32, null, 0);
+            }
             if (full is not null && full.PixelWidth >= 64 && full.PixelHeight >= 16)
             {
                 var basePixels = new byte[8 * 8 * 4];
@@ -500,8 +521,7 @@ internal static class PageImages
                     }
                 }
                 var head = BitmapSource.Create(8, 8, 96, 96, PixelFormats.Bgra32, null, basePixels, 8 * 4);
-                var scaled = new TransformedBitmap(head, new ScaleTransform(8, 8));
-                scaled.Freeze();
+                var scaled = ScaleUpNearest(head, 8);
                 if (Cache.Count > 256) Cache.Clear();
                 Cache[key] = (stamp, scaled);
                 return scaled;
@@ -514,10 +534,58 @@ internal static class PageImages
         return Load(path);
     }
 
-        private static ImageSource? _defaultHead;
+    /// <summary>
+    /// 像素级放大（最近邻）：马赛克皮肤放大后必须保持硬边像素，
+    /// 用 TransformedBitmap 会被双线性插值糊成一片，头像看起来像糊了。
+    /// </summary>
+    private static BitmapSource ScaleUpNearest(BitmapSource source, int scale)
+    {
+        if (source.Format != PixelFormats.Bgra32)
+        {
+            source = new FormatConvertedBitmap(source, PixelFormats.Bgra32, null, 0);
+        }
+        var width = source.PixelWidth;
+        var height = source.PixelHeight;
+        var stride = width * 4;
+        var sourcePixels = new byte[stride * height];
+        source.CopyPixels(sourcePixels, stride, 0);
 
-    /// <summary>未设置皮肤时使用的默认头像（内置 Steve 风格头部）。</summary>
-    private static ImageSource? DefaultHead()
+        var targetWidth = width * scale;
+        var targetStride = targetWidth * 4;
+        var targetPixels = new byte[targetStride * height * scale];
+        for (var y = 0; y < height; y++)
+        {
+            for (var x = 0; x < width; x++)
+            {
+                var sourceIndex = y * stride + x * 4;
+                for (var dy = 0; dy < scale; dy++)
+                {
+                    var rowStart = (y * scale + dy) * targetStride + x * scale * 4;
+                    for (var dx = 0; dx < scale; dx++)
+                    {
+                        var targetIndex = rowStart + dx * 4;
+                        targetPixels[targetIndex] = sourcePixels[sourceIndex];
+                        targetPixels[targetIndex + 1] = sourcePixels[sourceIndex + 1];
+                        targetPixels[targetIndex + 2] = sourcePixels[sourceIndex + 2];
+                        targetPixels[targetIndex + 3] = sourcePixels[sourceIndex + 3];
+                    }
+                }
+            }
+        }
+
+        var bitmap = BitmapSource.Create(targetWidth, height * scale, 96, 96, PixelFormats.Bgra32, null,
+            targetPixels, targetStride);
+        bitmap.Freeze();
+        return bitmap;
+    }
+
+    private static ImageSource? _defaultHead;
+
+    /// <summary>
+    /// 未设置皮肤时使用的默认头像（内置 Steve 风格头部）。
+    /// 账户没有本地皮肤、远程皮肤也还没下载完时用它占位，比只显示名字首字更符合「头像」的预期。
+    /// </summary>
+    public static ImageSource? DefaultHead()
     {
         if (_defaultHead is not null) return _defaultHead;
         try
@@ -525,9 +593,8 @@ internal static class PageImages
             var image = new BitmapImage(new Uri("pack://application:,,,/Assets/default-head.png"));
             image.Freeze();
             var crop = new CroppedBitmap(image, new Int32Rect(8, 8, 8, 8));
-            var scaled = new TransformedBitmap(crop, new ScaleTransform(8, 8));
-            scaled.Freeze();
-            _defaultHead = scaled;
+            // 与皮肤头颅一致：最近邻放大，保持像素硬边。
+            _defaultHead = ScaleUpNearest(crop, 8);
         }
         catch
         {

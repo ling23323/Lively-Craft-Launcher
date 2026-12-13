@@ -365,9 +365,12 @@
                     <Grid>
                         <TextBlock Text="全部版本 · 按游戏目录分组" Style="{StaticResource EyebrowText}" VerticalAlignment="Center" />
                         <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
-                            <CheckBox x:Name="OnlyFavoriteVersionsBox" Content="仅看收藏" FontSize="12" Cursor="Hand"
-                                      VerticalAlignment="Center" Margin="0,0,8,0"
-                                      Checked="FavoriteVersionsFilter_Changed" Unchecked="FavoriteVersionsFilter_Changed" />
+                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,8,0">
+                                <ToggleButton x:Name="OnlyFavoriteVersionsBox" Style="{StaticResource Switch}" VerticalAlignment="Center"
+                                              Checked="FavoriteVersionsFilter_Changed" Unchecked="FavoriteVersionsFilter_Changed" />
+                                <TextBlock Text="仅看收藏" FontSize="12" VerticalAlignment="Center" Margin="6,0,0,0"
+                                           Foreground="{DynamicResource TextSecondaryBrush}" />
+                            </StackPanel>
                             <TextBox Width="180" Height="28" Style="{StaticResource GlassTextBox}"
                                      Text="{Binding SearchText, UpdateSourceTrigger=PropertyChanged}"
                                      ToolTip="搜索版本名称 / 版本 / 加载器 / 目录" />
@@ -407,7 +410,12 @@
                         </Grid>
                     </Border>
 
+                    <!-- 分组列表开启虚拟化：只创建可见项容器，版本多时滚动不卡（分组样式保持不变） -->
                     <ListBox x:Name="InstanceList" Grid.Row="2" Style="{StaticResource InstanceList}" Margin="0,10,0,0"
+                             VirtualizingPanel.IsVirtualizing="True"
+                             VirtualizingPanel.IsVirtualizingWhenGrouping="True"
+                             VirtualizingPanel.VirtualizationMode="Recycling"
+                             ScrollViewer.CanContentScroll="True"
                              SelectionMode="Extended" SelectionChanged="InstanceList_SelectionChanged"
                         PreviewMouseLeftButtonUp="InstanceList_PreviewMouseLeftButtonUp"
                         MouseDoubleClick="InstanceList_MouseDoubleClick"
@@ -465,27 +473,27 @@
                                         <TextBlock Text="{Binding MetaText}" Style="{StaticResource CaptionText}" Margin="0,3,0,0" />
                                     </StackPanel>
 
-                                    <StackPanel Grid.Column="2" VerticalAlignment="Center" HorizontalAlignment="Right">
-                                        <TextBlock Text="{Binding VersionText}" FontSize="12" FontWeight="SemiBold"
-                                                   HorizontalAlignment="Right" Foreground="{DynamicResource TextSecondaryBrush}" />
-                                        <TextBlock Text="{Binding LastPlayedText}" Style="{StaticResource CaptionText}"
-                                                   HorizontalAlignment="Right" Margin="0,3,0,0" />
-                                        <Button Content="开始游戏" Style="{StaticResource PrimaryButton}" Height="24" Padding="10,0"
-                                                Margin="0,4,0,0" HorizontalAlignment="Right" FontSize="11.5"
+                                    <TextBlock Grid.Column="2" Text="{Binding LastPlayedText}" Style="{StaticResource CaptionText}"
+                                               VerticalAlignment="Center" HorizontalAlignment="Right" Margin="0,0,14,0" />
+
+                                    <!-- 行内操作：横向排布，单行即可完成「启动 / 收藏 / 删除 / 修复」，行高从 ~150px 降到 ~64px -->
+                                    <StackPanel Grid.Column="3" Orientation="Horizontal" VerticalAlignment="Center">
+                                        <Button Content="开始游戏" Style="{StaticResource PrimaryButton}" Height="26" Padding="12,0"
+                                                FontSize="11.5"
                                                 Tag="{Binding}" Click="RowLaunch_Click" ToolTip="启动这个版本" />
-                                        <Button Content="{Binding FavoriteActionText}" Style="{StaticResource GhostButton}" Height="24" Padding="8,0"
-                                                Margin="0,4,0,0" HorizontalAlignment="Right" FontSize="11"
+                                        <Button Content="{Binding FavoriteActionText}" Style="{StaticResource GhostButton}" Height="26" Padding="8,0"
+                                                Margin="4,0,0,0" FontSize="11"
                                                 Tag="{Binding}" Click="RowFavorite_Click" ToolTip="收藏 / 取消收藏" />
-                                        <Button Content="删除" Style="{StaticResource GhostButton}" Height="24" Padding="8,0"
-                                                Margin="0,4,0,0" HorizontalAlignment="Right" FontSize="11"
-                                                Foreground="{DynamicResource RedBrush}" Tag="{Binding}" Click="RowDelete_Click"
-                                                ToolTip="从启动器删除这个版本" />
-                                        <Button Content="修复" Style="{StaticResource GhostButton}" Height="24" Padding="10,0"
-                                                Margin="0,5,0,0" HorizontalAlignment="Right"
+                                        <Button Content="修复" Style="{StaticResource GhostButton}" Height="26" Padding="8,0"
+                                                Margin="4,0,0,0" FontSize="11"
                                                 Foreground="{DynamicResource RedBrush}"
                                                 ToolTip="重新安装缺失的版本文件"
                                                 Tag="{Binding}" Click="RepairInstance_Click"
                                                 Visibility="{Binding ShowRepairAction, Converter={StaticResource BoolToVisibility}}" />
+                                        <Button Content="删除" Style="{StaticResource GhostButton}" Height="26" Padding="8,0"
+                                                Margin="4,0,0,0" FontSize="11"
+                                                Foreground="{DynamicResource RedBrush}" Tag="{Binding}" Click="RowDelete_Click"
+                                                ToolTip="从启动器删除这个版本" />
                                     </StackPanel>
                                 </Grid>
                             </DataTemplate>

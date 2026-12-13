@@ -11,6 +11,7 @@
     <Grid>
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
         </Grid.RowDefinitions>
 
@@ -30,7 +31,35 @@
             </StackPanel>
         </Grid>
 
-        <ScrollViewer Grid.Row="1" Margin="0,14,0,0" VerticalScrollBarVisibility="Auto">
+        <!-- 自动备份：退出游戏后自动打包一次，只保留最近 N 份（手动备份不受影响）。 -->
+        <Border Grid.Row="1" Style="{StaticResource CardTight}" Margin="0,12,0,0" Padding="14,10">
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <StackPanel>
+                    <TextBlock Text="退出游戏后自动备份本版本" Style="{StaticResource BodyText}"
+                               Foreground="{DynamicResource TextBrush}" />
+                    <TextBlock Text="存档、配置与模组一起打包；只保留最近几份自动备份，手动备份不会被清理。"
+                               Style="{StaticResource CaptionText}" Margin="0,2,0,0" TextWrapping="Wrap" />
+                </StackPanel>
+                <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                    <TextBlock Text="保留" Style="{StaticResource CaptionText}" VerticalAlignment="Center" Margin="0,0,6,0" />
+                    <ComboBox x:Name="AutoBackupKeepBox" Style="{StaticResource GlassComboBox}" Width="72" Height="30"
+                              SelectionChanged="AutoBackupKeep_Changed">
+                        <ComboBoxItem Content="1 份" Tag="1" />
+                        <ComboBoxItem Content="3 份" Tag="3" IsSelected="True" />
+                        <ComboBoxItem Content="5 份" Tag="5" />
+                        <ComboBoxItem Content="10 份" Tag="10" />
+                    </ComboBox>
+                    <ToggleButton x:Name="AutoBackupToggle" Style="{StaticResource Switch}" Margin="12,0,0,0"
+                                  VerticalAlignment="Center" Checked="AutoBackup_Changed" Unchecked="AutoBackup_Changed" />
+                </StackPanel>
+            </Grid>
+        </Border>
+
+        <ScrollViewer Grid.Row="2" Margin="0,14,0,0" VerticalScrollBarVisibility="Auto">
             <Grid>
                 <StackPanel>
                     <TextBlock x:Name="EmptyText" Style="{StaticResource MutedText}" TextWrapping="Wrap"

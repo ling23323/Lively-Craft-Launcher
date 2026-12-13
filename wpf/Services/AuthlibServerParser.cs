@@ -1,0 +1,83 @@
+using System.IO;
+using System.Text.Json;
+
+namespace LivelyCraft.Services;
+
+/// <summary>
+/// 解析「拖拽登录」用的 authlib-injector 认证服务器地址。
+/// 支持拖入 authlib-injector 的 JSON（apiRoot / api_root / api / server / authlibUrl 任一字段）、
+/// 只写了一行地址的 txt，或直接拖拽/粘贴 http(s) 文本；解析失败返回 null。
+/// 独立成服务便于单元测试（界面层只负责取 IDataObject 里的文件与文本）。
+/// </summary>
+public static class AuthlibServerParser
+{
+    private static readonly string[] Keys = { "apiRoot", "api_root", "api", "server", "authlibUrl" };
+
+    /// <summary>从一组拖入的文件与可选文本中提取认证服务器地址（http/https 绝对地址）。</summary>
+    public static string? Extract(IEnumerable<string>? files, string? text)
+    {
+        try
+        {
+            if (files is not null)
+            {
+                foreach (var file in files)
+                {
+                    if (string.IsNullOrWhiteSpace(file) || !File.Exists(file)) continue;
+                    var extension = Path.GetExtension(file);
+                    if (string.Equals(extension, ".json", StringComparison.OrdinalIgnoreCase))
+                    {
+                        if (TryReadJson(file) is { } fromJson) return fromJson;
+                    }
+                    else if (string.Equals(extension, ".txt", StringComparison.OrdinalIgnoreCase))
+                    {
+                        var line = File.ReadAllLines(file)
+                            .Select(candidate => candidate.Trim())
+                            .FirstOrDefault(candidate => candidate.Length > 0);
+                        if (NormalizeUrl(line) is { } fromText) return fromText;
+                    }
+                }
+            }
+
+            return NormalizeUrl(text);
+        }
+        catch
+        {
+            // 拖入内容不是可识别的认证服务器时静默忽略（由界面提示「不支持的文件」）。
+            return null;
+        }
+    }
+
+    private static string? TryReadJson(string file)
+    {
+        try
+        {
+            using var document = JsonDocument.Parse(File.ReadAllText(file));
+            if (document.RootElement.ValueKind != JsonValueKind.Object) return null;
+            foreach (var key in Keys)
+            {
+                if (document.RootElement.TryGetProperty(key, out var value)
+                    && value.ValueKind == JsonValueKind.String
+                    && NormalizeUrl(value.GetString()) is { } url)
+                {
+                    return url;
+                }
+            }
+        }
+        catch
+        {
+            // 不是合法 JSON：忽略这个文件，继续看其它文件 / 文本。
+        }
+        return null;
+    }
+
+    /// <summary>只接受 http / https 的绝对地址（带主机名）；其余返回 null。</summary>
+    private static string? NormalizeUrl(string? text)
+    {
+        var raw = (text ?? "").Trim();
+        if (raw.Length == 0) return null;
+        if (!Uri.TryCreate(raw, UriKind.Absolute, out var uri)) return null;
+        if (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps) return null;
+        if (string.IsNullOrWhiteSpace(uri.Host)) return null;
+        return uri.ToString();
+    }
+}

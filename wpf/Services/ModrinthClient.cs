@@ -447,18 +447,20 @@ public sealed class ModrinthClient
             var targetDir = Path.GetDirectoryName(update.FilePath);
             if (string.IsNullOrEmpty(targetDir) || string.IsNullOrEmpty(update.DownloadUrl)) return false;
 
-            var bytes = await GetBytesAsync(update.DownloadUrl, ct).ConfigureAwait(false);
-            if (!string.IsNullOrEmpty(update.Sha1)
-                && !string.Equals(Downloader.Sha1OfBytes(bytes), update.Sha1, StringComparison.OrdinalIgnoreCase))
-            {
-                throw new InvalidDataException("更新文件 SHA1 校验失败");
-            }
-
             var name = string.IsNullOrWhiteSpace(update.DownloadFileName) ? update.FileName : update.DownloadFileName;
             var target = Path.Combine(targetDir, SanitizeFileName(name));
-            var tempTarget = target + ".part";
-        await File.WriteAllBytesAsync(tempTarget, bytes, ct).ConfigureAwait(false);
-        File.Move(tempTarget, target, true);
+
+            // 用 Downloader 流式落盘：更新文件可能上百 MB，先读进 byte[] 在低内存机器上会 OOM，
+            // 也拿不到断点续传与大小 / SHA1 校验。
+            await new Downloader("official", 1).RunAsync(new[]
+            {
+                new DownloadTask
+                {
+                    Url = update.DownloadUrl,
+                    Dest = target,
+                    Sha1 = string.IsNullOrEmpty(update.Sha1) ? null : update.Sha1,
+                },
+            }, $"更新 {name}", ct).ConfigureAwait(false);
             if (!string.Equals(Path.GetFullPath(target), Path.GetFullPath(update.FilePath), StringComparison.OrdinalIgnoreCase))
             {
                 try
@@ -761,8 +763,21 @@ public sealed class ModrinthClient
             if (!result.Ok)
             {
                 AppServices.Log($"Modrinth 整合包安装未完全成功：{result.Error}");
+                return false;
             }
-            return result.Ok;
+
+            // 记录整合包来源（供「检查更新 / 一键更新」使用）：只有完整安装成功才写入，
+            // 失败 / 取消路径不写，避免把不完整的安装标成「已是最新版本」。
+            instance.ModpackSource = "modrinth";
+            instance.ModpackProjectId = projectId;
+            instance.ModpackVersionId = version.VersionId;
+            instance.ModpackVersionName = string.IsNullOrWhiteSpace(version.VersionNumber)
+                ? version.Name
+                : version.VersionNumber;
+            store.Save();
+            AppServices.Log($"已记录 Modrinth 整合包来源：{projectId} / {version.VersionId}"
+                            + $"（{instance.ModpackVersionName}）→「{instance.Name}」");
+            return true;
         }
         catch (OperationCanceledException)
         {

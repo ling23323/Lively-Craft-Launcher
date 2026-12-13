@@ -48,11 +48,6 @@ public partial class DownloadView : UserControl
         if (sender is FrameworkElement { Tag: LoaderOption option }) _vm.SelectedLoader = option;
     }
 
-        private void OpenCustomDownload_Click(object sender, RoutedEventArgs e)
-        {
-            if (MainWindow.Current is not { } host) return;
-            InAppDialog.TryShowBlocking(host, new CustomDownloadView(), "下载自定义文件", out _);
-        }
 
                 private async void Install_Click(object sender, RoutedEventArgs e)
     {

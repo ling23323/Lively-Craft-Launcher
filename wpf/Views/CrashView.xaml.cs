@@ -93,7 +93,32 @@ public partial class CrashView : UserControl
             return;
         }
 
-        // 没有主窗口 / 已有模态卡片：退回独立窗口（旧行为），报告仍然可见。        AppServices.Log("无法打开崩溃报告：主窗口不可用。");
+        // 没有主窗口 / 已有别的模态卡片：退回独立窗口，保证崩溃报告不会丢
+        // （之前这里只有一行日志，用户正开着登录 / 添加账户等卡片时崩溃就永远看不到报告）。
+        try
+        {
+            var host = new Window
+            {
+                Title = "游戏崩溃",
+                Width = 720,
+                Height = 560,
+                MinWidth = 520,
+                MinHeight = 380,
+                WindowStartupLocation = WindowStartupLocation.CenterScreen,
+                Content = new CrashView(report, logPath),
+            };
+            if (main is { IsLoaded: true }) host.Owner = main;
+            host.Show();
+            return;
+        }
+        catch (Exception ex)
+        {
+            AppServices.Log("打开独立崩溃窗口失败：" + ex.Message);
+        }
+
+        // 最后兜底：至少告诉用户崩溃了，并把报告位置写进日志。
+        AppServices.Log("无法打开崩溃报告窗口：" + report.Title + " / " + (logPath ?? "-"));
+        MainWindow.ShowToast("游戏崩溃，但无法打开报告窗口，详情见 logs/launcher.log。", warning: true);
     }
 
     private void Copy_Click(object sender, RoutedEventArgs e)

@@ -26,13 +26,18 @@
                         <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
                             <TextBlock x:Name="SavesSummary" Style="{StaticResource CaptionText}" VerticalAlignment="Center"
                                        Margin="0,0,12,0" />
-                            <CheckBox x:Name="ShowHiddenSavesBox" Content="显示已隐藏" FontSize="12" Cursor="Hand"
-                                      Foreground="{DynamicResource TextSecondaryBrush}" VerticalAlignment="Center"
-                                      Margin="0,0,10,0" ToolTip="勾选后显示被隐藏的存档，可随时取消隐藏。"
-                                      Checked="ShowHiddenSaves_Changed" Unchecked="ShowHiddenSaves_Changed" />
-                            <CheckBox x:Name="OnlyFavoriteSavesBox" Content="仅看收藏" FontSize="12" Cursor="Hand"
-                                      Foreground="{DynamicResource TextSecondaryBrush}" VerticalAlignment="Center"
-                                      Margin="0,0,10,0" Checked="ShowHiddenSaves_Changed" Unchecked="ShowHiddenSaves_Changed" />
+                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,10,0">
+                                <ToggleButton x:Name="ShowHiddenSavesBox" Style="{StaticResource Switch}" VerticalAlignment="Center"
+                                              Checked="ShowHiddenSaves_Changed" Unchecked="ShowHiddenSaves_Changed" />
+                                <TextBlock Text="显示已隐藏" FontSize="12" VerticalAlignment="Center" Margin="6,0,0,0"
+                                           Foreground="{DynamicResource TextSecondaryBrush}" />
+                            </StackPanel>
+                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,10,0">
+                                <ToggleButton x:Name="OnlyFavoriteSavesBox" Style="{StaticResource Switch}" VerticalAlignment="Center"
+                                              Checked="ShowHiddenSaves_Changed" Unchecked="ShowHiddenSaves_Changed" />
+                                <TextBlock Text="仅看收藏" FontSize="12" VerticalAlignment="Center" Margin="6,0,0,0"
+                                           Foreground="{DynamicResource TextSecondaryBrush}" />
+                            </StackPanel>
                             <Button Content="导入存档" Style="{StaticResource GhostButton}" Margin="0,0,8,0"
                                     Click="ImportSave_Click" />
                             <Button Content="打开存档文件夹" Style="{StaticResource GhostButton}"
@@ -308,7 +313,10 @@
                                 <TextBlock Text="公网：用「陶瓦（Terracotta）」房间码，与 PCL CE / HMCL 的联机大厅互通；双方要填同一个房间码（或服务器地址），并保持游戏版本与模组一致。"
                                            Style="{StaticResource MutedText}" Margin="0,6,0,0" TextWrapping="Wrap" />
                                 <StackPanel Orientation="Horizontal" Margin="0,12,0,0">
-                                    <Button Content="使用陶瓦房间码" Style="{StaticResource SecondaryButton}"
+                                    <Button x:Name="TerracottaDownloadButton" Content="下载陶瓦模块" Style="{StaticResource PrimaryButton}"
+                                            Height="30" Padding="12,0" Click="DownloadTerracotta_Click"
+                                            ToolTip="从 GitHub 下载陶瓦（Terracotta）Windows 版并自动配置（跨网络联机需要）" />
+                                    <Button Content="使用陶瓦房间码" Style="{StaticResource SecondaryButton}" Margin="8,0,0,0"
                                             Click="UseTerracotta_Click"
                                             ToolTip="把「联机方式」切到陶瓦，并确保参数模板带 {code} 占位符。" />
                                     <Button Content="复制房间信息" Style="{StaticResource GhostButton}" Margin="8,0,0,0"
@@ -323,7 +331,7 @@
                         <Border Style="{StaticResource Card}" Padding="20" Margin="0,12,0,0">
                             <StackPanel>
                                 <TextBlock Text="联机组件设置" Style="{StaticResource H2Text}" />
-                                <TextBlock Text="首次跨网络联机请先点「下载陶瓦模块」；选择方式和程序后点「启动隧道」，参数模板支持 {port} / {address} / {code}。"
+                                <TextBlock Text="先点「下载陶瓦模块」自动下载并配置陶瓦（Terracotta）；也可以手动「选择…」指定 FRP / VoxLink 程序，然后点「启动隧道」。参数模板支持 {port} / {address} / {code}。"
                                            Style="{StaticResource MutedText}" Margin="0,8,0,0" TextWrapping="Wrap" />
                                 <TextBlock Text="联机方式" Style="{StaticResource CaptionText}" Margin="0,14,0,4" />
                                 <ComboBox x:Name="TunnelMethod" Style="{StaticResource GlassComboBox}" Margin="0,0,0,6"
@@ -347,7 +355,7 @@
                                 <TextBox x:Name="TunnelArgs" Style="{StaticResource GlassTextBox}"
                                          Text="-c &quot;{address}&quot; --local_port {port}" />
                                 <StackPanel Orientation="Horizontal" Margin="0,10,0,0">
-                        <Button x:Name="TunnelToggleButton" Content="启动隧道" Style="{StaticResource SecondaryButton}" Height="30" Padding="10,0" Margin="6,0,0,0" Click="ToggleTunnel_Click" />
+                                    <Button x:Name="TunnelToggleButton" Content="启动隧道" Style="{StaticResource SecondaryButton}" Height="30" Padding="10,0" Click="ToggleTunnel_Click" />
                                 </StackPanel>
                                 <TextBlock x:Name="TunnelStatus" Style="{StaticResource CaptionText}" Margin="0,8,0,0" TextWrapping="Wrap" />
                             </StackPanel>
@@ -857,8 +865,8 @@
                 <ColumnDefinition Width="*" />
             </Grid.ColumnDefinitions>
 
-            <!-- 左：部署与启动设置 -->
-            <StackPanel Margin="0,0,10,0">
+            <!-- 左：部署与启动设置（包进 ScrollViewer：窗口较矮时也能滚动看到下方「运行选项」） -->
+            <ScrollViewer Margin="0,0,10,0" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
                 <StackPanel>
                     <!-- 部署服务端 -->
                     <Border Style="{StaticResource Card}" Padding="18">
@@ -876,7 +884,7 @@
                             <Border Background="{DynamicResource SurfaceAltBrush}" CornerRadius="12"
                                     Padding="12,10" Margin="0,12,0,0">
                                 <StackPanel>
-                                    <TextBlock Text="版本（版本）" Style="{StaticResource CaptionText}" />
+                                    <TextBlock Text="启动版本" Style="{StaticResource CaptionText}" />
                                     <TextBlock x:Name="ServerInstanceText" Style="{StaticResource BodyText}"
                                                Margin="0,3,0,0" TextWrapping="Wrap" Text="未选择版本" />
                                 </StackPanel>
@@ -915,14 +923,28 @@
                                 </StackPanel>
                             </Grid>
 
+                            <!-- 服务端核心：原版 / Paper / Purpur（插件服） -->
+                            <StackPanel Margin="0,12,0,0">
+                                <TextBlock Text="服务端核心" Style="{StaticResource CaptionText}" />
+                                <ComboBox x:Name="ServerCoreBox" Style="{StaticResource GlassComboBox}" Margin="0,4,0,0"
+                                          SelectionChanged="ServerCore_Changed">
+                                    <ComboBoxItem Content="原版" Tag="vanilla" />
+                                    <ComboBoxItem Content="Paper（插件服）" Tag="paper" />
+                                    <ComboBoxItem Content="Purpur（插件服，功能更多）" Tag="purpur" />
+                                </ComboBox>
+                                <TextBlock x:Name="ServerCoreHint" Style="{StaticResource CaptionText}" Margin="0,6,0,0"
+                                           TextWrapping="Wrap"
+                                           Text="原版：不含插件加载能力，行为与官方服务端一致；适合纯净生存。" />
+                            </StackPanel>
+
                             <!-- EULA 同意 -->
                             <Border Background="{DynamicResource SurfaceAltBrush}" CornerRadius="12"
                                     Padding="12,10" Margin="0,12,0,0">
                                 <StackPanel>
                                     <CheckBox x:Name="EulaAcceptBox" FontSize="12" Cursor="Hand"
                                               Foreground="{DynamicResource TextBrush}"
-                                              Content="我已阅读并同意 Minecraft 最终用户许可协议（EULA）"
-                                              ToolTip="https://aka.ms/MinecraftEULA" />
+                                              Content="我已阅读并同意 Minecraft EULA"
+                                              ToolTip="完整文本：https://aka.ms/MinecraftEULA" />
                                     <TextBlock Text="https://aka.ms/MinecraftEULA" Style="{StaticResource CaptionText}"
                                                Margin="20,2,0,0" />
                                     <TextBlock Text="默认写入 online-mode=false（离线 / 局域网联机）。开放公网前请把 server.properties 改为 online-mode=true。"
@@ -940,12 +962,12 @@
                         </StackPanel>
                     </Border>
 
-                    <!-- 运行选项 -->
-                    <Border Style="{StaticResource Card}" Padding="18" Margin="0,12,0,0">
+                    <!-- 运行选项（紧凑布局，紧跟在「部署服务端」下方） -->
+                    <Border Style="{StaticResource Card}" Padding="16" Margin="0,10,0,0">
                         <StackPanel>
                             <TextBlock Text="运行选项" Style="{StaticResource H2Text}" />
 
-                            <Grid Margin="0,12,0,0">
+                            <Grid Margin="0,8,0,0">
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="*" />
                                     <ColumnDefinition Width="Auto" />
@@ -959,7 +981,7 @@
                                               VerticalAlignment="Center" Click="AutoRestart_Click" />
                             </Grid>
 
-                            <Grid Margin="0,12,0,0">
+                            <Grid Margin="0,8,0,0">
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="*" />
                                     <ColumnDefinition Width="Auto" />
@@ -973,8 +995,8 @@
                                               VerticalAlignment="Center" Click="AutoBackup_Click" />
                             </Grid>
 
-                            <Border Height="1" Background="{DynamicResource LineBrush}" Margin="0,10,0,0" />
-                            <Grid Margin="0,8,0,0">
+                            <Border Height="1" Background="{DynamicResource LineBrush}" Margin="0,8,0,0" />
+                            <Grid Margin="0,6,0,0">
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="*" />
                                     <ColumnDefinition Width="Auto" />
@@ -987,12 +1009,12 @@
                                 <Button Grid.Column="1" Content="立即备份" Style="{StaticResource SecondaryButton}"
                                         Height="30" Padding="12,0" Click="BackupWorlds_Click" />
                             </Grid>
-                            <TextBlock x:Name="WorldStatus" Style="{StaticResource CaptionText}" Margin="0,6,0,0"
+                            <TextBlock x:Name="WorldStatus" Style="{StaticResource CaptionText}" Margin="0,4,0,0"
                                        TextWrapping="Wrap" />
                         </StackPanel>
                     </Border>
                 </StackPanel>
-            </StackPanel>
+            </ScrollViewer>
 
             <Grid Grid.Column="1" Margin="10,0,0,0">
                 <Grid.RowDefinitions>

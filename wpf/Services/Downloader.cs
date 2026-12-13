@@ -310,6 +310,11 @@ public sealed class Downloader
                         var read = await ReadWithIdleTimeoutAsync(stream, chunk, ct).ConfigureAwait(false);
                         if (read <= 0) break;
                         buffer.Write(chunk, 0, read);
+                        // 32 MB 硬上限：内存缓冲只服务于小 JSON / 清单，超大响应直接中止，避免耗尽内存。
+                        if (buffer.Length > 32 * 1024 * 1024)
+                        {
+                            throw new ResponseTooLargeException(candidate);
+                        }
                     }
                     return buffer.ToArray();
                 }
@@ -322,6 +327,11 @@ public sealed class Downloader
                     // 资源不存在/无权限：该地址不再重试，直接换下一个镜像
                     last = ex;
                     giveUp = true;
+                }
+                catch (ResponseTooLargeException)
+                {
+                    // 响应体超限不是网络抖动：重试 / 换镜像只会再次超限，直接失败。
+                    throw;
                 }
                 catch (Exception ex)
                 {
@@ -346,6 +356,15 @@ public sealed class Downloader
 
         public bool Retryable { get; }
         public TimeSpan? RetryAfter { get; }
+    }
+
+    /// <summary>响应体超过内存上限：属于确定的拒绝（不是网络抖动），不重试、不换镜像，直接向上抛。</summary>
+    private sealed class ResponseTooLargeException : IOException
+    {
+        public ResponseTooLargeException(string url)
+            : base($"响应体超过 32 MB 上限，已中止下载：{url}")
+        {
+        }
     }
 
     /// <summary>
@@ -483,6 +502,13 @@ public sealed class Downloader
         if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
 
         var tmp = task.Dest + ".part"; // 固定 .part 便于断点续传与工具页清理
+        // 已存在且不小于期望大小的 .part 说明上次其实已经下完（多半卡在校验 / 改名阶段）：
+        // 继续用 Range 续传只会拿到 416，下载前先删掉重来。
+        if (task.Size is > 0 && File.Exists(tmp) && new FileInfo(tmp).Length >= task.Size)
+        {
+            TryDelete(tmp);
+        }
+
         try
         {
             var hash = await FetchToFileAsync(task.Url, tmp, detail, task.Size, ct).ConfigureAwait(false);
@@ -499,9 +525,22 @@ public sealed class Downloader
             File.Move(tmp, task.Dest, overwrite: true);
             Interlocked.Add(ref _bytes, length);
         }
-        finally
+        catch (OperationCanceledException)
         {
+            // 调用方取消也保留 .part：下次启动可以从断点续传，已下载的字节不浪费。
+            throw;
+        }
+        catch (Exception ex) when (ex is TimeoutException or IOException or HttpRequestException)
+        {
+            // 网络 / 超时类失败保留 .part，便于断点续传（与 FetchToFileAsync 内的清理策略一致）。
+            // 注意：InvalidDataException 不继承 IOException，会落到下面的分支被删除。
+            throw;
+        }
+        catch
+        {
+            // SHA1 / 大小校验失败说明 .part 已不可信；不可重试的 4xx 已在 FetchToFileAsync 里删过，这里兜底。
             TryDelete(tmp);
+            throw;
         }
     }
 

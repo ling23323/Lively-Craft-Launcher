@@ -10,7 +10,7 @@
     <AssemblyName>LivelyCraftLauncher</AssemblyName>
     <RootNamespace>LivelyCraft</RootNamespace>
     <ApplicationIcon>Assets\app.ico</ApplicationIcon>
-    <Version>0.89.0</Version>
+    <Version>0.92.0</Version>
     <PackageLicenseExpression>GPL-3.0-only</PackageLicenseExpression>
     <Copyright>Lively Craft Launcher</Copyright>
     <Product>Lively Craft Launcher</Product>
@@ -21,7 +21,8 @@
     <PublishSingleFile>true</PublishSingleFile>
     <SelfContained>false</SelfContained>
     <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
-    <DebugType>none</DebugType>
+    <!-- 只有发布构建才去掉 PDB：Debug 构建需要它能定位异常行号（崩溃分析是启动器的核心能力）。 -->
+    <DebugType Condition="'$(Configuration)' == 'Release'">none</DebugType>
   </PropertyGroup>
   <ItemGroup>
     <Resource Include="Assets\app.ico" />
@@ -32,5 +33,9 @@
   <ItemGroup>
     <Resource Include="Assets\app.png" />
     <Resource Include="Assets\default-head.png" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- 自检工程（tests/LivelyCraft.Checks）需要断言内部的 JVM 预设 / 服务端解析等纯逻辑。 -->
+    <InternalsVisibleTo Include="LivelyCraft.Checks" />
   </ItemGroup>
 </Project>

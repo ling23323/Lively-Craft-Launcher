@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    无第三方依赖的自检程序：直接引用构建产物，跑 NBT / 路径 / 下载源映射等纯逻辑断言，
+    不需要联网还原测试框架。用法见 docs/CODE-REVIEW-0.89.md 或 scripts/run-checks.ps1。
+  -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <EnableWindowsTargeting>true</EnableWindowsTargeting>
+    <AssemblyName>LivelyCraft.Checks</AssemblyName>
+    <RootNamespace>LivelyCraft.Checks</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\..\wpf\LivelyCraft.csproj" />
+  </ItemGroup>
+</Project>

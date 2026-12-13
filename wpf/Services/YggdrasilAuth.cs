@@ -10,7 +10,40 @@ public static class YggdrasilAuth
 {
     private static readonly HttpClient Http = new() { Timeout = TimeSpan.FromSeconds(20) };
 
-    public static async Task<Account> LoginAsync(string apiBase, string username, string password, string? serverName = null, CancellationToken ct = default)
+    /// <summary>读取第三方认证服务器的皮肤 / 披风地址（textures 属性，Base64 JSON）。</summary>
+    private static async Task TryFillTexturesAsync(string baseUrl, Account account, CancellationToken ct)
+    {
+        try
+        {
+            if (string.IsNullOrWhiteSpace(account.Uuid)) return;
+            var root = baseUrl.TrimEnd('/');
+            using var res = await Http.GetAsync($"{root}/sessionserver/session/minecraft/profile/{account.Uuid}", ct).ConfigureAwait(false);
+            if (!res.IsSuccessStatusCode) return;
+            var text = await res.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
+            using var doc = JsonDocument.Parse(text);
+            if (!doc.RootElement.TryGetProperty("properties", out var props) || props.ValueKind != JsonValueKind.Array) return;
+            foreach (var prop in props.EnumerateArray())
+            {
+                if (!string.Equals(prop.GetProperty("name").GetString(), "textures", StringComparison.OrdinalIgnoreCase)) continue;
+                var value = prop.GetProperty("value").GetString();
+                if (string.IsNullOrWhiteSpace(value)) return;
+                var json = Encoding.UTF8.GetString(Convert.FromBase64String(value));
+                using var tex = JsonDocument.Parse(json);
+                if (!tex.RootElement.TryGetProperty("textures", out var textures)) return;
+                if (textures.TryGetProperty("SKIN", out var skin) && skin.TryGetProperty("url", out var skinUrl))
+                    account.SkinPath = skinUrl.GetString();
+                if (textures.TryGetProperty("CAPE", out var cape) && cape.TryGetProperty("url", out var capeUrl))
+                    account.CapePath = capeUrl.GetString();
+                return;
+            }
+        }
+        catch (Exception ex)
+        {
+            AppServices.Log("获取第三方皮肤失败：" + ex.Message);
+        }
+    }
+
+        public static async Task<Account> LoginAsync(string apiBase, string username, string password, string? serverName = null, CancellationToken ct = default)
     {
         var baseUrl = apiBase.Trim().TrimEnd('/');
         if (!Uri.TryCreate(baseUrl, UriKind.Absolute, out var apiUri)
@@ -72,6 +105,7 @@ public static class YggdrasilAuth
             LastUsed = DateTimeOffset.Now.ToUnixTimeMilliseconds(),
         };
         AccountTokens.Set(account.Id, accessToken, null, DateTimeOffset.Now.AddDays(1).ToUnixTimeMilliseconds(), "thirdparty");
+        await TryFillTexturesAsync(baseUrl, account, ct).ConfigureAwait(false);
         return account;
     }
 }

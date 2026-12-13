@@ -59,6 +59,10 @@ public partial class InstanceSettingsView : UserControl
         _vm.SetContentFolder("mods");
         _vm.ShowStatus("");
 
+        // QA / 截图辅助：LCL_INSTANCE_SECTION=content 可直接打开「内容」等分区（默认停在概览）。
+        var startSection = Environment.GetEnvironmentVariable("LCL_INSTANCE_SECTION");
+        if (!string.IsNullOrWhiteSpace(startSection)) _section = startSection.Trim();
+
         BindActiveInstance();
         ApplySection(_section, scrollToTop: false);
     }
@@ -118,8 +122,112 @@ public partial class InstanceSettingsView : UserControl
 
         RefreshIconVisuals();
         BindOverview(instance);
+        BindModpackUpdate(instance);
         BindBasicInfo(instance);
         UpdateModsState();
+    }
+
+    /* ==================== 整合包更新 ==================== */
+
+    /// <summary>最近一次「检查更新」的结果；null 表示还没查过（按钮保持禁用）。</summary>
+    private ModpackUpdateInfo? _modpackUpdate;
+
+    /// <summary>整合包卡片：只有从 Modrinth / CurseForge 安装的整合包才显示，切换版本 / 刷新后重置状态。</summary>
+    private void BindModpackUpdate(Instance instance)
+    {
+        if (!instance.HasModpackSource)
+        {
+            ModpackCard.Visibility = Visibility.Collapsed;
+            _modpackUpdate = null;
+            return;
+        }
+
+        ModpackCard.Visibility = Visibility.Visible;
+        _modpackUpdate = null;
+        ModpackUpdateButton.IsEnabled = false;
+        ModpackSourceText.Text = string.Equals(instance.ModpackSource, "curseforge", StringComparison.OrdinalIgnoreCase)
+            ? "CurseForge"
+            : "Modrinth";
+        ModpackCurrentText.Text = string.IsNullOrWhiteSpace(instance.ModpackVersionName)
+            ? (string.IsNullOrWhiteSpace(instance.ModpackVersionId) ? "未知" : instance.ModpackVersionId)
+            : instance.ModpackVersionName;
+        ModpackLatestText.Text = "点击「检查更新」";
+        ModpackStatus.Text = string.Empty;
+    }
+
+    private async void CheckModpackUpdate_Click(object sender, RoutedEventArgs e)
+    {
+        var instance = _instance;
+        if (instance is null || !instance.HasModpackSource) return;
+
+        ModpackUpdateButton.IsEnabled = false;
+        ModpackStatus.Text = "正在检查整合包更新…";
+        try
+        {
+            var info = await ModpackUpdateService.CheckAsync(instance);
+            _modpackUpdate = info;
+            ModpackLatestText.Text = info.CanCheck && info.Available
+                ? (string.IsNullOrWhiteSpace(info.LatestVersionName) ? info.LatestVersionId : info.LatestVersionName)
+                : (info.CanCheck ? "已是最新版本" : "—");
+            ModpackUpdateButton.IsEnabled = info.Available;
+            ModpackStatus.Text = info.Message;
+        }
+        catch (Exception ex)
+        {
+            AppServices.Log("检查整合包更新失败：" + ex);
+            ModpackStatus.Text = "检查更新失败：" + ex.Message;
+        }
+    }
+
+    private async void ApplyModpackUpdate_Click(object sender, RoutedEventArgs e)
+    {
+        var instance = _instance;
+        if (instance is null || _modpackUpdate is not { Available: true } update) return;
+        if (!MessageDialog.Confirm(Window.GetWindow(this), "更新整合包",
+                $"把「{instance.Name}」更新到「{update.LatestVersionName}」？\n"
+                + "更新前会自动备份当前版本；更新后旧版本多出来的模组不会自动删除。",
+                "更新", "取消"))
+        {
+            return;
+        }
+
+        ModpackUpdateButton.IsEnabled = false;
+        var progress = GlobalProgress.Begin("更新整合包：" + instance.Name);
+        try
+        {
+            var reporter = new Progress<string>(text => ModpackStatus.Text = text);
+            var result = await ModpackUpdateService.ApplyAsync(_store, instance, update, reporter);
+            if (result.Ok)
+            {
+                GlobalProgress.End(progress, "整合包更新完成");
+                MainWindow.ShowToast($"「{instance.Name}」已更新到 {update.LatestVersionName}");
+                RefreshData();
+                ModpackStatus.Text = result.Failed > 0
+                    ? $"更新完成，但有 {result.Failed} 个文件失败，详见启动器日志。"
+                    : "整合包已更新到最新版本。";
+                // 更新后立刻再查一次，确认元数据已写回并刷新按钮状态。
+                var after = await ModpackUpdateService.CheckAsync(instance);
+                _modpackUpdate = after;
+                ModpackLatestText.Text = after.CanCheck && after.Available
+                    ? (string.IsNullOrWhiteSpace(after.LatestVersionName) ? after.LatestVersionId : after.LatestVersionName)
+                    : "已是最新版本";
+                ModpackUpdateButton.IsEnabled = after.Available;
+                if (!string.IsNullOrWhiteSpace(after.Message)) ModpackStatus.Text = after.Message;
+            }
+            else
+            {
+                GlobalProgress.End(progress, "整合包更新未完成");
+                ModpackStatus.Text = "更新未完成：" + (string.IsNullOrWhiteSpace(result.Error) ? "详见启动器日志" : result.Error);
+                ModpackUpdateButton.IsEnabled = true;
+            }
+        }
+        catch (Exception ex)
+        {
+            GlobalProgress.End(progress, "整合包更新失败");
+            AppServices.Log("更新整合包失败：" + ex);
+            ModpackStatus.Text = "更新失败：" + ex.Message;
+            ModpackUpdateButton.IsEnabled = true;
+        }
     }
 
     private void BindOverview(Instance instance)
@@ -532,6 +640,99 @@ public partial class InstanceSettingsView : UserControl
     {
         _vm.LoadMods();
         UpdateModsState();
+    }
+
+    /// <summary>搜索框：只更新过滤词（隐藏不匹配的行），不重新读磁盘，输入时保持流畅。</summary>
+    private void ModFilter_Changed(object sender, TextChangedEventArgs e)
+    {
+        // 构造期间 XAML 赋默认值时不触发；此时 _vm 也还没赋值
+        if (!IsLoaded) return;
+        _vm.ModFilterText = ModFilterBox.Text;
+    }
+
+    /// <summary>「全选」：按钮 Tag=true，只勾选当前过滤结果里可见的模组。</summary>
+    private void SelectAllMods_Click(object sender, RoutedEventArgs e) => SelectVisibleMods(sender);
+
+    /// <summary>「全不选」：按钮 Tag=false，只取消勾选当前过滤结果里可见的模组。</summary>
+    private void SelectNoneMods_Click(object sender, RoutedEventArgs e) => SelectVisibleMods(sender);
+
+    /// <summary>从按钮 Tag（true / false）决定勾选还是取消勾选，避免两个处理器写重复逻辑。</summary>
+    private void SelectVisibleMods(object sender)
+    {
+        if (sender is not FrameworkElement element) return;
+        // Tag 在 XAML 里写的是字符串 "true" / "false"；若被解析成 bool 也能正确识别
+        var selected = element.Tag switch
+        {
+            bool flag => flag,
+            string text => bool.TryParse(text, out var parsed) && parsed,
+            _ => false,
+        };
+        _vm.SelectAllMods(selected);
+    }
+
+    /// <summary>批量操作前检查有没有勾选；没有就写状态提示，避免点下去毫无反馈。</summary>
+    private bool EnsureModsSelected()
+    {
+        if (_vm.Mods.Any(row => row.IsSelected)) return true;
+        _vm.ShowStatus("请先勾选要操作的模组。");
+        return false;
+    }
+
+    private void BatchEnableMods_Click(object sender, RoutedEventArgs e)
+    {
+        if (!EnsureModsSelected()) return;
+        _vm.EnableSelectedMods();
+        UpdateModsState();
+    }
+
+    private void BatchDisableMods_Click(object sender, RoutedEventArgs e)
+    {
+        if (!EnsureModsSelected()) return;
+        _vm.DisableSelectedMods();
+        UpdateModsState();
+    }
+
+    private void BatchDeleteMods_Click(object sender, RoutedEventArgs e)
+    {
+        if (!EnsureModsSelected()) return;
+        var count = _vm.Mods.Count(row => row.IsSelected);
+        if (!MessageDialog.Confirm(Window.GetWindow(this), "批量删除模组",
+                $"确定删除选中的 {count} 个模组文件吗？此操作不可恢复。", "删除", "取消")) return;
+        _vm.DeleteSelectedMods();
+        UpdateModsState();
+    }
+
+    /// <summary>
+    /// 模组汉化（CFPA）：下载与当前版本匹配的汉化资源包并自动启用。
+    /// 下载 / 校验都在后台线程完成（服务内部 ConfigureAwait(false)），这里只负责按钮状态与状态文案。
+    /// </summary>
+    private async void InstallLanguagePack_Click(object sender, RoutedEventArgs e)
+    {
+        var instance = _instance;
+        if (instance is null)
+        {
+            LanguagePackStatus.Text = "当前没有选中版本，无法安装汉化包。";
+            return;
+        }
+
+        InstallLanguagePackButton.IsEnabled = false;
+        LanguagePackStatus.Text = "正在准备安装汉化包…";
+        try
+        {
+            var progress = new Progress<string>(text => LanguagePackStatus.Text = text);
+            var result = await ModLanguagePackService.InstallAsync(_store, instance, progress);
+            LanguagePackStatus.Text = result.Message;
+        }
+        catch (Exception ex)
+        {
+            // 服务内部已统一捕获异常；这里只是兜底，避免 async void 把异常抛给 UI 线程。
+            LanguagePackStatus.Text = "安装汉化包失败：" + ex.Message;
+            AppServices.Log("安装 CFPA 汉化包失败：" + ex.Message);
+        }
+        finally
+        {
+            InstallLanguagePackButton.IsEnabled = true;
+        }
     }
 
     /* ==================== 截图（从工具页移过来，只看本地目录） ==================== */

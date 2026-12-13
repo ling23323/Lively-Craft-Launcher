@@ -875,8 +875,32 @@ public sealed class LauncherService
     }
 
     /// <summary>设置里的 JVM 参数预设 → 一组 Aikar 风格参数（默认 / 兼容旧版为空）。</summary>
-    private static string[] JvmPresetArguments(string? preset) => (preset ?? "").Trim() switch
+    internal static string[] JvmPresetArguments(string? preset) => (preset ?? "").Trim() switch
     {
+        "Aikar（性能优化）" => new[]
+        {
+            // Aikar 的 G1 推荐参数（见 https://mcflags.emc.gs）：大内存客户端 / 服务器都能明显减少 GC 停顿。
+            "-XX:+UseG1GC",
+            "-XX:+ParallelRefProcEnabled",
+            "-XX:MaxGCPauseMillis=200",
+            "-XX:+UnlockExperimentalVMOptions",
+            "-XX:+DisableExplicitGC",
+            "-XX:+AlwaysPreTouch",
+            "-XX:G1NewSizePercent=30",
+            "-XX:G1MaxNewSizePercent=40",
+            "-XX:G1HeapRegionSize=8M",
+            "-XX:G1ReservePercent=20",
+            "-XX:G1HeapWastePercent=5",
+            "-XX:G1MixedGCCountTarget=4",
+            "-XX:InitiatingHeapOccupancyPercent=15",
+            "-XX:G1MixedGCLiveThresholdPercent=90",
+            "-XX:G1RSetUpdatingPauseTimePercent=5",
+            "-XX:SurvivorRatio=32",
+            "-XX:+PerfDisableSharedMem",
+            "-XX:MaxTenuringThreshold=1",
+            "-Daikars.new.flags=true",
+            "-Dusing.aikars.flags=https://mcflags.emc.gs",
+        },
         "G1（低延迟）" => new[]
         {
             "-XX:+UseG1GC",
@@ -1140,6 +1164,8 @@ public sealed class LauncherService
             var duration = DateTime.Now - startedAt;
             WriteLatestLog(instance, exitCode, duration);
             UpdateStats(instance, duration);
+            // 退出游戏后自动备份（设置里开启才执行；在后台线程打包，不阻塞退出事件）。
+            AutoBackupAfterExit(instance);
 
             // 退出后命令：不阻塞退出事件，失败只记日志
             if (!string.IsNullOrWhiteSpace(instance.PostExitCommand))
@@ -1285,6 +1311,8 @@ public sealed class LauncherService
             var minutes = Math.Max(1, (int)Math.Round(duration.TotalMinutes));
             instance.PlayTime += minutes;
             instance.LastPlayed = DateTimeOffset.Now.ToUnixTimeMilliseconds();
+            // 「本周时长」需要跨周清零：旧实现只累加，实际显示的是累计值。
+            EnsureWeekBucket(DateTimeOffset.Now);
             _store.Stats.TotalMinutes += minutes;
             _store.Stats.WeekMinutes += minutes;
             _store.Save();
@@ -1292,6 +1320,45 @@ public sealed class LauncherService
         catch (Exception ex)
         {
             AppServices.Log("更新游玩统计失败：" + ex.Message);
+        }
+    }
+
+    /// <summary>跨周时把「本周时长」清零，并记录本周起点（周一 00:00）。</summary>
+    private void EnsureWeekBucket(DateTimeOffset now)
+    {
+        var monday = StartOfWeek(now).ToUnixTimeMilliseconds();
+        if (_store.Stats.WeekStartUnix == monday) return;
+        _store.Stats.WeekStartUnix = monday;
+        _store.Stats.WeekMinutes = 0;
+    }
+
+    /// <summary>本周一的本地 0 点（.NET 的 DayOfWeek 周日为 0，这里统一按周一起算）。</summary>
+    private static DateTimeOffset StartOfWeek(DateTimeOffset now)
+    {
+        var daysSinceMonday = ((int)now.DayOfWeek + 6) % 7;
+        var local = now.Date.AddDays(-daysSinceMonday);
+        return new DateTimeOffset(local, now.Offset);
+    }
+
+    /// <summary>
+    /// 退出游戏后按设置自动备份该版本（存档 + 配置 + 模组），并按保留份数清理旧自动备份。
+    /// 失败只写日志：备份不应该影响游戏退出 / 启动器关闭。
+    /// </summary>
+    private void AutoBackupAfterExit(Instance instance)
+    {
+        try
+        {
+            var settings = _store.Settings;
+            if (!settings.AutoBackupOnExit) return;
+            var info = AppServices.Backups.CreateAuto(_store, instance, settings.AutoBackupKeep);
+            if (info is not null)
+            {
+                AppServices.Log($"退出自动备份完成：{info.Name}（{info.SizeText}）");
+            }
+        }
+        catch (Exception ex)
+        {
+            AppServices.Log("退出自动备份失败：" + ex.Message);
         }
     }
 

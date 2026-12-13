@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.IO;
 using System.IO.Compression;
 using System.Net.Http;
@@ -788,6 +789,11 @@ public sealed class CurseForgeClient
         var cacheDir = Path.Combine(Paths.CacheDir, "curseforge");
         Directory.CreateDirectory(cacheDir);
         var packPath = Path.Combine(cacheDir, SanitizeFileName(pack.FileName));
+        // 整合包内容文件是 Optional 下载（单个失败不中断整体），这里记录总数与失败数，
+        // 避免「全部下载失败却仍提示安装完成」，用户看到的版本里其实一个模组都没有。
+        var contentTotal = 0;
+        var contentFailed = 0;
+        var skippedNoUrl = 0;
         if (!File.Exists(packPath) || (pack.FileLength > 0 && new FileInfo(packPath).Length != pack.FileLength))
         {
             progress?.Invoke($"下载整合包 {pack.FileName}…");
@@ -826,6 +832,7 @@ public sealed class CurseForgeClient
             {
                 if (!detailed.TryGetValue(manifestFileId, out var file) || string.IsNullOrWhiteSpace(file.DownloadUrl))
                 {
+                    skippedNoUrl++;
                     AppServices.Log($"CurseForge 整合包文件 {manifestFileId}（项目 {projectFileProjectId}）无法自动下载（作者已禁止第三方分发），请到 CurseForge 网页手动下载。");
                     continue;
                 }
@@ -839,11 +846,17 @@ public sealed class CurseForgeClient
                 });
             }
 
+            contentTotal = tasks.Count;
             if (tasks.Count > 0)
             {
                 progress?.Invoke($"下载整合包内容（{tasks.Count} 个文件）…");
                 var downloader = new Downloader("official", 4) { PercentRange = (0, 100) };
                 await downloader.RunAsync(tasks, "下载整合包内容", ct).ConfigureAwait(false);
+                contentFailed = tasks.Count(task => !File.Exists(task.Dest));
+                if (contentFailed > 0)
+                {
+                    AppServices.Log($"CurseForge 整合包内容有 {contentFailed}/{tasks.Count} 个文件下载失败。");
+                }
             }
 
             progress?.Invoke("解压整合包配置…");
@@ -869,9 +882,210 @@ public sealed class CurseForgeClient
             AppServices.Log("更新整合包模组数量失败：" + ex.Message);
         }
 
-        progress?.Invoke("CurseForge 整合包安装完成。");
+        // 内容文件一个都没下载成功：直接判失败，不要给出「安装完成」的假象。
+        if (contentTotal > 0 && contentFailed == contentTotal)
+        {
+            progress?.Invoke("整合包内容全部下载失败：请检查网络 / 代理后重试。");
+            AppServices.Log($"CurseForge 整合包安装失败：{contentTotal} 个文件全部下载失败（项目 {projectId}）。");
+            return false;
+        }
+
+        if (contentFailed > 0 || skippedNoUrl > 0)
+        {
+            progress?.Invoke($"CurseForge 整合包安装完成（{contentFailed} 个文件下载失败、{skippedNoUrl} 个需手动下载，详见日志）。");
+        }
+        else
+        {
+            progress?.Invoke("CurseForge 整合包安装完成。");
+        }
         AppServices.Log($"CurseForge 整合包安装完成：项目 {projectId} → {instanceDir}");
+
+        // 记录整合包来源（供「检查更新 / 一键更新」使用）：只有走完安装并返回成功才写入，
+        // 失败 / 取消路径不写；找不到对应实例时只记日志，不影响安装结果。
+        try
+        {
+            var instance = AppServices.Store.Instances.FirstOrDefault(item =>
+                string.Equals(BackupService.InstanceDir(AppServices.Store, item), instanceDir, StringComparison.OrdinalIgnoreCase));
+            if (instance is null)
+            {
+                AppServices.Log($"CurseForge 整合包安装完成，但没有找到版本目录对应的实例，未记录来源：{instanceDir}");
+            }
+            else
+            {
+                instance.ModpackSource = "curseforge";
+                instance.ModpackProjectId = projectId;
+                instance.ModpackVersionId = pack.Id.ToString(CultureInfo.InvariantCulture);
+                instance.ModpackVersionName = pack.FileName;
+                AppServices.Store.Save();
+                AppServices.Log($"已记录 CurseForge 整合包来源：{projectId} / {pack.Id}（{pack.FileName}）→「{instance.Name}」");
+            }
+        }
+        catch (Exception ex)
+        {
+            AppServices.Log("记录 CurseForge 整合包来源失败：" + ex.Message);
+        }
         return true;
+    }
+
+    /* ---------------- 本地整合包 zip 导入 ---------------- */
+
+    /// <summary>
+    /// 从本地 CurseForge 整合包 zip 安装到指定版本：读取包内 manifest.json 的 files[]，
+    /// 批量查询文件信息后并发下载到版本目录的 mods/，最后解压 overrides/。
+    /// 需要用户配置 CurseForge API Key；下载失败的条目计入 Failed，不向 UI 抛异常
+    ///（取消与其他异常都会转成中文 Error 文案并写日志）。
+    /// </summary>
+    public async Task<ModPackInstallResult> InstallFromZipAsync(
+        Store store,
+        Instance instance,
+        string zipPath,
+        Action<string>? progress = null,
+        CancellationToken ct = default)
+    {
+        var success = 0;
+        var failed = 0;
+        try
+        {
+            if (string.IsNullOrWhiteSpace(zipPath) || !File.Exists(zipPath))
+            {
+                return new ModPackInstallResult { Error = "找不到整合包文件。" };
+            }
+            if (!HasApiKey)
+            {
+                return new ModPackInstallResult { Error = "需要 CurseForge API Key：请到「设置 → 社区」填写后重试。" };
+            }
+
+            progress?.Invoke("读取整合包 manifest.json…");
+            ZipArchive archive;
+            try
+            {
+                archive = ZipFile.OpenRead(zipPath);
+            }
+            catch (Exception ex) when (ex is InvalidDataException or IOException)
+            {
+                return new ModPackInstallResult { Error = "无法打开整合包，不是有效的 zip 文件：" + ex.Message };
+            }
+
+            using (archive)
+            {
+                var manifestEntry = FindEntry(archive, "manifest.json");
+                if (manifestEntry is null)
+                {
+                    return new ModPackInstallResult { Error = "不是有效的 CurseForge 整合包：缺少 manifest.json。" };
+                }
+
+                ModpackManifest manifest;
+                try
+                {
+                    manifest = ReadManifest(manifestEntry);
+                }
+                catch (JsonException ex)
+                {
+                    AppServices.Log($"CurseForge 整合包 manifest.json 解析失败（{zipPath}）：{ex.Message}");
+                    return new ModPackInstallResult { Error = "manifest.json 解析失败：" + ex.Message };
+                }
+
+                if (manifest.Files.Count == 0)
+                {
+                    return new ModPackInstallResult { Error = "不是有效的 CurseForge 整合包：manifest.json 里没有文件。" };
+                }
+
+                // 落盘位置与 Modrinth 整合包安装保持一致：文件都放到版本目录的 mods/。
+                var instanceDir = LivelyCraft.ViewModels.PageUi.InstanceDir(store, instance);
+                Directory.CreateDirectory(instanceDir);
+                var modsDir = Path.Combine(instanceDir, "mods");
+                Directory.CreateDirectory(modsDir);
+
+                progress?.Invoke($"获取整合包文件信息（{manifest.Files.Count} 个文件）…");
+                var detailed = await GetFilesByIdAsync(
+                    manifest.Files.Select(item => item.FileId).ToList(), ct).ConfigureAwait(false);
+
+                var tasks = new List<DownloadTask>();
+                var skippedNoUrl = 0;
+                foreach (var (projectId, fileId) in manifest.Files)
+                {
+                    if (!detailed.TryGetValue(fileId, out var file) || string.IsNullOrWhiteSpace(file.DownloadUrl))
+                    {
+                        skippedNoUrl++;
+                        AppServices.Log($"CurseForge 整合包文件 {fileId}（项目 {projectId}）无法自动下载（作者已禁止第三方分发），请到 CurseForge 网页手动下载。");
+                        continue;
+                    }
+                    tasks.Add(new DownloadTask
+                    {
+                        Url = file.DownloadUrl,
+                        Dest = Path.Combine(modsDir, SanitizeFileName(file.FileName)),
+                        Sha1 = file.Sha1,
+                        Size = file.FileLength > 0 ? file.FileLength : null,
+                        Optional = true,
+                    });
+                }
+
+                // 拿不到下载地址的条目也按失败统计：它们最终不会出现在版本里，不能报「全部成功」。
+                failed = skippedNoUrl;
+                if (tasks.Count > 0)
+                {
+                    progress?.Invoke($"下载整合包内容（{tasks.Count} 个文件）…");
+                    var downloader = new Downloader("official", 4) { PercentRange = (0, 100) };
+                    await downloader.RunAsync(tasks, "下载整合包内容", ct).ConfigureAwait(false);
+
+                    var missing = tasks.Count(task => !File.Exists(task.Dest));
+                    success = tasks.Count - missing;
+                    failed += missing;
+                    if (missing > 0)
+                    {
+                        AppServices.Log($"CurseForge 整合包内容有 {missing}/{tasks.Count} 个文件下载失败（{zipPath}）。");
+                    }
+                }
+
+                progress?.Invoke("解压整合包覆盖文件…");
+                ExtractOverrides(archive, instanceDir, manifest.OverridesFolder);
+
+                // 复用现有计数口径：mods/ 下的 .jar 数量写回实例后保存配置。
+                try
+                {
+                    var modsDirFinal = Path.Combine(instanceDir, "mods");
+                    var count = Directory.Exists(modsDirFinal)
+                        ? Directory.EnumerateFiles(modsDirFinal, "*.jar").Count()
+                        : 0;
+                    instance.ModCount = count;
+                    store.Save();
+                }
+                catch (Exception ex)
+                {
+                    AppServices.Log("更新整合包模组数量失败：" + ex.Message);
+                }
+
+                // 有文件却一个都没落盘：明确报失败，避免界面给出「安装完成」的假象。
+                if (success == 0)
+                {
+                    AppServices.Log($"CurseForge 整合包安装失败：{manifest.Files.Count} 个文件全部下载失败（{zipPath}）。");
+                    return new ModPackInstallResult
+                    {
+                        Success = 0,
+                        Failed = failed,
+                        Error = "整合包内容全部下载失败：请检查网络 / 代理后重试。",
+                    };
+                }
+
+                progress?.Invoke("完成。");
+                AppServices.Log($"CurseForge 整合包导入完成：{Path.GetFileName(zipPath)} → {instanceDir}"
+                                + $"（成功 {success}，失败 {failed}）");
+
+                var error = failed == 0
+                    ? ""
+                    : $"{failed} 个整合包文件未能下载（可能是作者禁止第三方分发或网络问题），详见日志。";
+                return new ModPackInstallResult { Success = success, Failed = failed, Error = error };
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            return new ModPackInstallResult { Success = success, Failed = failed, Error = "已取消。" };
+        }
+        catch (Exception ex)
+        {
+            AppServices.Log($"CurseForge 整合包导入失败（{zipPath}）：{ex.Message}");
+            return new ModPackInstallResult { Success = success, Failed = failed, Error = "整合包安装失败：" + ex.Message };
+        }
     }
 
     private static ModpackManifest ReadManifest(ZipArchiveEntry entry)

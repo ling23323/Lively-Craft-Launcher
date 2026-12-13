@@ -48,9 +48,30 @@ public static class AccountTokens
             catch (Exception ex)
             {
                 AppServices.Log("读取账户令牌失败：" + ex.Message);
+                // 读取失败时必须先备份原文件：否则后续任何 Set / Remove 触发的 Save 都会用空缓存
+                // 覆盖 auth.json，把其它账户仍然有效的令牌一起清掉。
+                TryBackupCorruptFile();
                 _cache = new();
             }
             return _cache;
+        }
+    }
+
+    /// <summary>读取失败时把原 auth.json 复制成带时间戳的备份，返回备份路径；失败返回 null（只记日志）。</summary>
+    private static string? TryBackupCorruptFile()
+    {
+        try
+        {
+            if (!File.Exists(Paths.AuthFile)) return null;
+            var backup = $"{Paths.AuthFile}.corrupt-{DateTime.Now:yyyyMMdd-HHmmss}.bak";
+            File.Copy(Paths.AuthFile, backup, overwrite: true);
+            AppServices.Log("账户令牌文件读取失败，已备份到：" + backup);
+            return backup;
+        }
+        catch (Exception ex)
+        {
+            AppServices.Log("备份账户令牌文件失败：" + ex.Message);
+            return null;
         }
     }
 

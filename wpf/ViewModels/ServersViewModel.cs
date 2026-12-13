@@ -15,7 +15,13 @@ public sealed class ServerRow : PageVmBase
     {
         Entry = entry;
         InstanceOptions = instances ?? Array.Empty<Instance>();
+        // 记录已保存的版本绑定：视图的 SelectionChanged 在列表填充 / 选项刷新时也会触发，
+        // 用它与当前值比较，只有用户真的改了才写盘。
+        SyncedInstanceId = entry.InstanceId;
     }
+
+    /// <summary>上一次已落盘的 InstanceId（用于过滤绑定初始化引起的 SelectionChanged）。</summary>
+    public string? SyncedInstanceId { get; set; }
 
     public ServerEntry Entry { get; }
 
@@ -548,6 +554,10 @@ public sealed class ServersViewModel : PageVmBase
 
     public void SaveServerVersion(ServerRow row)
     {
+        // 没变化就不写盘：否则打开服务器页时，每行 Selector 初始化都会触发一次整份配置保存，
+        // 并凭空弹出「已设置…」的状态文案。
+        if (string.Equals(row.SyncedInstanceId, row.Entry.InstanceId, StringComparison.Ordinal)) return;
+        row.SyncedInstanceId = row.Entry.InstanceId;
         _store.Save();
         StatusText = string.IsNullOrWhiteSpace(row.Entry.InstanceId)
             ? "已改为使用启动器当前版本。"

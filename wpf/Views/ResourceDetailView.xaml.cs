@@ -271,12 +271,15 @@ public partial class ResourceDetailView : UserControl
         bool ok;
         if (string.Equals(_kind, "modpack", StringComparison.OrdinalIgnoreCase))
         {
+            // 进度回调来自后台线程：用 BeginInvoke 而不是 Invoke，避免下载线程同步等待 UI 线程
+            // （UI 忙时会把下载卡住，Dispatcher 关闭时还会抛异常）。
             ok = IsCurseForge
                 ? await AppServices.CurseForge.InstallAsync(
                     _project.Id, "modpack", instanceDir, _instance.Version, null,
-                    version.VersionId, text => Dispatcher.Invoke(() => StatusText.Text = text))
+                    version.VersionId, text => { Dispatcher.BeginInvoke(new Action(() => StatusText.Text = text)); })
                 : await AppServices.Modrinth.InstallModpackAsync(
-                    _store, _instance, _project.Id, version, text => Dispatcher.Invoke(() => StatusText.Text = text));
+                    _store, _instance, _project.Id, version,
+                    text => { Dispatcher.BeginInvoke(new Action(() => StatusText.Text = text)); });
         }
         else
         {

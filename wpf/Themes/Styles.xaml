@@ -97,7 +97,8 @@
         <Setter Property="Foreground" Value="White" />
         <Setter Property="Effect">
             <Setter.Value>
-                <DropShadowEffect BlurRadius="18" ShadowDepth="5" Direction="270" Color="#55EF5F86" Opacity="0.6" />
+                <!-- 中性投影：强调色切到蓝 / 绿 / 橙时不再残留粉光 -->
+                <DropShadowEffect BlurRadius="18" ShadowDepth="5" Direction="270" Color="#33000000" Opacity="0.6" />
             </Setter.Value>
         </Setter>
     </Style>

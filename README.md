@@ -31,9 +31,14 @@ wpf/
 scripts/
   wpf-shot.ps1            运行应用并截图（支持子页面 / 对话框 / 指定窗口标题）
   verify-pages.ps1        逐页启动冒烟，检查窗口与 stderr
+  run-checks.ps1          运行无依赖自检（NBT / 路径安全 / 下载源映射 / servers.dat）
+tests/
+  LivelyCraft.Checks/     控制台自检程序（引用构建产物，无第三方包，失败返回非 0 退出码）
 docs/
   ARCHITECTURE.md         进程模型、数据流、启动链路
-  VERIFICATION.md         0.30.0 构建 / 冒烟 / 网络 / 功能 / 安全验证记录
+  VERIFICATION.md         构建 / 冒烟 / 网络 / 功能 / 安全验证记录（含 0.92.0）
+  CODE-REVIEW-0.89.md     0.89.0 全项目检查报告（已修复项、验证与后续建议）
+  FEATURE-GAP-2026-12.md  与主流启动器的功能对照、缺口与后续优先级
   ROADMAP.md              与成熟启动器的功能对标与后续优先级
   WPF-CORE-CONTRACT.md    WPF 迁移期的接口契约（已归档，仅作历史参考）
 LICENSE                   GPL-3.0 许可证全文
@@ -50,20 +55,21 @@ build/icon.png           图标设计源文件
 
 ```powershell
 # 构建
-D:\dotnet-sdk\dotnet.exe build wpf\LivelyCraft.csproj -c Release
+dotnet build wpf\LivelyCraft.csproj -c Release
 wpf\bin\Release\net10.0-windows\LivelyCraftLauncher.exe
 
-# 发布单文件（框架依赖，约 1.0 MB）
-D:\dotnet-sdk\dotnet.exe publish wpf\LivelyCraft.csproj -c Release -r win-x64 --self-contained false -p:PublishSingleFile=true -o dist-wpf
+# 发布单文件（框架依赖）
+dotnet publish wpf\LivelyCraft.csproj -c Release -r win-x64 --self-contained false -p:PublishSingleFile=true -o dist-wpf
 
-# 页面冒烟 / 截图
+# 页面冒烟 / 截图 / 逻辑自检
 powershell -ExecutionPolicy Bypass -File scripts\verify-pages.ps1
 powershell -ExecutionPolicy Bypass -File scripts\wpf-shot.ps1 -Out wpf-home.png -Page home
+powershell -ExecutionPolicy Bypass -File scripts\run-checks.ps1
 ```
 
-数据目录默认为**便携模式**：`<exe 所在目录>\data`；目录不可写时回退 `%APPDATA%\LivelyCraftLauncher`，
+数据目录默认为**便携模式**：`<exe 所在目录>\LCL`（旧版 `data` 会自动迁移）；目录不可写时回退 `%APPDATA%\LivelyCraftLauncher`，
 也可用环境变量 `LCL_DATA_DIR` 覆盖。首次以便携模式启动会自动迁移旧的 `launcher.json`。
-游戏目录默认 `<数据目录>\.minecraft`，可在设置或实例页修改（支持多游戏目录）。
+游戏目录默认 `<exe 所在目录>\.minecraft`（与 `LCL` 同级），可在设置或实例页修改（支持多游戏目录）。
 
 ## 已实现
 
@@ -87,7 +93,7 @@ powershell -ExecutionPolicy Bypass -File scripts\wpf-shot.ps1 -Out wpf-home.png 
   自定义信息（窗口标题与状态栏）、`--width/--height` 与 `${resolution_width}` 占位符。
 - 日志：stdout/stderr 实时转发；退出时写 `logs/latest.log`；**日志查看器**可查看启动器日志 / 最新游戏日志 / 自检 / 最近崩溃。
 - 崩溃分析：退出码、崩溃报告、模组缺失、Java 版本、内存、OpenGL 等规则识别，崩溃窗口可导出报告。
-- 状态栏动态显示检测到的 Java 与真实版本号（当前 0.30.0）。
+- 状态栏动态显示检测到的 Java 与真实版本号。
 
 ### 游戏与联机
 - 顶部导航：主页 / 实例 / 下载 / 账户 / 设置；主页提供 单人存档 / 服务器列表 / 联机 / 多开 / 开服 入口（可在 设置 → 外观 → 主页入口 隐藏），右下角「启动游戏」卡片可直接选择要启动的实例 / 版本，
@@ -95,7 +101,10 @@ powershell -ExecutionPolicy Bypass -File scripts\wpf-shot.ps1 -Out wpf-home.png 
 - 单人存档：**扫描所有版本 / 实例的存档**（含游戏根目录），显示所属实例，支持进入 / 隐藏 / 取消隐藏 /
   **备份 zip / 导入 zip / 删除 / 打开目录 / 大小统计**。
 - 局域网世界扫描（SLP 广播）并一键加入；联机地址直连。
-- 公网隧道接入层：选择 FRP / VoxLink / 陶瓦 可执行文件与参数模板，由启动器启动并转发日志（程序与服务器需自备）。
+- 公网隧道接入层：选择 FRP / VoxLink / 陶瓦 可执行文件与参数模板，由启动器启动并转发日志（FRP / VoxLink 自备）。
+- 陶瓦（Terracotta）模块一键下载：联机页「下载陶瓦模块」自动从 GitHub 下载 / 解压 Windows 版并填好程序路径（支持镜像回退与手动下载提示），已安装时显示「重新下载」。
+- 第三方账户全局拖拽登录：任意页面拖入 authlib-injector 的 JSON / 文本 / 链接即可拉起第三方登录并预填认证服务器。
+- 拖拽整合包支持 CurseForge `.zip`（需在「设置 → 社区」填 API Key），与 `.mrpack` 一起按内容自动识别。
 - 开服：下载服务端、写 EULA / 端口 / 白名单 / OP、启动并展示控制台，支持指令、异常自动重启、世界定时备份。
 - 多开：勾选多个账户并发启动。
 
@@ -130,17 +139,21 @@ powershell -ExecutionPolicy Bypass -File scripts\wpf-shot.ps1 -Out wpf-home.png 
 - 数据目录、主题 / 强调色 / 背景图、Java 自动下载（8 / 17 / 21 / 25）与**手动导入本地 Java**。
 - 拖拽导入：`.jar` 进当前实例 mods；`.mrpack` / CurseForge 整合包走整合包安装。
 - 模组管理：启用 / 禁用 / 删除 / 冲突检测（重复模组、缺失前置、损坏文件）。
+- 0.92.0：整合包安装记录来源并支持「检查更新 / 一键更新」（更新前自动备份）；版本设置 → Mod 管理新增搜索与批量启用 / 禁用 / 删除；设置 → 账户补充 Azure 应用注册要求与登录错误提示，并实时显示客户端 ID 状态。 **Paper / Purpur 插件服核心**（自动取最新构建、校验、按核心切换）；版本设置新增 **CFPA 模组汉化包一键安装**（MD5 校验 + 自动启用 + API 限流回退）；设置页新增 **Java 下载（8/17/21/25）与 Java 目录**、关于页 **游玩统计**（本周时长跨周自动清零）；备份页新增 **退出游戏自动备份**（保留 1/3/5/10 份）；JVM 预设新增 **Aikar 性能参数**。
+- 0.90.0：账户头像改为显示皮肤头颅（远程皮肤后台缓存）；联机页新增「下载陶瓦模块」并自动配置；第三方账户支持全局拖拽登录；拖拽整合包支持 CurseForge zip；版本列表与开服运行选项布局优化。
+- 0.89.0（全项目检查与修复）：NBT `IntArray` / `LongArray` 写入补回长度前缀（此前改存档游戏规则会写坏 level.dat）；`servers.dat`、账户令牌、原版版本 JSON 改为「先备份 / 原子写」；自更新与 authlib-injector 增加校验（清单必须带 sha256、jar 校验 ZIP 头与大小）；Java 检测、头像解码、整合包哈希移出 UI 线程，版本列表启用分组虚拟化；恢复「设置 → 社区」入口，F5 刷新真正生效，崩溃报告在已有弹窗时不再丢失。详见 [CHANGELOG](CHANGELOG.md)。
 
-## 尚在完善（详见 [功能路线图](docs/ROADMAP.md)）
+## 尚在完善（详见 [功能对照与缺口分析](docs/FEATURE-GAP-2026-12.md) 与 [功能路线图](docs/ROADMAP.md)）
 
 - **多语言界面**：UI 文案目前为中文；游戏内 `lang` 已跟随系统写入。
+- **整合包更新**：还没有「检测已装整合包的新版本并一键更新」（安装 / 导出 / 克隆已可用）。
+- **Mod 批量管理**：单个启用 / 禁用已可用，批量选择与批量启停未做。
+- **给已有实例更换加载器**：目前加载器在新建版本时选择，暂不支持给已装版本追加 / 更换。
+- **导入其它启动器实例**：仅支持扫描 `.minecraft`，PCL / HMCL / Prism 的实例目录尚未解析。
+- **资源包 / 光影本地管理与更新**：内容页目前只管理 Mod。
+- **皮肤 / 披风上传**：需要 Microsoft 授权范围；当前支持本地皮肤与头颅预览。
 - **启动器自动更新**：需要正式发布地址与签名渠道。
-- **资源项目详情 / 版本选择**：当前按「最新兼容文件」安装；依赖弹窗已可用。
-- **本地内容批量管理**：批量选择、搜索与批量启用 / 禁用未做（单个操作已可用）。
-- **整合包导出 `.mrpack` / 整合包开服**：现有实例导出 / 克隆与「原版开服」。
-- **CurseForge 完整链路**：需要用户 API Key；分类映射与真实 Key 的端到端流程仍待补全。
-- **皮肤 / 披风上传**：需要 Microsoft 授权范围；当前支持本地皮肤与 2D 预览。
-- **房间码联机**：需要托管中转服务；当前为「第三方隧道程序 + 参数模板」接入层。
+- **房间码联机**：需要托管中转服务；当前为「第三方隧道程序 + 参数模板」接入层（陶瓦模块可一键下载，房间本身仍由陶瓦 / 公共节点中转）。
 - **亚克力 / Mica 背景**：需要 DWM 原生 API。
 - 游戏窗口标题：Minecraft 本体不提供自定义窗口标题参数，设置项已标注不生效。
 

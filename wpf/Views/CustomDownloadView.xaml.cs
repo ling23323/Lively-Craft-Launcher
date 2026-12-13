@@ -19,6 +19,12 @@ public partial class CustomDownloadView : UserControl
     {
         InitializeComponent();
         DirBox.Text = Path.Combine(Paths.Root, "MyDownload");
+        // 卡片被关掉（Esc / 点遮罩 / 切页）后必须取消下载：否则后台会继续写盘到结束，
+        // 用户既看不到进度也没有取消入口。
+        Unloaded += (_, _) =>
+        {
+            try { _cts?.Cancel(); } catch (ObjectDisposedException) { /* 已完成 */ }
+        };
     }
 
     private void Browse_Click(object sender, RoutedEventArgs e)

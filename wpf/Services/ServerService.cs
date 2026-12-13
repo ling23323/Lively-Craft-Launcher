@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.IO;
 using System.IO.Compression;
+using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using LivelyCraft.Models;
@@ -75,22 +76,48 @@ public sealed class ServerService
     /// <summary>
     /// 部署服务端到 <c>servers/&lt;版本名&gt;</c>。只有 <paramref name="acceptEula"/> 为 true
     /// （界面上已明确同意 EULA）时才会写 eula.txt；已有 eula=true 的旧目录照常可用。
+    /// <paramref name="core"/> 是服务端核心：vanilla（原版）/ paper / purpur（插件服）。
+    /// 原版仍走 Mojang 版本 JSON 的 downloads.server；插件服从 PaperMC / Purpur 的公开 API 解析最新构建。
     /// </summary>
     public async Task<(bool Ok, string Message)> DeployAsync(
         Instance instance, int port, string downloadSource, IProgress<string>? progress = null,
-        bool acceptEula = false, CancellationToken ct = default)
+        bool acceptEula = false, CancellationToken ct = default, string core = "vanilla")
     {
         try
         {
-            progress?.Report("读取版本信息…");
-            var mojang = new MojangClient(downloadSource, Paths.MetaDir);
-            var json = await mojang.GetVersionJsonAsync(instance.Version, ct).ConfigureAwait(false);
-            var server = json.Downloads?.Server;
-            if (server is null || string.IsNullOrWhiteSpace(server.Url))
+            var normalizedCore = ServerCoreService.Normalize(core);
+            var pluginCore = normalizedCore != "vanilla";
+            var label = ServerCoreService.LabelOf(normalizedCore);
+
+            // 服务端 jar 的来源与校验值：原版来自 Mojang 版本 JSON，插件服来自 Paper / Purpur 的公开 API。
+            string url;
+            string? sha1 = null;
+            long? size = null;
+            VersionJson? json = null;
+            ServerCoreDownload? coreInfo = null;
+
+            if (pluginCore)
             {
-                return (false, $"版本 {instance.Version} 没有服务端文件（可能只提供客户端）。");
+                progress?.Report($"解析 {ServerCoreService.KindOf(normalizedCore)} 服务端构建…");
+                coreInfo = await ServerCoreService.ResolveAsync(normalizedCore, instance.Version, ct).ConfigureAwait(false);
+                if (!string.IsNullOrWhiteSpace(coreInfo.Error)) return (false, coreInfo.Error!);
+                url = coreInfo.Url;
+                label = coreInfo.Label;
             }
-            var url = server.Url;
+            else
+            {
+                progress?.Report("读取版本信息…");
+                var mojang = new MojangClient(downloadSource, Paths.MetaDir);
+                json = await mojang.GetVersionJsonAsync(instance.Version, ct).ConfigureAwait(false);
+                var server = json.Downloads?.Server;
+                if (server is null || string.IsNullOrWhiteSpace(server.Url))
+                {
+                    return (false, $"版本 {instance.Version} 没有服务端文件（可能只提供客户端）。");
+                }
+                url = server.Url;
+                sha1 = server.Sha1;
+                size = server.Size;
+            }
 
             var dir = Path.Combine(Paths.Root, "servers", SafeName(instance.Name));
             Directory.CreateDirectory(dir);
@@ -103,11 +130,21 @@ public sealed class ServerService
             if (acceptEula) File.WriteAllText(eula, "eula=true\n");
 
             // 记下该版本要求的 Java 主版本，启动时据此挑选 Java。
-            _requiredJavaMajor = JavaService.RequiredMajor(instance.Version, json.JavaVersion?.MajorVersion);
+            // 插件服没有 Mojang 版本 JSON（json 为 null），按 MC 版本号推断（Paper / Purpur 要求 Java 21+）。
+            _requiredJavaMajor = JavaService.RequiredMajor(instance.Version, json?.JavaVersion?.MajorVersion);
 
             progress?.Report("检查服务端 jar…");
             var jar = Path.Combine(dir, "server.jar");
-            if (!IsServerJarValid(jar, server.Sha1))
+            if (pluginCore)
+            {
+                // 标记文件记录上次部署的核心 / 构建 / 校验值：构建没变且 jar 校验通过时跳过重复下载。
+                var marker = Path.Combine(dir, "server-core.json");
+                var error = await EnsurePluginJarAsync(
+                    jar, marker, normalizedCore, instance.Version, label, coreInfo!,
+                    downloadSource, progress, ct).ConfigureAwait(false);
+                if (error is not null) return (false, error);
+            }
+            else if (!IsServerJarValid(jar, sha1))
             {
                 // 已存在的 jar 可能不完整或 SHA1 不符：先删掉，避免下载器按大小跳过。
                 try
@@ -124,7 +161,7 @@ public sealed class ServerService
                     OnProgress = p => progress?.Report($"下载服务端 jar… {p.Percent:0}%"),
                 };
                 await downloader.RunAsync(
-                    new[] { new DownloadTask { Url = url, Dest = jar, Sha1 = server.Sha1, Size = server.Size } },
+                    new[] { new DownloadTask { Url = url, Dest = jar, Sha1 = sha1, Size = size } },
                     "下载服务端 jar…",
                     ct).ConfigureAwait(false);
             }
@@ -142,11 +179,202 @@ public sealed class ServerService
             }
             CurrentDir = dir;
             progress?.Report("部署完成");
+            if (pluginCore)
+            {
+                // 返回消息里带核心 / 构建号，界面部署完成后可以直接展示给用户。
+                var message = $"服务端部署完成：{label}";
+                AppServices.Log($"{message}（{dir}）");
+                return (true, message);
+            }
             return (true, dir);
         }
         catch (Exception ex)
         {
             return (false, "部署失败：" + ex.Message);
+        }
+    }
+
+    /// <summary>
+    /// 确保插件服 server.jar 已就绪：标记与校验都匹配时跳过；否则先下到临时文件、校验 SHA-256
+    /// （Purpur 只有 MD5）后再覆盖 server.jar，并写入 server-core.json。
+    /// 返回 null 表示成功，否则是可直接展示的中文错误。
+    /// </summary>
+    private async Task<string?> EnsurePluginJarAsync(
+        string jar, string markerPath, string core, string mcVersion, string label,
+        ServerCoreDownload info, string downloadSource, IProgress<string>? progress, CancellationToken ct)
+    {
+        if (IsPluginJarCurrent(jar, markerPath, core, mcVersion, info))
+        {
+            progress?.Report($"服务端 jar 已是最新（{label}），跳过下载");
+            return null;
+        }
+
+        // 先下到同目录的临时文件：校验通过才覆盖，失败不会留下半截 server.jar。
+        var temp = jar + ".download";
+        TryDeleteFile(temp);
+        progress?.Report($"下载 {label} 服务端 jar…");
+        var downloader = new Downloader(downloadSource)
+        {
+            OnProgress = p => progress?.Report($"下载 {label} 服务端 jar… {p.Percent:0}%"),
+        };
+        await downloader.RunAsync(
+            new[] { new DownloadTask { Url = info.Url, Dest = temp, Sha1 = info.Sha1, Size = info.Size } },
+            $"下载 {label} 服务端 jar…",
+            ct).ConfigureAwait(false);
+
+        var error = VerifyPluginJar(temp, info);
+        if (error is not null)
+        {
+            TryDeleteFile(temp);
+            return error;
+        }
+
+        try
+        {
+            File.Move(temp, jar, overwrite: true);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            TryDeleteFile(temp);
+            return "服务端 jar 写入失败（可能被正在运行的服务端占用）：" + ex.Message;
+        }
+
+        WritePluginMarker(markerPath, core, mcVersion, info);
+        return null;
+    }
+
+    /// <summary>
+    /// 已部署的插件服 jar 是否仍匹配本次请求：标记文件记录的核心 / 版本 / 构建标签一致，
+    /// 且 jar 大于 1 MB、SHA-256（没有时用 MD5）比对通过时视为最新，可跳过下载。
+    /// </summary>
+    private static bool IsPluginJarCurrent(
+        string jar, string markerPath, string core, string mcVersion, ServerCoreDownload info)
+    {
+        try
+        {
+            if (!File.Exists(jar) || new FileInfo(jar).Length <= 1024 * 1024) return false;
+            var marker = ReadPluginMarker(markerPath);
+            if (marker is null) return false;
+            if (!string.Equals((string?)marker["core"], core, StringComparison.OrdinalIgnoreCase)) return false;
+            if (!string.Equals((string?)marker["mcVersion"], mcVersion, StringComparison.OrdinalIgnoreCase)) return false;
+            // 构建号 / 渠道写在 label 里：作者发布新构建时标签变化，自动重新下载。
+            if (!string.Equals((string?)marker["label"], info.Label, StringComparison.Ordinal)) return false;
+            if (!string.IsNullOrWhiteSpace(info.Sha256))
+            {
+                return string.Equals((string?)marker["sha256"], info.Sha256, StringComparison.OrdinalIgnoreCase)
+                    && string.Equals(Sha256OfFile(jar), info.Sha256, StringComparison.OrdinalIgnoreCase);
+            }
+            if (!string.IsNullOrWhiteSpace(info.Md5))
+            {
+                return string.Equals((string?)marker["md5"], info.Md5, StringComparison.OrdinalIgnoreCase)
+                    && string.Equals(Md5OfFile(jar), info.Md5, StringComparison.OrdinalIgnoreCase);
+            }
+            return info.Size is > 0 && new FileInfo(jar).Length == info.Size;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return false;
+        }
+    }
+
+    /// <summary>校验下载完成的插件服 jar：优先 SHA-256，其次 Purpur 的 MD5；返回 null 表示通过。</summary>
+    private static string? VerifyPluginJar(string path, ServerCoreDownload info)
+    {
+        if (!string.IsNullOrWhiteSpace(info.Sha256))
+        {
+            var actual = Sha256OfFile(path);
+            if (!string.Equals(actual, info.Sha256, StringComparison.OrdinalIgnoreCase))
+            {
+                return $"服务端 jar 的 SHA-256 校验失败（期望 {info.Sha256}，实际 {actual ?? "读取失败"}），已删除临时文件，请重新部署。";
+            }
+            return null;
+        }
+        if (!string.IsNullOrWhiteSpace(info.Md5))
+        {
+            var actual = Md5OfFile(path);
+            if (!string.Equals(actual, info.Md5, StringComparison.OrdinalIgnoreCase))
+            {
+                return $"服务端 jar 的 MD5 校验失败（期望 {info.Md5}，实际 {actual ?? "读取失败"}），已删除临时文件，请重新部署。";
+            }
+            return null;
+        }
+        // Paper / Purpur 都会提供校验值；万一没有，只能信任下载器（下载时已按 Size 校验过大小）。
+        return null;
+    }
+
+    /// <summary>读取 server-core.json 标记；文件缺失 / 内容损坏时返回 null（按「未标记」处理，重新下载）。</summary>
+    private static JsonObject? ReadPluginMarker(string path)
+    {
+        try
+        {
+            if (!File.Exists(path)) return null;
+            return JsonNode.Parse(File.ReadAllText(path)) as JsonObject;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>写入本次部署的核心标记（失败只影响下次能否跳过下载，不影响本次部署结果）。</summary>
+    private static void WritePluginMarker(string path, string core, string mcVersion, ServerCoreDownload info)
+    {
+        try
+        {
+            var marker = new JsonObject
+            {
+                ["core"] = core,
+                ["mcVersion"] = mcVersion,
+                ["label"] = info.Label,
+                ["sha256"] = info.Sha256,
+                ["md5"] = info.Md5,
+            };
+            File.WriteAllText(path, marker.ToJsonString(JsonOptions));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            /* 标记只用于跳过重复下载，写不进去下次重下即可 */
+        }
+    }
+
+    /// <summary>计算文件的 SHA-256（小写十六进制）；读取失败时返回 null。</summary>
+    private static string? Sha256OfFile(string path)
+    {
+        try
+        {
+            using var stream = File.OpenRead(path);
+            return Convert.ToHexString(SHA256.HashData(stream)).ToLowerInvariant();
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>计算文件的 MD5（Purpur 只提供 MD5）；读取失败时返回 null。</summary>
+    private static string? Md5OfFile(string path)
+    {
+        try
+        {
+            using var stream = File.OpenRead(path);
+            return Convert.ToHexString(MD5.HashData(stream)).ToLowerInvariant();
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>删除文件并忽略「不存在 / 被占用」等异常（临时文件清理用）。</summary>
+    private static void TryDeleteFile(string path)
+    {
+        try
+        {
+            if (File.Exists(path)) File.Delete(path);
+        }
+        catch
+        {
+            /* 删不掉时下次部署会重新覆盖 */
         }
     }
 
@@ -309,7 +537,11 @@ public sealed class ServerService
         }
     }
 
-    public void Stop()
+    /// <summary>
+    /// 异步停止服务端：先通过控制台 stop 让服务端自己保存世界并退出，5 秒还没退出再强杀整个进程树。
+    /// UI 线程必须 await 本方法，不要用同步版 <see cref="Stop"/>。
+    /// </summary>
+    public async Task StopAsync()
     {
         Interlocked.Exchange(ref _stopRequested, 1);
         // 取消还在等待中的自动重启。
@@ -321,14 +553,22 @@ public sealed class ServerService
             {
                 try
                 {
-                    process.StandardInput.WriteLine("stop");
-                    process.StandardInput.Flush();
+                    await process.StandardInput.WriteLineAsync("stop").ConfigureAwait(false);
+                    await process.StandardInput.FlushAsync().ConfigureAwait(false);
                 }
                 catch
                 {
                     /* 没有 stdin 时直接结束 */
                 }
-                if (!process.WaitForExit(5000)) process.Kill(true);
+                using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+                try
+                {
+                    await process.WaitForExitAsync(timeout.Token).ConfigureAwait(false);
+                }
+                catch (OperationCanceledException)
+                {
+                    if (!process.HasExited) process.Kill(entireProcessTree: true);
+                }
             }
         }
         catch
@@ -336,6 +576,13 @@ public sealed class ServerService
             /* ignore */
         }
     }
+
+    /// <summary>
+    /// 同步停止（保留旧签名给现有调用点）：内部复用 <see cref="StopAsync"/>。
+    /// 只允许在非 UI 线程调用——在 UI 线程上 <c>GetAwaiter().GetResult()</c> 会死等最长 5 秒以上，
+    /// UI 调用方应改为 await <see cref="StopAsync"/>。
+    /// </summary>
+    public void Stop() => StopAsync().GetAwaiter().GetResult();
 
     /// <summary>
     /// 把服务器目录下的 world / world_nether / world_the_end 打包到

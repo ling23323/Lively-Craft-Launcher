@@ -19,9 +19,7 @@ if (-not (Test-Path $Exe)) { throw "找不到启动器：$Exe（请先构建 wpf
 $ShotsDir = Join-Path $RepoRoot "shots"
 New-Item -ItemType Directory -Force -Path $ShotsDir | Out-Null
 
-# 关闭上次残留实例，避免截到旧窗口
-Get-Process -Name 'LivelyCraftLauncher' -ErrorAction SilentlyContinue | Stop-Process -Force
-Start-Sleep -Milliseconds 400
+# 数据目录可能不存在：先创建目录（不按进程名强杀旧实例，避免误杀用户打开的启动器）
 New-Item -ItemType Directory -Force -Path $DataDir | Out-Null
 
 $env:LCL_DATA_DIR = $DataDir
@@ -34,7 +32,8 @@ $outFile = Join-Path $env:TEMP "wpf-shot.out"
 Remove-Item $errFile -ErrorAction SilentlyContinue
 Remove-Item $outFile -ErrorAction SilentlyContinue
 # 输出重定向到文件，避免子进程继承控制台句柄导致调用方一直等待
-Start-Process -FilePath $Exe -RedirectStandardError $errFile -RedirectStandardOutput $outFile | Out-Null
+# -PassThru 记录 PID：结束时只结束本脚本启动的进程
+$proc = Start-Process -FilePath $Exe -RedirectStandardError $errFile -RedirectStandardOutput $outFile -PassThru
 Start-Sleep -Seconds $WaitSeconds
 
 Add-Type -AssemblyName System.Drawing
@@ -91,10 +90,11 @@ if ($WindowTitle) {
         $handle = [WpfCapture]::FindByTitle("Lively Craft Launcher")
     }
     if ($handle -eq [IntPtr]::Zero) {
-        $proc = Get-Process -Name 'LivelyCraftLauncher' -ErrorAction SilentlyContinue |
+        # 只认本脚本启动的 PID，避免把用户手动打开的窗口当成目标
+        $proc = Get-Process -Id $proc.Id -ErrorAction SilentlyContinue |
             Where-Object { $_.MainWindowHandle -ne 0 } | Select-Object -First 1
         if (-not $proc) {
-            $err = if (Test-Path $errFile) { Get-Content $errFile -Raw } else { "" }
+            $err = if (Test-Path $errFile) { Get-Content $errFile -Raw -Encoding utf8 } else { "" }
             throw "窗口未启动。stderr: $err"
         }
         $handle = $proc.MainWindowHandle
@@ -122,6 +122,8 @@ $target = Join-Path $shotsDir $Out
 $bmp.Save($target, [System.Drawing.Imaging.ImageFormat]::Png)
 $bmp.Dispose()
 
-# 截完就关闭应用，避免残留进程影响下一张截图
-Get-Process -Name 'LivelyCraftLauncher' -ErrorAction SilentlyContinue | Stop-Process -Force
+# 截完就关闭本脚本启动的应用，避免残留进程影响下一张截图
+if ($proc) { Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue }
+# 等进程退出释放单实例互斥锁，避免连续截图时下一次启动被判定为重复实例
+Start-Sleep -Milliseconds 400
 Write-Output "saved $target (${w}x${h})"

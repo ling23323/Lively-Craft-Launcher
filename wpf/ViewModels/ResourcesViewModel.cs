@@ -192,6 +192,26 @@ public sealed class ResourcesViewModel : PageVmBase
     public const string SourceModrinth = "Modrinth";
 
     private static readonly string[] CommonVersions = { "1.20.1", "1.21.1", "1.21.4", "1.21.11" };
+    private readonly List<string> _manifestVersions = new();
+
+    /// <summary>把版本清单中的全部游戏版本加入筛选下拉，避免只显示少量常用版本。</summary>
+    private async Task LoadManifestVersionsAsync()
+    {
+        try
+        {
+            var versions = await AppServices.Launcher.GetVersionsAsync("all").ConfigureAwait(true);
+            _manifestVersions.Clear();
+            foreach (var version in versions)
+            {
+                if (!string.IsNullOrWhiteSpace(version.Id)) _manifestVersions.Add(version.Id);
+            }
+            if (_manifestVersions.Count > 0) RebuildVersionOptions();
+        }
+        catch (Exception ex)
+        {
+            AppServices.Log("加载资源页版本列表失败：" + ex.Message);
+        }
+    }
 
     private readonly Store _store;
     /// <summary>安装互斥：同一时间只允许一个资源安装，避免并发写同一版本。</summary>
@@ -215,6 +235,7 @@ public sealed class ResourcesViewModel : PageVmBase
     {
         _store = store;
         _sub = string.IsNullOrWhiteSpace(sub) ? "mod" : sub;
+        _ = LoadManifestVersionsAsync();
         Kind = _sub switch
         {
             "modpack" => "modpack",
@@ -500,6 +521,7 @@ public sealed class ResourcesViewModel : PageVmBase
         Add(_store.ActiveInstance?.Version);
         Add(_selectedInstance?.Version);
         foreach (var version in CommonVersions) Add(version);
+        foreach (var version in _manifestVersions) Add(version);
 
         VersionOptions.Clear();
         VersionOptions.Add(VersionAllLabel);

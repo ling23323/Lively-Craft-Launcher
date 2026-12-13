@@ -45,18 +45,18 @@ $pages = @(
 
 New-Item -ItemType Directory -Force -Path $DataDir | Out-Null
 $results = @()
+# 只结束本脚本启动的进程：不按进程名强杀，避免误杀用户手动打开的启动器
 foreach ($item in $pages) {
-    Get-Process -Name 'LivelyCraftLauncher' -ErrorAction SilentlyContinue | Stop-Process -Force
-    Start-Sleep -Milliseconds 300
     $env:LCL_DATA_DIR = $DataDir
     $env:LCL_START_PAGE = $item.Page
     if ($item.Sub) { $env:LCL_START_SUB = $item.Sub } else { Remove-Item Env:LCL_START_SUB -ErrorAction SilentlyContinue }
     $errFile = Join-Path $env:TEMP ("verify-" + $item.Page + "-" + $item.Sub + ".err")
     Remove-Item $errFile -ErrorAction SilentlyContinue
-    Start-Process -FilePath $Exe -RedirectStandardError $errFile | Out-Null
+    # -PassThru 记录 PID：结束时只结束本次启动的进程
+    $launcher = Start-Process -FilePath $Exe -RedirectStandardError $errFile -PassThru
     Start-Sleep -Seconds 5
-    $proc = Get-Process -Name 'LivelyCraftLauncher' -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowHandle -ne 0 } | Select-Object -First 1
-    $errText = if (Test-Path $errFile) { (Get-Content $errFile -Raw) } else { "" }
+    $proc = Get-Process -Id $launcher.Id -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowHandle -ne 0 } | Select-Object -First 1
+    $errText = if (Test-Path $errFile) { (Get-Content $errFile -Raw -Encoding utf8) } else { "" }
     $ok = [bool]$proc
     $results += [pscustomobject]@{
         Page = $item.Page
@@ -68,7 +68,9 @@ foreach ($item in $pages) {
         Write-Output "--- $($item.Page)/$($item.Sub) ---"
         Write-Output $errText.Substring(0, [Math]::Min(600, $errText.Length))
     }
-    Get-Process -Name 'LivelyCraftLauncher' -ErrorAction SilentlyContinue | Stop-Process -Force
+    Stop-Process -Id $launcher.Id -Force -ErrorAction SilentlyContinue
+    # 等进程退出释放单实例互斥锁，避免下一轮新进程被判定为重复实例直接退出
+    Start-Sleep -Milliseconds 400
 }
 $results | Format-Table -AutoSize
 $fail = $results | Where-Object { $_.Window -ne "OK" -or $_.Errors -ne 0 }

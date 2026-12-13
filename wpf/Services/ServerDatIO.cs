@@ -75,35 +75,49 @@ public static class ServerDatIO
         var directory = Path.GetDirectoryName(Path.GetFullPath(path));
         if (!string.IsNullOrEmpty(directory)) Directory.CreateDirectory(directory);
 
-        using var stream = new FileStream(path, FileMode.Create, FileAccess.Write, FileShare.None);
-        using var writer = new BinaryWriter(stream, Encoding.UTF8, leaveOpen: true);
-
-        writer.Write(TagCompound);
-        WriteString(writer, ""); // 根节点名
-
-        writer.Write(TagList);
-        WriteString(writer, "servers");
-        writer.Write(TagCompound); // 元素类型
-        WriteInt(writer, list.Count);
-        foreach (var server in list)
+        // 先完整写入临时文件再原子替换：写到一半崩溃 / 磁盘满时不会留下半截 servers.dat
+        // 让游戏读取时解析失败（甚至清空服务器列表）。
+        var tmp = path + ".tmp";
+        try
         {
-            writer.Write(TagString);
-            WriteString(writer, "name");
-            WriteString(writer, server.Name ?? "");
+            using (var stream = new FileStream(tmp, FileMode.Create, FileAccess.Write, FileShare.None))
+            using (var writer = new BinaryWriter(stream, Encoding.UTF8, leaveOpen: true))
+            {
+                writer.Write(TagCompound);
+                WriteString(writer, ""); // 根节点名
 
-            writer.Write(TagString);
-            WriteString(writer, "ip");
-            WriteString(writer, server.Ip ?? "");
+                writer.Write(TagList);
+                WriteString(writer, "servers");
+                writer.Write(TagCompound); // 元素类型
+                WriteInt(writer, list.Count);
+                foreach (var server in list)
+                {
+                    writer.Write(TagString);
+                    WriteString(writer, "name");
+                    WriteString(writer, server.Name ?? "");
 
-            writer.Write(TagByte);
-            WriteString(writer, "acceptTextures");
-            writer.Write((byte)1);
+                    writer.Write(TagString);
+                    WriteString(writer, "ip");
+                    WriteString(writer, server.Ip ?? "");
 
-            writer.Write(TagEnd); // 该服务器 compound 结束
+                    writer.Write(TagByte);
+                    WriteString(writer, "acceptTextures");
+                    writer.Write((byte)1);
+
+                    writer.Write(TagEnd); // 该服务器 compound 结束
+                }
+
+                writer.Write(TagEnd); // 根 compound 结束
+                writer.Flush();
+            }
+
+            File.Move(tmp, path, overwrite: true);
         }
-
-        writer.Write(TagEnd); // 根 compound 结束
-        writer.Flush();
+        catch
+        {
+            try { if (File.Exists(tmp)) File.Delete(tmp); } catch { /* ignore */ }
+            throw;
+        }
     }
 
     private static ServerRecord? ReadServerCompound(BinaryReader reader)

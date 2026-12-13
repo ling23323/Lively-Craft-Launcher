@@ -45,54 +45,18 @@ public partial class MainWindow : Window
         // 内容层圆角裁剪：窗口尺寸变化时重新生成裁剪区域（最大化时取消裁剪）
         WindowSurface.SizeChanged += (_, _) => UpdateWindowSurfaceClip();
         _vm = new ShellViewModel(AppServices.Store);
-        AppServices.Launcher.Launched += _ => Dispatcher.BeginInvoke(new Action(UpdateRunningGamesButton));
-        AppServices.Launcher.Exited += _ => Dispatcher.BeginInvoke(new Action(UpdateRunningGamesButton));
+        // 静态事件（Launcher / AppServices）会强引用窗口：一律用具名处理器订阅，Closed 时逐个退订。
+        AppServices.Launcher.Launched += OnLauncherLaunchedRefreshRunning;
+        AppServices.Launcher.Exited += OnLauncherExitedRefreshRunning;
         UpdateRunningGamesButton();
         DataContext = _vm;
-        AppServices.Launcher.LogReceived += (line, _) =>
-        {
-            lock (_logs)
-            {
-                _logs.Add(line);
-                if (_logs.Count > 800) _logs.RemoveAt(0);
-            }
-        };
-        AppServices.Launcher.Exited += code =>
-        {
-            // 启动后立即退出属于「启动失败」，已有专门的启动失败报告窗口，这里不再叠一个崩溃窗口。
-            if (AppServices.Launcher.LastLaunchExitedEarly) return;
-            if (AppServices.Launcher.LastExitWasUserStop) return;
-            List<string> snapshot;
-            lock (_logs) snapshot = _logs.ToList();
-            if (!AppServices.Store.Settings.CrashAnalysis) return;
-            if (!AppServices.Crash.ShouldMakeReport(snapshot, code)) return;
-            Dispatcher.Invoke(() =>
-            {
-                var report = AppServices.Crash.Build(snapshot, code);
-                var path = AppServices.Crash.SaveReport(report, snapshot);
-                CrashView.Show(report, path);
-            });
-        };
-        AppServices.Launcher.Launched += result =>
-        {
-            // 事件可能在后台线程触发（启动流程里有 ConfigureAwait(false)），必须切回 UI 线程，
-            // 否则「启动后隐藏 / 启动后退出」会因为跨线程异常被静默吞掉。
-            Dispatcher.BeginInvoke(new Action(() =>
-            {
-
-                // 「启动后隐藏」用最小化而不是 Hide()：项目没有托盘图标，Hide() 会让启动器从任务栏消失且无法找回。
-                if (result.ShouldHideLauncher) WindowState = WindowState.Minimized;
-                if (result.ShouldCloseLauncher) Close();
-            }));
-        };
-        AppServices.Launcher.Exited += _ => Dispatcher.BeginInvoke(new Action(OnGameExited));
+        AppServices.Launcher.LogReceived += OnLauncherLogReceived;
+        AppServices.Launcher.Exited += OnLauncherExitedForCrash;
+        AppServices.Launcher.Launched += OnLauncherLaunchedApplyBehavior;
+        AppServices.Launcher.Exited += OnLauncherExitedRefreshGameState;
         ApplyStatusBar();
         ApplyBackdrop();
-        AppServices.SettingsChanged += () => Dispatcher.BeginInvoke(new Action(() =>
-        {
-            ApplyStatusBar();
-            ApplyBackdrop();
-        }));
+        AppServices.SettingsChanged += OnAppSettingsChanged;
         // 全局进度（安装 / 修复 / 启动）→ 左下角任务卡片；静态事件不能持有窗口，关闭时解除订阅。
         GlobalProgress.Changed += OnGlobalProgressChanged;
         ApplyGlobalProgress(GlobalProgress.Current);
@@ -102,6 +66,13 @@ public partial class MainWindow : Window
             ForceCloseModalOnWindowClosed();
             if (ReferenceEquals(Current, this)) Current = null;
             GlobalProgress.Changed -= OnGlobalProgressChanged;
+            AppServices.SettingsChanged -= OnAppSettingsChanged;
+            AppServices.Launcher.Launched -= OnLauncherLaunchedRefreshRunning;
+            AppServices.Launcher.Exited -= OnLauncherExitedRefreshRunning;
+            AppServices.Launcher.LogReceived -= OnLauncherLogReceived;
+            AppServices.Launcher.Exited -= OnLauncherExitedForCrash;
+            AppServices.Launcher.Launched -= OnLauncherLaunchedApplyBehavior;
+            AppServices.Launcher.Exited -= OnLauncherExitedRefreshGameState;
             _toastTimer?.Stop();
         };
         // 页面切换动画（可在 设置 → 外观 关闭 / 调速）
@@ -111,6 +82,23 @@ public partial class MainWindow : Window
         };
         var startPage = Environment.GetEnvironmentVariable("LCL_START_PAGE");
         if (!string.IsNullOrWhiteSpace(startPage)) NavigateTo(startPage);
+        // QA / 截图辅助：LCL_DROP_OVERLAY=import|login 在窗口显示后直接展示拖拽提示层
+        // （拖拽状态无法用脚本模拟，这里留一个只影响显示、不影响数据的预览入口）。
+        var dropOverlayDemo = Environment.GetEnvironmentVariable("LCL_DROP_OVERLAY");
+        if (!string.IsNullOrWhiteSpace(dropOverlayDemo))
+        {
+            Loaded += (_, _) =>
+            {
+                if (string.Equals(dropOverlayDemo, "login", StringComparison.OrdinalIgnoreCase))
+                {
+                    ShowDropOverlay(Array.Empty<string>(), "https://littleskin.cn/api/yggdrasil");
+                }
+                else
+                {
+                    ShowDropOverlay(new[] { "ExampleMod.jar" }, null);
+                }
+            };
+        }
         var startSub = Environment.GetEnvironmentVariable("LCL_START_SUB");
         if (!string.IsNullOrWhiteSpace(startSub))
         {
@@ -227,6 +215,63 @@ public partial class MainWindow : Window
                 System.Windows.Threading.DispatcherPriority.Background);
         }
     }
+
+    /* ---------------- 静态事件处理器（具名：便于 Closed 时退订，避免静态事件钉住窗口） ---------------- */
+
+    private void OnLauncherLaunchedRefreshRunning(LaunchResult _)
+        => Dispatcher.BeginInvoke(new Action(UpdateRunningGamesButton));
+
+    private void OnLauncherExitedRefreshRunning(int? _)
+        => Dispatcher.BeginInvoke(new Action(UpdateRunningGamesButton));
+
+    /// <summary>保留最近 800 行游戏日志，供崩溃分析使用（事件可能来自后台线程）。</summary>
+    private void OnLauncherLogReceived(string line, string _)
+    {
+        lock (_logs)
+        {
+            _logs.Add(line);
+            if (_logs.Count > 800) _logs.RemoveAt(0);
+        }
+    }
+
+    private void OnLauncherExitedForCrash(int? code)
+    {
+        // 启动后立即退出属于「启动失败」，已有专门的启动失败报告窗口，这里不再叠一个崩溃窗口。
+        if (AppServices.Launcher.LastLaunchExitedEarly) return;
+        if (AppServices.Launcher.LastExitWasUserStop) return;
+        List<string> snapshot;
+        lock (_logs) snapshot = _logs.ToList();
+        if (!AppServices.Store.Settings.CrashAnalysis) return;
+        if (!AppServices.Crash.ShouldMakeReport(snapshot, code)) return;
+        Dispatcher.Invoke(() =>
+        {
+            var report = AppServices.Crash.Build(snapshot, code);
+            var path = AppServices.Crash.SaveReport(report, snapshot);
+            CrashView.Show(report, path);
+        });
+    }
+
+    private void OnLauncherLaunchedApplyBehavior(LaunchResult result)
+    {
+        // 事件可能在后台线程触发（启动流程里有 ConfigureAwait(false)），必须切回 UI 线程，
+        // 否则「启动后隐藏 / 启动后退出」会因为跨线程异常被静默吞掉。
+        Dispatcher.BeginInvoke(new Action(() =>
+        {
+            // 「启动后隐藏」用最小化而不是 Hide()：项目没有托盘图标，Hide() 会让启动器从任务栏消失且无法找回。
+            if (result.ShouldHideLauncher) WindowState = WindowState.Minimized;
+            if (result.ShouldCloseLauncher) Close();
+        }));
+    }
+
+    private void OnLauncherExitedRefreshGameState(int? _)
+        => Dispatcher.BeginInvoke(new Action(OnGameExited));
+
+    private void OnAppSettingsChanged()
+        => Dispatcher.BeginInvoke(new Action(() =>
+        {
+            ApplyStatusBar();
+            ApplyBackdrop();
+        }));
 
     private static bool IsGamePageKey(string? key) => key is "games" or "saves" or "servers" or "join" or "multi" or "server";
 
@@ -449,44 +494,17 @@ public partial class MainWindow : Window
         NavigateTo("accounts");
     }
 
-        private static string? ExtractThirdPartyServer(IDataObject data)
+    /// <summary>
+    /// 从拖拽数据里取出 authlib-injector 认证服务器地址（文件 / 文本都支持）。
+    /// 具体解析规则在 <see cref="AuthlibServerParser"/>，这里只负责取 IDataObject 的内容。
+    /// </summary>
+    private static string? ExtractThirdPartyServer(IDataObject data)
     {
-        try
-        {
-            if (data.GetData(DataFormats.FileDrop) is string[] files)
-            {
-                foreach (var file in files)
-                {
-                    if (file.EndsWith(".json", StringComparison.OrdinalIgnoreCase))
-                    {
-                        using var doc = System.Text.Json.JsonDocument.Parse(File.ReadAllText(file));
-                        foreach (var key in new[] { "apiRoot", "api_root", "api", "server", "authlibUrl" })
-                        {
-                            if (doc.RootElement.TryGetProperty(key, out var value)
-                                && value.ValueKind == System.Text.Json.JsonValueKind.String)
-                            {
-                                return value.GetString();
-                            }
-                        }
-                    }
-                    else if (file.EndsWith(".txt", StringComparison.OrdinalIgnoreCase))
-                    {
-                        var line = File.ReadAllLines(file).FirstOrDefault()?.Trim();
-                        if (!string.IsNullOrWhiteSpace(line)) return line;
-                    }
-                }
-            }
-            if (data.GetData(DataFormats.Text) is string text)
-            {
-                var trimmed = text.Trim();
-                if (trimmed.StartsWith("http", StringComparison.OrdinalIgnoreCase)) return trimmed;
-            }
-        }
-        catch
-        {
-            // 拖入内容不是可识别的认证服务器时静默忽略。
-        }
-        return null;
+        var files = data.GetDataPresent(DataFormats.FileDrop) && data.GetData(DataFormats.FileDrop) is string[] dropped
+            ? dropped
+            : Array.Empty<string>();
+        var text = data.GetDataPresent(DataFormats.Text) ? data.GetData(DataFormats.Text) as string : null;
+        return AuthlibServerParser.Extract(files, text);
     }
 
         private void UpdateWindowSurfaceClip()
@@ -722,6 +740,33 @@ public partial class MainWindow : Window
     private static bool HasExtension(string path, string extension)
         => string.Equals(Path.GetExtension(path), extension, StringComparison.OrdinalIgnoreCase);
 
+    /// <summary>可导入的文件扩展名：模组、Modrinth 整合包、CurseForge 整合包 zip。</summary>
+    private static readonly string[] ImportableExtensions = { ".jar", ".mrpack", ".zip" };
+
+    /// <summary>拖拽中缓存的第三方认证服务器地址（DragOver 每次移动都会触发，避免反复读文件）。</summary>
+    private string? _dragThirdPartyServer;
+    private string? _dragThirdPartyKey;
+
+    private static bool IsImportableFile(string path)
+        => ImportableExtensions.Any(extension => HasExtension(path, extension));
+
+    /// <summary>
+    /// 判断这次拖拽是不是「第三方账户登录」（authlib-injector 的 JSON / txt / URL 文本）。
+    /// 用数据对象指纹缓存结果：DragOver 连续触发时不重复读文件。
+    /// </summary>
+    private string? DragThirdPartyServer(IDataObject data)
+    {
+        var files = data.GetDataPresent(DataFormats.FileDrop) && data.GetData(DataFormats.FileDrop) is string[] list
+            ? list
+            : Array.Empty<string>();
+        var text = data.GetDataPresent(DataFormats.Text) ? data.GetData(DataFormats.Text) as string ?? "" : "";
+        var key = string.Join('|', files) + "::" + text;
+        if (string.Equals(key, _dragThirdPartyKey, StringComparison.Ordinal)) return _dragThirdPartyServer;
+        _dragThirdPartyKey = key;
+        _dragThirdPartyServer = ExtractThirdPartyServer(data);
+        return _dragThirdPartyServer;
+    }
+
     private void Window_DragOver(object sender, DragEventArgs e)
     {
         // 模态层打开时不接受拖放：拖拽提示层会盖在模态卡片上，且导入结果没人看得到。
@@ -731,21 +776,30 @@ public partial class MainWindow : Window
             e.Handled = true;
             return;
         }
+
         var files = GetDroppedFiles(e);
+        // 文件优先按导入处理；没有可导入文件时再看是不是 authlib 登录信息。
+        var loginServer = files.Any(IsImportableFile) ? null : DragThirdPartyServer(e.Data);
         // 有文件就允许放下：不支持的格式也要在 Drop 里用弹窗提示。
-        e.Effects = files.Length > 0 ? DragDropEffects.Copy : DragDropEffects.None;
+        var canDrop = files.Length > 0 || loginServer is not null;
+        e.Effects = canDrop ? DragDropEffects.Copy : DragDropEffects.None;
         e.Handled = true;
 
-        if (files.Length == 0)
+        if (!canDrop)
         {
             HideDropOverlay();
             return;
         }
-        ShowDropOverlay(files);
+        ShowDropOverlay(files, loginServer);
     }
 
     /// <summary>拖拽离开窗口：淡出提示层。</summary>
-    private void Window_DragLeave(object sender, DragEventArgs e) => HideDropOverlay();
+    private void Window_DragLeave(object sender, DragEventArgs e)
+    {
+        _dragThirdPartyKey = null;
+        _dragThirdPartyServer = null;
+        HideDropOverlay();
+    }
 
     private async void Window_Drop(object sender, DragEventArgs e)
     {
@@ -754,20 +808,34 @@ public partial class MainWindow : Window
         // 立即收起提示层：放下文件后 toast 才是主角，避免提示层再闪一下。
         ApplyDropOverlayState(shown: false);
         _dropOverlayVisible = false;
+        _dragThirdPartyKey = null;
+        _dragThirdPartyServer = null;
 
         var files = GetDroppedFiles(e).Where(File.Exists).ToArray();
+        // 没有可导入文件时，尝试把拖入的 JSON / 文本当作第三方认证服务器并直接拉起登录。
+        var loginServer = files.Any(IsImportableFile) ? null : ExtractThirdPartyServer(e.Data);
+        if (loginServer is not null)
+        {
+            AppServices.Log("拖拽登录：第三方认证服务器 " + loginServer);
+            await BeginThirdPartyLoginAsync(loginServer);
+            return;
+        }
         if (files.Length == 0) return;
 
         var instance = ResolveDropInstance();
         if (instance is null)
         {
-            ShowToast("还没有可用的版本。请先在「版本」页新建或选择一个版本，再拖入 .jar 或 .mrpack 文件。", warning: true);
+            ShowToast("还没有可用的版本。请先在「版本」页新建或选择一个版本，再拖入 .jar / .mrpack / 整合包 zip。", warning: true);
             return;
         }
 
         var jars = files.Where(file => HasExtension(file, ".jar")).ToList();
         var packs = files.Where(file => HasExtension(file, ".mrpack")).ToList();
-        var unsupported = files.Where(file => !HasExtension(file, ".jar") && !HasExtension(file, ".mrpack")).ToList();
+        // .zip 先按内容识别：CurseForge 整合包 / 改名成 zip 的 Modrinth 整合包 / 未知压缩包。
+        var zips = files.Where(file => HasExtension(file, ".zip")).ToList();
+        var unsupported = files
+            .Where(file => !HasExtension(file, ".jar") && !HasExtension(file, ".mrpack") && !HasExtension(file, ".zip"))
+            .ToList();
 
         var store = AppServices.Store;
         var instanceDir = PageUi.InstanceDir(store, instance);
@@ -781,21 +849,23 @@ public partial class MainWindow : Window
 
             foreach (var pack in packs)
             {
-                var name = Path.GetFileName(pack);
-                // 整合包安装耗时较长：左下角全局进度显示不确定进度，完成后短暂显示结果。
-                var packProgress = GlobalProgress.Begin("安装整合包 " + name);
-                try
+                await ImportModpackFileAsync(store, instance, pack, summary, problems);
+            }
+
+            foreach (var zip in zips)
+            {
+                switch (ModPackInstaller.DetectKind(zip))
                 {
-                    var result = await ModPackInstaller.InstallAsync(store, instance, pack);
-                    summary.AppendLine($"整合包「{name}」：成功 {result.Success} 个文件，失败 {result.Failed} 个文件。");
-                    if (!string.IsNullOrWhiteSpace(result.Error)) problems.Add($"「{name}」{result.Error}");
-                    GlobalProgress.End(packProgress, result.Failed > 0 ? "整合包安装完成（部分失败）" : "整合包安装完成");
-                }
-                catch (Exception ex)
-                {
-                    problems.Add($"整合包「{name}」导入失败：{ex.Message}");
-                    AppServices.Log($"整合包拖拽导入失败：{name} - {ex}");
-                    GlobalProgress.End(packProgress, "整合包安装失败");
+                    case PackKind.CurseForgeZip:
+                        await ImportCurseForgeZipAsync(store, instance, zip, summary, problems);
+                        break;
+                    case PackKind.ModrinthMrpack:
+                        // 扩展名被改成了 .zip 的 Modrinth 整合包，按内容正确处理。
+                        await ImportModpackFileAsync(store, instance, zip, summary, problems);
+                        break;
+                    default:
+                        unsupported.Add(zip);
+                        break;
                 }
             }
         }
@@ -808,8 +878,8 @@ public partial class MainWindow : Window
         {
             var names = string.Join("、", unsupported.Take(4).Select(Path.GetFileName));
             summary.AppendLine(unsupported.Count > 4
-                ? $"仅支持 .jar 与 .mrpack，其余 {unsupported.Count} 个文件未处理（如 {names} 等）。"
-                : $"仅支持 .jar 与 .mrpack，未处理：{names}（.zip 请先解压，或改用 .mrpack 整合包）。");
+                ? $"支持 .jar、.mrpack 与整合包 .zip，其余 {unsupported.Count} 个文件未处理（如 {names} 等）。"
+                : $"支持 .jar、.mrpack 与整合包 .zip，未处理：{names}（无法识别的压缩包请解压后手动放置）。");
         }
 
         if (problems.Count > 0)
@@ -828,6 +898,60 @@ public partial class MainWindow : Window
         var hasProblems = problems.Count > 0 || unsupported.Count > 0;
         AppServices.Log("拖拽导入：" + (hasProblems ? "有问题" : "完成") + Environment.NewLine + full);
         ShowToast(BuildDropToast(full, hasProblems), hasProblems);
+    }
+
+    /// <summary>安装一个 Modrinth 整合包（.mrpack / 内容其实是 mrpack 的 .zip），结果写进 summary / problems。</summary>
+    private static async Task ImportModpackFileAsync(
+        Store store,
+        Instance instance,
+        string pack,
+        StringBuilder summary,
+        List<string> problems)
+    {
+        var name = Path.GetFileName(pack);
+        // 整合包安装耗时较长：左下角全局进度显示不确定进度，完成后短暂显示结果。
+        var packProgress = GlobalProgress.Begin("安装整合包 " + name);
+        try
+        {
+            var result = await ModPackInstaller.InstallAsync(store, instance, pack);
+            summary.AppendLine($"整合包「{name}」：成功 {result.Success} 个文件，失败 {result.Failed} 个文件。");
+            if (!string.IsNullOrWhiteSpace(result.Error)) problems.Add($"「{name}」{result.Error}");
+            GlobalProgress.End(packProgress, result.Failed > 0 ? "整合包安装完成（部分失败）" : "整合包安装完成");
+        }
+        catch (Exception ex)
+        {
+            problems.Add($"整合包「{name}」导入失败：{ex.Message}");
+            AppServices.Log($"整合包拖拽导入失败：{name} - {ex}");
+            GlobalProgress.End(packProgress, "整合包安装失败");
+        }
+    }
+
+    /// <summary>安装 CurseForge 整合包 zip（下载其 manifest 里的文件，需要用户自己的 API Key）。</summary>
+    private static async Task ImportCurseForgeZipAsync(
+        Store store,
+        Instance instance,
+        string zip,
+        StringBuilder summary,
+        List<string> problems)
+    {
+        var name = Path.GetFileName(zip);
+        var packProgress = GlobalProgress.Begin("安装 CurseForge 整合包 " + name);
+        try
+        {
+            var result = await AppServices.CurseForge.InstallFromZipAsync(store, instance, zip);
+            if (result.Success > 0 || result.Failed > 0)
+            {
+                summary.AppendLine($"CurseForge 整合包「{name}」：成功 {result.Success} 个文件，失败 {result.Failed} 个文件。");
+            }
+            if (!string.IsNullOrWhiteSpace(result.Error)) problems.Add($"「{name}」{result.Error}");
+            GlobalProgress.End(packProgress, result.Ok ? "整合包安装完成" : "整合包安装未完成");
+        }
+        catch (Exception ex)
+        {
+            problems.Add($"CurseForge 整合包「{name}」导入失败：{ex.Message}");
+            AppServices.Log($"CurseForge 整合包拖拽导入失败：{name} - {ex}");
+            GlobalProgress.End(packProgress, "整合包安装失败");
+        }
     }
 
     /// <summary>把多行导入结果压成适合 toast 的短文案（最多 3-4 行，其余提示查看日志）。</summary>
@@ -929,19 +1053,31 @@ public partial class MainWindow : Window
 
     private bool _dropOverlayVisible;
     private string _dropOverlayHint = "";
+    private string _dropOverlayTitle = "";
 
     /// <summary>
-    /// 拖入文件时显示提示层：只在「显示 / 隐藏」切换时播动画，
+    /// 拖入内容时显示提示层：只在「显示 / 隐藏」切换时播动画，
     /// 连续的 DragOver（拖拽过程中每移动一下都会触发）只更新文字，不重放动画。
+    /// <paramref name="loginServer"/> 非空表示这次拖拽是第三方账户登录（而不是导入文件）。
     /// </summary>
-    private void ShowDropOverlay(string[] files)
+    private void ShowDropOverlay(string[] files, string? loginServer)
     {
-        var hint = BuildDropHint(ResolveDropInstance(), files);
+        var isLogin = loginServer is not null && files.Length == 0;
+        var hint = isLogin ? BuildLoginHint(loginServer!) : BuildDropHint(ResolveDropInstance(), files);
+        var title = isLogin ? "松开登录" : "松开导入";
         if (!string.Equals(hint, _dropOverlayHint, StringComparison.Ordinal))
         {
             _dropOverlayHint = hint;
             DropOverlayText.Text = hint;
         }
+        if (!string.Equals(title, _dropOverlayTitle, StringComparison.Ordinal))
+        {
+            _dropOverlayTitle = title;
+            DropOverlayTitle.Text = title;
+        }
+        DropOverlayTypes.Text = isLogin
+            ? "支持 authlib-injector 的 JSON / 文本 / 链接"
+            : "支持 .jar 模组、.mrpack / .zip 整合包";
         if (_dropOverlayVisible) return;
 
         _dropOverlayVisible = true;
@@ -963,6 +1099,14 @@ public partial class MainWindow : Window
             new DoubleAnimation(0.96, 1, duration) { EasingFunction = ease });
         DropOverlayScale.BeginAnimation(ScaleTransform.ScaleYProperty,
             new DoubleAnimation(0.96, 1, duration) { EasingFunction = ease });
+        // 箭头持续轻微上下浮动：明确提示「把文件拖到这里松手」，拖拽停留时不会显得像卡住。
+        var bounce = new DoubleAnimation(0, -7, TimeSpan.FromMilliseconds(620))
+        {
+            AutoReverse = true,
+            RepeatBehavior = RepeatBehavior.Forever,
+            EasingFunction = new SineEase { EasingMode = EasingMode.EaseInOut },
+        };
+        DropOverlayIconShift.BeginAnimation(TranslateTransform.YProperty, bounce);
     }
 
     /// <summary>拖拽离开窗口时淡出提示层；重复调用安全。</summary>
@@ -1003,11 +1147,20 @@ public partial class MainWindow : Window
         DropOverlayCard.BeginAnimation(UIElement.OpacityProperty, null);
         DropOverlayScale.BeginAnimation(ScaleTransform.ScaleXProperty, null);
         DropOverlayScale.BeginAnimation(ScaleTransform.ScaleYProperty, null);
+        DropOverlayIconShift.BeginAnimation(TranslateTransform.YProperty, null);
+        DropOverlayIconShift.Y = 0;
         DropOverlay.Opacity = shown ? DropOverlayDimOpacity : 0;
         DropOverlayCard.Opacity = shown ? 1 : 0;
         DropOverlayScale.ScaleX = shown ? 1 : 0.96;
         DropOverlayScale.ScaleY = shown ? 1 : 0.96;
         DropOverlay.Visibility = shown ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    /// <summary>提示层副标题：拖入的是第三方登录信息时说明「松开后会打开第三方登录」。</summary>
+    private static string BuildLoginHint(string server)
+    {
+        var host = Uri.TryCreate(server, UriKind.Absolute, out var uri) ? uri.Host : server;
+        return $"用 {host} 登录第三方账户，松开后自动填入认证服务器";
     }
 
     /// <summary>提示层副标题：按拖入的文件类型和目标版本说明「松开后会发生什么」。</summary>
@@ -1016,7 +1169,7 @@ public partial class MainWindow : Window
         if (instance is null) return "还没有可用版本，松开后会提示";
 
         var jars = files.Count(file => HasExtension(file, ".jar"));
-        var packs = files.Count(file => HasExtension(file, ".mrpack"));
+        var packs = files.Count(file => HasExtension(file, ".mrpack") || HasExtension(file, ".zip"));
         var target = $"「{instance.Name}」";
         if (jars > 0 && packs > 0) return $"导入 {jars} 个模组、安装 {packs} 个整合包到{target}";
         if (packs > 0) return $"安装整合包到{target}";

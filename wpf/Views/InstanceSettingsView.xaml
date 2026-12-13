@@ -157,6 +157,51 @@
                                 </StackPanel>
                             </Border>
 
+                            <!-- 整合包更新：只有从 Modrinth / CurseForge 安装的整合包才显示 -->
+                            <Border x:Name="ModpackCard" Style="{StaticResource CardTight}" Margin="0,12,0,0"
+                                    Visibility="Collapsed">
+                                <StackPanel>
+                                    <Grid>
+                                        <TextBlock Text="整合包" Style="{StaticResource H2Text}" FontSize="13"
+                                                   VerticalAlignment="Center" />
+                                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                                            <Button Content="检查更新" Style="{StaticResource GhostButton}" Height="26"
+                                                    Padding="10,0" Click="CheckModpackUpdate_Click" />
+                                            <Button x:Name="ModpackUpdateButton" Content="一键更新"
+                                                    Style="{StaticResource SecondaryButton}" Height="26" Padding="10,0"
+                                                    Margin="6,0,0,0" IsEnabled="False"
+                                                    ToolTip="更新前会自动备份当前版本；旧版本多出来的模组不会自动删除"
+                                                    Click="ApplyModpackUpdate_Click" />
+                                        </StackPanel>
+                                    </Grid>
+                                    <TextBlock Text="从 Modrinth / CurseForge 安装的整合包可以在这里检查并更新到作者的新版本。"
+                                               Style="{StaticResource CaptionText}" TextWrapping="Wrap" Margin="0,8,0,0" />
+                                    <Grid Margin="0,10,0,0">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="92" />
+                                            <ColumnDefinition Width="*" />
+                                        </Grid.ColumnDefinitions>
+                                        <StackPanel>
+                                            <TextBlock Text="来源" Style="{StaticResource CaptionText}" />
+                                            <TextBlock Text="当前版本" Style="{StaticResource CaptionText}" Margin="0,9,0,0" />
+                                            <TextBlock Text="最新版本" Style="{StaticResource CaptionText}" Margin="0,9,0,0" />
+                                        </StackPanel>
+                                        <StackPanel Grid.Column="1">
+                                            <TextBlock x:Name="ModpackSourceText" Style="{StaticResource MutedText}"
+                                                       Foreground="{DynamicResource TextSecondaryBrush}" />
+                                            <TextBlock x:Name="ModpackCurrentText" Style="{StaticResource MutedText}"
+                                                       Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,9,0,0"
+                                                       TextWrapping="Wrap" />
+                                            <TextBlock x:Name="ModpackLatestText" Style="{StaticResource MutedText}"
+                                                       Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,9,0,0"
+                                                       TextWrapping="Wrap" Text="点击「检查更新」" />
+                                        </StackPanel>
+                                    </Grid>
+                                    <TextBlock x:Name="ModpackStatus" Style="{StaticResource CaptionText}"
+                                               Margin="0,10,0,0" TextWrapping="Wrap" />
+                                </StackPanel>
+                            </Border>
+
                             <!-- 快捷方式 -->
                             <Border Style="{StaticResource CardTight}" Margin="0,12,0,0">
                                 <StackPanel>
@@ -438,16 +483,49 @@
                                     <TextBlock Text="这里只显示 mods 目录里的 .jar 模组；禁用会把文件改名为 *.jar.disabled，不会删除文件。"
                                                Style="{StaticResource CaptionText}" TextWrapping="Wrap" Margin="0,8,0,0" />
 
+                                    <!-- 搜索 + 批量操作：单独一行并允许换行，窄窗口下不会把上面的标题行挤爆 -->
+                                    <WrapPanel Margin="0,8,0,0">
+                                        <TextBox x:Name="ModFilterBox" Style="{StaticResource GlassTextBox}"
+                                                 Width="180" Height="26" FontSize="12"
+                                                 Margin="0,0,6,6" TextChanged="ModFilter_Changed"
+                                                 ToolTip="按文件名筛选（不区分大小写）" />
+                                        <Button Content="全选" Style="{StaticResource GhostButton}" Height="26"
+                                                Padding="10,0" Margin="0,0,6,6" Tag="true"
+                                                Click="SelectAllMods_Click"
+                                                ToolTip="勾选当前筛选结果里可见的模组" />
+                                        <Button Content="全不选" Style="{StaticResource GhostButton}" Height="26"
+                                                Padding="10,0" Margin="0,0,6,6" Tag="false"
+                                                Click="SelectNoneMods_Click"
+                                                ToolTip="取消勾选当前筛选结果里可见的模组" />
+                                        <Button Content="批量启用" Style="{StaticResource GhostButton}" Height="26"
+                                                Padding="10,0" Margin="0,0,6,6" Click="BatchEnableMods_Click"
+                                                ToolTip="只处理已勾选且当前被禁用的模组" />
+                                        <Button Content="批量禁用" Style="{StaticResource GhostButton}" Height="26"
+                                                Padding="10,0" Margin="0,0,6,6" Click="BatchDisableMods_Click"
+                                                ToolTip="只处理已勾选且当前已启用的模组（改名成 .disabled，不删除文件）" />
+                                        <Button Content="批量删除" Style="{StaticResource GhostButton}" Height="26"
+                                                Padding="10,0" Margin="0,0,6,6" Foreground="{DynamicResource RedBrush}"
+                                                Click="BatchDeleteMods_Click"
+                                                ToolTip="永久删除已勾选的模组文件（会先确认）" />
+                                    </WrapPanel>
+
                                     <ItemsControl ItemsSource="{Binding Mods}" Margin="0,8,0,0">
                                         <ItemsControl.ItemTemplate>
                                             <DataTemplate>
-                                                <Grid Margin="0,4,0,4">
+                                                <!-- Visible 由 ViewModel 按搜索词设置；隐藏行用 Collapsed 不占位 -->
+                                                <Grid Margin="0,4,0,4"
+                                                      Visibility="{Binding Visible, Converter={StaticResource BoolToVisibility}}">
                                                     <Grid.ColumnDefinitions>
+                                                        <ColumnDefinition Width="Auto" />
                                                         <ColumnDefinition Width="*" />
                                                         <ColumnDefinition Width="Auto" />
                                                         <ColumnDefinition Width="Auto" />
                                                     </Grid.ColumnDefinitions>
-                                                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                                    <CheckBox IsChecked="{Binding IsSelected, Mode=TwoWay}"
+                                                              VerticalAlignment="Center" Margin="0,0,8,0"
+                                                              Foreground="{DynamicResource TextSecondaryBrush}"
+                                                              ToolTip="勾选后可用上方「批量启用 / 批量禁用 / 批量删除」" />
+                                                    <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
                                                         <TextBlock Text="{Binding FileName}" FontSize="12"
                                                                    Foreground="{DynamicResource TextBrush}"
                                                                    VerticalAlignment="Center"
@@ -471,10 +549,10 @@
                                                             </TextBlock>
                                                         </Border>
                                                     </StackPanel>
-                                                    <Button Grid.Column="1" Content="{Binding ToggleLabel}"
+                                                    <Button Grid.Column="2" Content="{Binding ToggleLabel}"
                                                             Style="{StaticResource GhostButton}" Height="24"
                                                             Padding="8,0" Tag="{Binding}" Click="ToggleMod_Click" />
-                                                    <Button Grid.Column="2" Content="删除"
+                                                    <Button Grid.Column="3" Content="删除"
                                                             Style="{StaticResource GhostButton}" Height="24"
                                                             Padding="8,0" Margin="6,0,0,0"
                                                             Foreground="{DynamicResource RedBrush}"
@@ -495,6 +573,37 @@
                                                        Margin="0,3,0,0" />
                                         </StackPanel>
                                     </Border>
+                                </StackPanel>
+                            </Border>
+
+                            <!-- 模组汉化（CFPA）：一键下载与当前游戏版本匹配的语言包，并写进 options.txt 自动启用 -->
+                            <Border Style="{StaticResource CardTight}" Margin="0,12,0,0">
+                                <StackPanel>
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+                                        <StackPanel>
+                                            <TextBlock Text="模组汉化（CFPA）" Style="{StaticResource H2Text}"
+                                                       FontSize="13" />
+                                            <TextBlock Text="自动下载与你的游戏版本匹配的 CFPA 汉化资源包，并加入资源包列表"
+                                                       Style="{StaticResource CaptionText}" Margin="0,4,0,0"
+                                                       TextWrapping="Wrap" />
+                                        </StackPanel>
+                                        <Button x:Name="InstallLanguagePackButton" Grid.Column="1"
+                                                Content="安装 / 更新汉化包"
+                                                Style="{StaticResource SecondaryButton}" Height="30" Padding="12,0"
+                                                Margin="12,0,0,0" VerticalAlignment="Top"
+                                                ToolTip="从 CFPAOrg 的最新发布里下载匹配当前版本的语言包，放进 resourcepacks 并在 options.txt 里启用"
+                                                Click="InstallLanguagePack_Click" />
+                                    </Grid>
+                                    <TextBlock x:Name="LanguagePackStatus" Style="{StaticResource CaptionText}"
+                                               Margin="2,10,0,0" TextWrapping="Wrap"
+                                               Text="还没有安装过：点按钮会按当前游戏版本与加载器选择对应的汉化包。" />
+                                    <TextBlock Text="来源：CFPAOrg/Minecraft-Mod-Language-Package（GitHub）。安装后若游戏内提示不兼容，请在「选项 → 资源包」里允许使用。"
+                                               Style="{StaticResource CaptionText}" TextWrapping="Wrap"
+                                               Margin="2,4,0,0" />
                                 </StackPanel>
                             </Border>
                         </StackPanel>

@@ -153,8 +153,8 @@ public sealed class InstancesViewModel : PageVmBase
 {
     private readonly Store _store;
     private readonly string _sub;
-    private readonly string _javaText;
-    private readonly string _javaDetectedText;
+    private string _javaText = "";
+    private string _javaDetectedText = "";
 
     private InstanceRow? _selected;
 
@@ -202,14 +202,10 @@ public sealed class InstancesViewModel : PageVmBase
         _store = store;
         _sub = string.IsNullOrWhiteSpace(sub) ? "all" : sub;
 
-        var javas = AppServices.Java.Detect().ToList();
-        _javaText = javas.Count == 0 ? "未检测到 Java" : $"Java {javas[0].Major} · {javas[0].Vendor}";
-        var javaOptions = new List<JavaChoice> { new JavaChoice { Label = "自动选择", Path = "" } };
-        javaOptions.AddRange(javas.Select(j => new JavaChoice { Label = $"Java {j.Major} · {j.Vendor}", Path = j.Path }));
-        JavaOptions = javaOptions;
-        _javaDetectedText = javas.Count == 0
-            ? "未检测到 Java；可留空自动选择，或先到设置页安装 Java。"
-            : "已检测到：" + string.Join("；", javas.Take(3).Select(j => $"Java {j.Major}（{j.Path}）"));
+        // Java 检测放后台：首次检测要扫目录并启动 java.exe，同步执行会卡住版本页首帧。
+        // 有缓存时直接用（纯内存读取），否则先给空列表，检测完成后再刷新下拉框。
+        ApplyJavaOptions(AppServices.Java.Cached);
+        if (AppServices.Java.Cached is null) _ = LoadJavaAsync();
 
         SyncGameDirs();
         AutoDetectOfficialMinecraft();
@@ -270,6 +266,37 @@ public sealed class InstancesViewModel : PageVmBase
         public string JavaText => string.IsNullOrWhiteSpace(_store.Settings.JavaPath)
         ? _javaText
         : "手动 · " + PageUi.ShortPath(_store.Settings.JavaPath, 32);
+
+    /// <summary>把 Java 检测结果写进下拉框 / 提示文案（缓存与后台检测完成时共用）。</summary>
+    private void ApplyJavaOptions(IReadOnlyList<JavaRuntime>? javas)
+    {
+        var list = javas ?? Array.Empty<JavaRuntime>();
+        _javaText = list.Count == 0 ? "未检测到 Java" : $"Java {list[0].Major} · {list[0].Vendor}";
+        var options = new List<JavaChoice> { new JavaChoice { Label = "自动选择", Path = "" } };
+        options.AddRange(list.Select(j => new JavaChoice { Label = $"Java {j.Major} · {j.Vendor}", Path = j.Path }));
+        JavaOptions = options;
+        _javaDetectedText = list.Count == 0
+            ? (javas is null ? "正在检测 Java…" : "未检测到 Java；可留空自动选择，或先到设置页安装 Java。")
+            : "已检测到：" + string.Join("；", list.Take(3).Select(j => $"Java {j.Major}（{j.Path}）"));
+        OnPropertyChanged(nameof(JavaOptions));
+        OnPropertyChanged(nameof(SelectedJavaChoice));
+        OnPropertyChanged(nameof(JavaText));
+        OnPropertyChanged(nameof(DetectedJavaHint));
+    }
+
+    /// <summary>后台检测 Java，完成后回 UI 线程刷新下拉框。</summary>
+    private async Task LoadJavaAsync()
+    {
+        try
+        {
+            var javas = await AppServices.Java.DetectAsync().ConfigureAwait(true);
+            ApplyJavaOptions(javas);
+        }
+        catch (Exception ex)
+        {
+            AppServices.Log("检测 Java 失败：" + ex.Message);
+        }
+    }
 
     // ---------- 游戏目录（页头工具条） ----------
     /// <summary>已添加的游戏目录（多选一，当前选中的就是主目录）。</summary>
@@ -595,6 +622,7 @@ public sealed class InstancesViewModel : PageVmBase
             ErrorText = "读取内容目录失败：" + ex.Message;
         }
         Notify(nameof(ModsCountText));
+        ApplyModFilter();
     }
 
     public void ToggleMod(ModRow row)
@@ -622,6 +650,124 @@ public sealed class InstancesViewModel : PageVmBase
         {
             StatusText = "删除模组失败：" + ex.Message;
         }
+    }
+
+    /* ---------------- Mod 批量启停 / 搜索过滤 ---------------- */
+
+    private string _modFilterText = "";
+
+    /// <summary>Mod 列表的搜索词：按文件名包含匹配（不区分大小写），空串显示全部。</summary>
+    public string ModFilterText
+    {
+        get => _modFilterText;
+        set
+        {
+            if (!Set(ref _modFilterText, value ?? "")) return;
+            ApplyModFilter();
+        }
+    }
+
+    /// <summary>把当前搜索词应用到每一行：空词全部可见，比较时忽略首尾空格与大小写。</summary>
+    private void ApplyModFilter()
+    {
+        var keyword = (_modFilterText ?? "").Trim();
+        foreach (var row in Mods)
+        {
+            row.Visible = keyword.Length == 0
+                          || row.FileName.Contains(keyword, StringComparison.OrdinalIgnoreCase);
+        }
+    }
+
+    /// <summary>勾选 / 取消勾选当前搜索过滤后可见的行；隐藏行保持原状态，避免误操作到看不见的模组。</summary>
+    public void SelectAllMods(bool selected)
+    {
+        foreach (var row in Mods)
+        {
+            if (row.Visible) row.IsSelected = selected;
+        }
+    }
+
+    /// <summary>批量启用：只处理「已勾选且当前被禁用」的模组（去掉 .disabled 后缀，文件内容不变）。</summary>
+    public (int Changed, int Failed) EnableSelectedMods()
+    {
+        var changed = 0;
+        var failed = 0;
+        // 先复制一份要处理的行：循环里会改文件系统，Mods 集合本身不动，避免边遍历边失效
+        foreach (var row in Mods.Where(item => item.IsSelected && !item.Enabled).ToList())
+        {
+            try
+            {
+                // 禁用状态的文件名必然以 .disabled 结尾（见 LoadMods 的识别规则）
+                System.IO.File.Move(row.FullPath, row.FullPath[..^".disabled".Length], overwrite: true);
+                changed++;
+            }
+            catch (Exception ex)
+            {
+                failed++;
+                AppServices.Log($"启用模组失败：{row.FileName} - {ex.Message}");
+            }
+        }
+        ApplySelectedModResult("启用", changed, failed);
+        return (changed, failed);
+    }
+
+    /// <summary>批量禁用：只处理「已勾选且当前已启用」的模组（改名成 *.disabled，不删除文件）。</summary>
+    public (int Changed, int Failed) DisableSelectedMods()
+    {
+        var changed = 0;
+        var failed = 0;
+        foreach (var row in Mods.Where(item => item.IsSelected && item.Enabled).ToList())
+        {
+            try
+            {
+                System.IO.File.Move(row.FullPath, row.FullPath + ".disabled", overwrite: true);
+                changed++;
+            }
+            catch (Exception ex)
+            {
+                failed++;
+                AppServices.Log($"禁用模组失败：{row.FileName} - {ex.Message}");
+            }
+        }
+        ApplySelectedModResult("禁用", changed, failed);
+        return (changed, failed);
+    }
+
+    /// <summary>批量删除：永久删除已勾选的模组文件（会先由视图层确认，这里不再弹窗）。</summary>
+    public (int Deleted, int Failed) DeleteSelectedMods()
+    {
+        var deleted = 0;
+        var failed = 0;
+        foreach (var row in Mods.Where(item => item.IsSelected).ToList())
+        {
+            try
+            {
+                System.IO.File.Delete(row.FullPath);
+                deleted++;
+            }
+            catch (Exception ex)
+            {
+                failed++;
+                AppServices.Log($"删除模组失败：{row.FileName} - {ex.Message}");
+            }
+        }
+        ApplySelectedModResult("删除", deleted, failed);
+        return (deleted, failed);
+    }
+
+    /// <summary>批量操作结束后刷新列表（保留当前搜索词）并把结果写进状态栏。</summary>
+    private void ApplySelectedModResult(string action, int changed, int failed)
+    {
+        LoadMods();
+        ApplyModFilter();
+        if (changed == 0 && failed == 0)
+        {
+            StatusText = $"没有需要{action}的模组。";
+            return;
+        }
+        StatusText = failed == 0
+            ? $"已{action} {changed} 个模组。"
+            : $"已{action} {changed} 个模组，失败 {failed} 个（可能被游戏占用）。";
     }
 
     /* ---------------- 本地内容批量操作 ---------------- */
@@ -1375,7 +1521,25 @@ public sealed class InstancesViewModel : PageVmBase
     }
 
     /// <summary>把当前版本的内存 / Java / 参数恢复为「跟随全局」（保留版本目录与版本隔离设置）。</summary>
-    public void ResetInstanceSettings()
+    private async Task ReinstallLoaderAsync(Instance instance)
+    {
+        try
+        {
+            StatusText = $"正在安装 {PageUi.LoaderLabel(instance.Loader)} 加载器…";
+            var progress = new Progress<InstallProgress>(p => StatusText = string.IsNullOrWhiteSpace(p.Detail) ? p.Stage : p.Detail);
+            var ok = await AppServices.Launcher.InstallVersionAsync(instance, progress);
+            StatusText = ok
+                ? $"「{instance.Name}」的 {PageUi.LoaderLabel(instance.Loader)} 加载器已安装。"
+                : $"「{instance.Name}」加载器安装失败，请到下载页重新安装该版本。";
+        }
+        catch (Exception ex)
+        {
+            StatusText = "加载器安装失败：" + ex.Message;
+            AppServices.Log("切换加载器失败：" + ex);
+        }
+    }
+
+        public void ResetInstanceSettings()
     {
         var row = Selected;
         var instance = row?.Instance;
@@ -2674,11 +2838,29 @@ public sealed class InstancesViewModel : PageVmBase
     }
 }
 
-public sealed class ModRow
+public sealed class ModRow : PageVmBase
 {
     public string FullPath { get; init; } = "";
     public string FileName { get; init; } = "";
     public bool Enabled { get; init; }
     public string SizeText { get; init; } = "";
     public string ToggleLabel => Enabled ? "禁用" : "启用";
+
+    private bool _isSelected;
+
+    /// <summary>是否被勾选：批量启用 / 禁用 / 删除只处理勾选的行。</summary>
+    public bool IsSelected
+    {
+        get => _isSelected;
+        set => Set(ref _isSelected, value);
+    }
+
+    private bool _visible = true;
+
+    /// <summary>是否命中当前搜索过滤（视图用它控制整行显示 / 隐藏）。</summary>
+    public bool Visible
+    {
+        get => _visible;
+        set => Set(ref _visible, value);
+    }
 }

@@ -692,15 +692,21 @@ public static class ThemeService
         _ => "light",
     };
 
-    public static string AccentKeyOf(string? label) => label switch
+    /// <summary>
+    /// 强调色中文名 → key。按 <see cref="AccentOptions"/> 反查，避免新增配色时忘记扩展 switch
+    /// （曾出现「浅粉」没有对应分支、选中后被存成 pink 的问题）。
+    /// </summary>
+    public static string AccentKeyOf(string? label)
     {
-        "蓝色" => "blue",
-        "绿色" => "green",
-        "紫色" => "purple",
-        "橙色" => "orange",
-        "红色" => "red",
-        _ => "pink",
-    };
+        var text = (label ?? "").Trim();
+        if (text.Length == 0) return "pink";
+        if (Accents.ContainsKey(text)) return text.ToLowerInvariant();
+        foreach (var option in AccentOptions)
+        {
+            if (string.Equals(option.Label, text, StringComparison.Ordinal)) return option.Key;
+        }
+        return "pink";
+    }
 
     public static string AccentLabelOf(string? key) => AccentOptions
         .FirstOrDefault(option => string.Equals(option.Key, NormalizeAccent(key), StringComparison.OrdinalIgnoreCase))

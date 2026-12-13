@@ -22,6 +22,19 @@ public sealed class ModPackInstallResult
     public bool Ok => Failed == 0 && string.IsNullOrWhiteSpace(Error);
 }
 
+/// <summary>拖拽导入时识别出的整合包类型：无法识别 / Modrinth 的 .mrpack / CurseForge 的整合包 zip。</summary>
+public enum PackKind
+{
+    /// <summary>无法识别（不是 zip、压缩包损坏，或不含已知整合包的标志文件）。</summary>
+    Unknown,
+
+    /// <summary>Modrinth 整合包：包内含 modrinth.index.json（扩展名通常是 .mrpack）。</summary>
+    ModrinthMrpack,
+
+    /// <summary>CurseForge 整合包：包内含带 minecraft / files 字段的 manifest.json（扩展名通常是 .zip）。</summary>
+    CurseForgeZip,
+}
+
 /// <summary>
 /// Modrinth 整合包（.mrpack）安装器。
 /// 读取包内的 modrinth.index.json，按 files[] 的 path / downloads[]（按顺序尝试镜像）/ hashes.sha1
@@ -161,6 +174,57 @@ public static class ModPackInstaller
             return new ModPackInstallResult { Success = success, Failed = failed, Error = "导入失败：" + ex.Message };
         }
     }
+
+    /// <summary>
+    /// 按压缩包内容判断整合包类型：含 modrinth.index.json（任意层级）视为 Modrinth 整合包；
+    /// 含带 minecraft / files 字段的 manifest.json 视为 CurseForge 整合包；
+    /// 打不开（不是 zip / 文件被占用 / 内容损坏）或两者都不满足时返回 Unknown，不向调用方抛异常。
+    /// </summary>
+    public static PackKind DetectKind(string path)
+    {
+        try
+        {
+            if (string.IsNullOrWhiteSpace(path) || !File.Exists(path)) return PackKind.Unknown;
+            using var archive = ZipFile.OpenRead(path);
+
+            // Modrinth 整合包的标志文件可能在根目录，也可能在某一层子目录里。
+            if (FindIndex(archive) is not null) return PackKind.ModrinthMrpack;
+
+            // CurseForge 整合包的 manifest.json 一定含 minecraft 或 files 字段；
+            // 普通资源包 / 光影包的 zip 不带这个文件，据此避免把普通压缩包误判成整合包。
+            foreach (var entry in archive.Entries)
+            {
+                var name = Normalize(entry.FullName);
+                if (!IsNamed(name, "manifest.json")) continue;
+                try
+                {
+                    using var stream = entry.Open();
+                    using var doc = JsonDocument.Parse(stream);
+                    if (doc.RootElement.ValueKind != JsonValueKind.Object) continue;
+                    if (doc.RootElement.TryGetProperty("minecraft", out _)
+                        || doc.RootElement.TryGetProperty("files", out _))
+                    {
+                        return PackKind.CurseForgeZip;
+                    }
+                }
+                catch (JsonException)
+                {
+                    // 同名条目不是合法 JSON：继续检查其它同名条目。
+                }
+            }
+            return PackKind.Unknown;
+        }
+        catch (Exception)
+        {
+            // 识别只用于给拖拽导入选路线，失败不应打断 UI 流程：一律按「无法识别」处理。
+            return PackKind.Unknown;
+        }
+    }
+
+    /// <summary>压缩包内路径（已归一化为 /）是否正好指向指定文件名（允许位于任意子目录）。</summary>
+    private static bool IsNamed(string normalizedPath, string fileName)
+        => string.Equals(normalizedPath, fileName, StringComparison.OrdinalIgnoreCase)
+           || normalizedPath.EndsWith("/" + fileName, StringComparison.OrdinalIgnoreCase);
 
     /// <summary>在 zip 里找 modrinth.index.json，返回条目与它所在的根目录前缀（标准整合包为空）。</summary>
     private static (ZipArchiveEntry Entry, string RootPrefix)? FindIndex(ZipArchive archive)

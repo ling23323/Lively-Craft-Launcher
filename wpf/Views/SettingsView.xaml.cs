@@ -25,17 +25,51 @@ public partial class SettingsView : UserControl
         _vm = new SettingsViewModel(store, sub);
         DataContext = _vm;
 
-        // 只有「启动」页需要延迟保存：挂上关闭确认与切页拦截（其它设置页保持原来的立即保存）。
+        // Loaded / Unloaded 始终订阅：是否生效由当前子页决定（只有「启动」页需要未保存拦截）。
+        Loaded += SettingsView_Loaded;
+        Unloaded += SettingsView_Unloaded;
+    }
+
+    /// <summary>当前设置子页 key（Shell 复用一个实例，切子页时调用 <see cref="SwitchSub"/>）。</summary>
+    public string Sub => _vm.Sub;
+
+    /// <summary>
+    /// 切换到另一个设置子页：复用同一个 SettingsView，避免每个子页都新建一份包含 9 个分区的可视树。
+    /// 离开「启动」页且还有未保存改动时，先询问保存。
+    /// </summary>
+    public void SwitchSub(string sub)
+    {
+        if (string.Equals(_vm.Sub, sub, StringComparison.Ordinal)) return;
+
+        var leavingLaunch = _vm.IsLaunch;
+        if (leavingLaunch && _vm.IsDirty)
+        {
+            PromptSaveStartupChanges(persistOnDiscard: false);
+        }
+
+        _vm.SwitchSub(sub);
+        // 切换分区后回到顶部：否则会停在上一页的滚动位置，看起来像「页面没内容」。
+        SectionScroll.ScrollToTop();
         if (_vm.IsLaunch)
         {
-            Loaded += SettingsView_Loaded;
-            Unloaded += SettingsView_Unloaded;
+            AttachLaunchHooks();
+        }
+        else if (leavingLaunch)
+        {
+            // 离开「启动」页：撤掉关闭 / 点击拦截，避免在别的子页继续弹保存询问。
+            DetachWindowHooks();
         }
     }
 
     /* ---------------- 「启动」页：保存按钮 / 未保存退出提示 ---------------- */
 
     private void SettingsView_Loaded(object sender, RoutedEventArgs e)
+    {
+        if (_vm.IsLaunch) AttachLaunchHooks();
+    }
+
+    /// <summary>挂载「启动」页需要的窗口钩子（页面被缓存复用、或从别的子页切回时调用）。</summary>
+    private void AttachLaunchHooks()
     {
         // 页面可能被 Shell 缓存复用：重新显示时把「已保存值」对齐到配置
         // （例如后台的 Java 下载窗口改过 Java 路径），没有未保存改动时才同步。
@@ -55,6 +89,7 @@ public partial class SettingsView : UserControl
     private void SettingsView_Unloaded(object sender, RoutedEventArgs e)
     {
         DetachWindowHooks();
+        if (!_vm.IsLaunch) return;
 
         // 键盘快捷键（Ctrl+1..8）/ 程序化跳转无法在切页前拦截：切页后再询问（提示会盖在新页面之上），
         // 避免未保存的改动被静默丢弃。延后到 Background 优先级，避免在可视树移除过程中打开模态卡片。
@@ -199,6 +234,20 @@ public partial class SettingsView : UserControl
     private void ClearHelpSearch_Click(object sender, RoutedEventArgs e) => _vm.ClearHelpSearch();
 
     private void RedetectJava_Click(object sender, RoutedEventArgs e) => _vm.ReloadJava(force: true);
+
+    /// <summary>设置 → 启动 →「下载 Java」：Tag 是主版本号（8 / 17 / 21 / 25），进度显示在按钮下方的状态行。</summary>
+    private async void DownloadJava_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not FrameworkElement { Tag: string tag } || !int.TryParse(tag, out var major))
+        {
+            _vm.JavaDownloadStatus = "没有识别到要下载的 Java 版本，请点击 Java 8 / 17 / 21 / 25。";
+            return;
+        }
+        await _vm.DownloadJavaAsync(major);
+    }
+
+    /// <summary>设置 → 启动 →「打开 Java 目录」：打开启动器下载的 Java 存放位置。</summary>
+    private void OpenJavaDir_Click(object sender, RoutedEventArgs e) => _vm.OpenJavaDir();
 
     private void OpenAccounts_Click(object sender, RoutedEventArgs e)
     {

@@ -76,6 +76,18 @@ public sealed class Settings
     public int MaxConcurrent { get; set; } = 32;
     public bool VerifyFiles { get; set; } = true;
 
+    /// <summary>
+    /// 开服使用的服务端核心：vanilla（原版）/ paper（插件服）/ purpur（插件服，功能更多）。
+    /// 只影响「部署服务端」时下载的 jar，不改变已有的 server.jar。
+    /// </summary>
+    public string ServerCore { get; set; } = "vanilla";
+
+    /// <summary>退出游戏后自动备份该版本（存档 + 配置 + 模组）一次。</summary>
+    public bool AutoBackupOnExit { get; set; }
+
+    /// <summary>自动备份保留份数（超出后删除最旧的自动备份，手动备份不受影响）。</summary>
+    public int AutoBackupKeep { get; set; } = 3;
+
     // ---------- 启动选项 ----------
     /// <summary>新建版本时的默认版本隔离：全部隔离 / 不隔离 / 按需隔离。</summary>
     public string VersionIsolation { get; set; } = "全部隔离";
@@ -242,6 +254,22 @@ public sealed class Instance
 
     /// <summary>游戏退出后执行的命令（cmd /c，工作目录为版本目录；留空不执行）。</summary>
     public string PostExitCommand { get; set; } = "";
+
+    // ---------- 整合包来源（用于检查更新 / 一键更新整合包，安装时写入） ----------
+    /// <summary>整合包来源：modrinth / curseforge；空串表示不是从平台安装的整合包（无法自动检查更新）。</summary>
+    public string ModpackSource { get; set; } = "";
+
+    /// <summary>来源平台上的整合包项目 ID（Modrinth project id / CurseForge mod id）。</summary>
+    public string ModpackProjectId { get; set; } = "";
+
+    /// <summary>安装时使用的整合包版本 ID（Modrinth version id / CurseForge file id），用于判断是否已是最新。</summary>
+    public string ModpackVersionId { get; set; } = "";
+
+    /// <summary>安装时使用的整合包版本名（版本号 / 文件名，仅用于界面显示）。</summary>
+    public string ModpackVersionName { get; set; } = "";
+
+    /// <summary>是否记录了可用的整合包来源（能自动检查更新）。</summary>
+    public bool HasModpackSource => (ModpackSource is "modrinth" or "curseforge") && ModpackProjectId.Length > 0;
 }
 
 public sealed class Account
@@ -307,6 +335,9 @@ public sealed class PlayStats
     public int WeekMinutes { get; set; }
     public int Launches { get; set; }
     public long? LastLaunch { get; set; }
+
+    /// <summary>WeekMinutes 所属周的周一本地 0 点（Unix 毫秒）。跨周后首次统计会自动清零重算。</summary>
+    public long WeekStartUnix { get; set; }
 }
 
 public sealed class StoreData

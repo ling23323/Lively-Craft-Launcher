@@ -1,15 +1,66 @@
 # 功能验证记录
 
-## 0.89.0 验证（2026-12-12）
+## 0.92.0 验证（2026-12-13，整合包更新 / Mod 批量 / 微软登录配置）
 
 | 项目 | 结果 |
 | --- | --- |
-| 构建 -warnaserror | 0 警告 0 错误 |
-| 冒烟（33 页） | 33/33 通过 |
-| 绑定诊断 | 0 条警告 |
-| 发布 | 0 字节 / 0.89.0 |
+| 构建 `-c Release` | 0 警告 0 错误 |
+| 自检 `scripts/run-checks.ps1` | 113/113 断言通过（新增整合包来源元数据、无网络更新分支） |
+| 冒烟 `scripts/verify-pages.ps1` | 32/32 页面窗口正常、stderr 为空 |
+| 整合包更新检测（真实 API） | Fabulously Optimized（1.20.1 / Fabric）→ 识别最新 5.4.1（versionId 2ZbcYfCj），拿到 `.mrpack` 下载地址 / SHA1 / 58,960 B；把当前版本改成最新版本后正确返回「已是最新版本」 |
+| 更新分支边界 | 非平台安装的整合包 →「不是从 Modrinth / CurseForge 安装的整合包」；CurseForge 未配置 Key →「需要 CurseForge API Key：设置 → 社区」 |
+| 微软登录配置 | 内置客户端 `b605d958-…` 实测可申请设备码（`user_code`，900 秒有效期，5 秒轮询）；设置页显示「已配置」与 Azure 注册要求、未验证发布者提示 |
+| 截图回归 | 版本设置 → 概览（整合包检查更新卡片）、版本设置 → Mod 管理（搜索 + 批量操作栏 + 勾选框）、设置 → 账户（客户端 ID 状态与 Azure 说明） |
+| 启动性能 | 主窗口出现 548 / 562 / 683 ms（中位数 562 ms），2.5 s 后工作集约 125 MB |
+| 未覆盖 | 真实整合包「一键更新」的完整下载与覆盖安装（需实际客户文件量）、CurseForge 携带真实 Key 的更新、真实微软账户登录同意流程 |
+
+## 0.91.0 验证（2026-12-13，功能缺口补齐轮）
+
+| 项目 | 结果 |
+| --- | --- |
+| 构建 `-c Release` | 0 警告 0 错误 |
+| 自检 `scripts/run-checks.ps1` | 107/107 断言通过（服务端核心解析、CFPA 选包、JVM 预设、自动备份保留策略） |
+| 冒烟 `scripts/verify-pages.ps1` | 32/32 页面窗口正常、stderr 为空 |
+| 服务端核心 | 真实 API 实测：Paper 26.4 → build 65（ALPHA，55.7 MB，SHA-256）；Purpur 26.4 → build 2665（experimental，58.6 MB，MD5） |
+| CFPA 汉化包 | 真实下载实测（当次 GitHub API 被限流，自动走 `releases/latest/download` 直链回退）：选中 26.1 Fabric 包 → MD5 校验通过 → 写入 `resourcepacks/` 并把 `resourcePacks` 写进 `options.txt` |
+| 自动备份 | 自检覆盖：手动备份保留、自动备份按 keep 清理、列表标记正确 |
+| 游玩统计 | 新增关于页展示；修复跨周不清零（`PlayStats.WeekStartUnix` + 周一 00:00 重置） |
+| Java 下载 | 设置 → 启动新增 Java 8/17/21/25 下载入口与「打开 Java 目录」（Adoptium 源码路径沿用既有 `JavaInstaller`） |
+| 截图回归 | 开服页（服务端核心下拉）、设置 → 启动（Java 下载行）、设置 → 关于（游玩统计卡）、版本设置 → Mod 管理（CFPA 卡片） |
+| 启动性能 | 主窗口出现 600 / 600 / 625 ms（中位数 600 ms），2.5 s 后工作集约 122.7 MB |
+| 未覆盖 | 真实 Paper/Purpur 服务端启动与联机、真实微软账户的 CFPA 包兼容性、Java 实际下载（网络已验证 API 可达） |
+
+## 0.90.0 验证（2026-12-13，功能补齐与界面优化轮）
+
+| 项目 | 结果 |
+| --- | --- |
+| 构建 `-c Release` | 0 警告 0 错误 |
+| 自检 `scripts/run-checks.ps1` | 68/68 断言通过（新增 authlib 登录解析、整合包类型识别） |
+| 冒烟 `scripts/verify-pages.ps1` | 32/32 页面窗口正常、stderr 为空 |
+| 账户头像 | 本地皮肤正确裁剪 8×8 头颅并叠加帽子层（离线账户实测）；微软 / 第三方远程皮肤由 `AccountSkins` 后台下载缓存后回写本地路径 |
+| 陶瓦模块下载 | 实测 GitHub API 解析 v0.4.2 → 流式下载 8.1 MB（20% 进度）→ 解压 2 个文件 → 定位 `terracotta-0.4.2-windows-x86_64.exe`（9.4 MB）成功 |
+| 拖拽登录 | authlib JSON / txt / URL 文本解析断言通过（`AuthlibServerParser`）；提示层「松开登录」截图确认 |
+| 拖拽导入 | `.mrpack` / CurseForge `.zip` / 普通 zip / 损坏文件识别断言通过；提示层「松开导入」截图确认 |
+| 界面回归 | 主页（头像、最近版本缩写、启动副标题）、版本列表（横向操作行）、联机页（下载陶瓦模块按钮）、开服页（运行选项紧凑 + 可滚动）截图确认 |
+| 启动性能 | 主窗口出现 583 / 615 / 630 ms（中位数 615 ms），2.5 s 后工作集约 125 MB |
+| 未覆盖 | 真实微软账号登录、真实 CurseForge API Key 安装、真实跨网络联机（需外部账号 / 网络环境） |
+
+## 0.89.0 验证（2026-12-13，全项目检查轮）
+
+| 项目 | 结果 |
+| --- | --- |
+| 构建 `-c Release` | 0 警告 0 错误（修复前后均为 0，未引入新警告） |
+| 冒烟 `scripts/verify-pages.ps1` | 32/32 页面窗口正常、stderr 为空 |
+| 自检 `scripts/run-checks.ps1` | 50/50 断言通过（NBT / 路径 / 镜像 / servers.dat / 外观映射） |
+| 截图回归 | 主页 / 版本页 / 设置各子页渲染正常（社区分区此前不可达；设置页已改为单实例切换分区） |
+| 存档 NBT | `IntArray` / `LongArray` 读写对称，读取增加长度上限 |
+| 数据写入 | `servers.dat`、版本 JSON、账户令牌改为备份 / 原子写 |
+| 更新与注入 | 自更新要求 `sha256`；authlib-injector 仅 https + ZIP 头校验 |
+| Java 检测 | 后台执行 + 缓存快照，UI 线程不再启动 `java.exe` |
+| 发布 | 待补充实测字节数 / 0.89.0 |
 | 微软登录 | 未配置时回退内置公共客户端 ID（设备码接口已验证可返回 user_code） |
 | 拖拽登录 | 主窗口全局接收 authlib JSON/URL |
+| 未覆盖 | 真实下载 + 启动游戏链路（需客户端与 Java，沿用 0.88.0 记录） |
 
 
 ## 0.88.0 验证（2026-12-12）
@@ -33,16 +84,6 @@
 | 关于页 | 新增 GitHub 项目主页链接 |
 | 设置保存 | 恢复即改即存，移除底栏保存按钮 |
 | 启动器体积 | 框架依赖单文件约 1.7 MB，不支持单文件压缩 |
-
-
-## 0.88.0 验证（2026-12-12）
-
-| 项目 | 结果 |
-| --- | --- |
-| 构建 -warnaserror | 0 警告 0 错误 |
-| 冒烟（33 页） | 33/33 通过 |
-| 绑定诊断 | 0 条警告 |
-| 发布 | 1689371 字节 / 0.88.0 |
 
 版本号调整为 0.88.0；0.89–1.8 的功能与验证并入 0.87.0 变更记录。
 
@@ -486,8 +527,8 @@ Java 上限兼容、备份同秒覆盖修复已通过构建与冒烟。
 ### 如何复现
 
 ```powershell
-D:\dotnet-sdk\dotnet.exe build wpf\LivelyCraft.csproj -c Release -warnaserror
-D:\dotnet-sdk\dotnet.exe publish wpf\LivelyCraft.csproj -c Release -r win-x64 --self-contained false -p:PublishSingleFile=true -o dist-wpf
+dotnet build wpf\LivelyCraft.csproj -c Release -warnaserror
+dotnet publish wpf\LivelyCraft.csproj -c Release -r win-x64 --self-contained false -p:PublishSingleFile=true -o dist-wpf
 $env:LCL_TRACE_BINDINGS="1"
 powershell -ExecutionPolicy Bypass -File scripts\verify-pages.ps1
 ```
@@ -521,8 +562,8 @@ powershell -ExecutionPolicy Bypass -File scripts\verify-pages.ps1
 ### 如何复现
 
 ```powershell
-D:\dotnet-sdk\dotnet.exe build wpf\LivelyCraft.csproj -c Release -warnaserror
-D:\dotnet-sdk\dotnet.exe publish wpf\LivelyCraft.csproj -c Release -r win-x64 --self-contained false -p:PublishSingleFile=true -o dist-wpf
+dotnet build wpf\LivelyCraft.csproj -c Release -warnaserror
+dotnet publish wpf\LivelyCraft.csproj -c Release -r win-x64 --self-contained false -p:PublishSingleFile=true -o dist-wpf
 $env:LCL_TRACE_BINDINGS="1"
 powershell -ExecutionPolicy Bypass -File scripts\verify-pages.ps1
 ```
@@ -566,8 +607,8 @@ powershell -ExecutionPolicy Bypass -File scripts\verify-pages.ps1
 ### 如何复现
 
 ```powershell
-D:\dotnet-sdk\dotnet.exe build wpf\LivelyCraft.csproj -c Release -warnaserror
-D:\dotnet-sdk\dotnet.exe publish wpf\LivelyCraft.csproj -c Release -r win-x64 --self-contained false -p:PublishSingleFile=true -o dist-wpf
+dotnet build wpf\LivelyCraft.csproj -c Release -warnaserror
+dotnet publish wpf\LivelyCraft.csproj -c Release -r win-x64 --self-contained false -p:PublishSingleFile=true -o dist-wpf
 $env:LCL_TRACE_BINDINGS="1"
 powershell -ExecutionPolicy Bypass -File scripts\verify-pages.ps1
 ```
@@ -609,8 +650,8 @@ powershell -ExecutionPolicy Bypass -File scripts\verify-pages.ps1
 ### 如何复现
 
 ```powershell
-D:\dotnet-sdk\dotnet.exe build wpf\LivelyCraft.csproj -c Release -warnaserror
-D:\dotnet-sdk\dotnet.exe publish wpf\LivelyCraft.csproj -c Release -r win-x64 --self-contained false -p:PublishSingleFile=true -o dist-wpf
+dotnet build wpf\LivelyCraft.csproj -c Release -warnaserror
+dotnet publish wpf\LivelyCraft.csproj -c Release -r win-x64 --self-contained false -p:PublishSingleFile=true -o dist-wpf
 $env:LCL_TRACE_BINDINGS="1"
 powershell -ExecutionPolicy Bypass -File scripts\verify-pages.ps1
 ```
@@ -654,8 +695,8 @@ powershell -ExecutionPolicy Bypass -File scripts\verify-pages.ps1
 ### 如何复现
 
 ```powershell
-D:\dotnet-sdk\dotnet.exe build wpf\LivelyCraft.csproj -c Release -warnaserror
-D:\dotnet-sdk\dotnet.exe publish wpf\LivelyCraft.csproj -c Release -r win-x64 --self-contained false -p:PublishSingleFile=true -o dist-wpf
+dotnet build wpf\LivelyCraft.csproj -c Release -warnaserror
+dotnet publish wpf\LivelyCraft.csproj -c Release -r win-x64 --self-contained false -p:PublishSingleFile=true -o dist-wpf
 $env:LCL_TRACE_BINDINGS="1"
 powershell -ExecutionPolicy Bypass -File scripts\verify-pages.ps1
 ```
@@ -695,8 +736,8 @@ powershell -ExecutionPolicy Bypass -File scripts\verify-pages.ps1
 ### 如何复现
 
 ```powershell
-D:\dotnet-sdk\dotnet.exe build wpf\LivelyCraft.csproj -c Release -warnaserror
-D:\dotnet-sdk\dotnet.exe publish wpf\LivelyCraft.csproj -c Release -r win-x64 --self-contained false -p:PublishSingleFile=true -o dist-wpf
+dotnet build wpf\LivelyCraft.csproj -c Release -warnaserror
+dotnet publish wpf\LivelyCraft.csproj -c Release -r win-x64 --self-contained false -p:PublishSingleFile=true -o dist-wpf
 $env:LCL_TRACE_BINDINGS="1"
 powershell -ExecutionPolicy Bypass -File scripts\verify-pages.ps1
 ```
@@ -743,8 +784,8 @@ powershell -ExecutionPolicy Bypass -File scripts\verify-pages.ps1
 ### 如何复现
 
 ```powershell
-D:\dotnet-sdk\dotnet.exe build wpf\LivelyCraft.csproj -c Release -warnaserror
-D:\dotnet-sdk\dotnet.exe publish wpf\LivelyCraft.csproj -c Release -r win-x64 --self-contained false -p:PublishSingleFile=true -o dist-wpf
+dotnet build wpf\LivelyCraft.csproj -c Release -warnaserror
+dotnet publish wpf\LivelyCraft.csproj -c Release -r win-x64 --self-contained false -p:PublishSingleFile=true -o dist-wpf
 $env:LCL_TRACE_BINDINGS="1"
 powershell -ExecutionPolicy Bypass -File scripts\verify-pages.ps1
 ```
@@ -790,8 +831,8 @@ powershell -ExecutionPolicy Bypass -File scripts\verify-pages.ps1
 ### 如何复现
 
 ```powershell
-D:\dotnet-sdk\dotnet.exe build wpf\LivelyCraft.csproj -c Release -warnaserror
-D:\dotnet-sdk\dotnet.exe publish wpf\LivelyCraft.csproj -c Release -r win-x64 --self-contained false -p:PublishSingleFile=true -o dist-wpf
+dotnet build wpf\LivelyCraft.csproj -c Release -warnaserror
+dotnet publish wpf\LivelyCraft.csproj -c Release -r win-x64 --self-contained false -p:PublishSingleFile=true -o dist-wpf
 $env:LCL_TRACE_BINDINGS="1"
 powershell -ExecutionPolicy Bypass -File scripts\verify-pages.ps1
 ```
@@ -857,8 +898,8 @@ LCML 无许可证，仅黑盒对照）做四路只读审计后逐项修复，并
 ### 如何复现
 
 ```powershell
-D:\dotnet-sdk\dotnet.exe build wpf\LivelyCraft.csproj -c Release -warnaserror
-D:\dotnet-sdk\dotnet.exe publish wpf\LivelyCraft.csproj -c Release -r win-x64 --self-contained false -p:PublishSingleFile=true -o dist-wpf
+dotnet build wpf\LivelyCraft.csproj -c Release -warnaserror
+dotnet publish wpf\LivelyCraft.csproj -c Release -r win-x64 --self-contained false -p:PublishSingleFile=true -o dist-wpf
 
 $env:LCL_TRACE_BINDINGS="1"
 powershell -ExecutionPolicy Bypass -File scripts\verify-pages.ps1
@@ -948,8 +989,8 @@ powershell -ExecutionPolicy Bypass -File scripts\wpf-shot.ps1 -Out wpf-home.png 
 
 ```powershell
 # 严格构建 + 发布
-D:\dotnet-sdk\dotnet.exe build wpf\LivelyCraft.csproj -c Release -warnaserror
-D:\dotnet-sdk\dotnet.exe publish wpf\LivelyCraft.csproj -c Release -r win-x64 --self-contained false -p:PublishSingleFile=true -o dist-wpf
+dotnet build wpf\LivelyCraft.csproj -c Release -warnaserror
+dotnet publish wpf\LivelyCraft.csproj -c Release -r win-x64 --self-contained false -p:PublishSingleFile=true -o dist-wpf
 
 # 页面冒烟 + 绑定诊断
 $env:LCL_TRACE_BINDINGS="1"
@@ -1076,8 +1117,8 @@ powershell -ExecutionPolicy Bypass -File scripts\verify-pages.ps1
 
 ```powershell
 # 构建 / 发布
-D:\dotnet-sdk\dotnet.exe build wpf\LivelyCraft.csproj -c Release
-D:\dotnet-sdk\dotnet.exe publish wpf\LivelyCraft.csproj -c Release -r win-x64 --self-contained false -p:PublishSingleFile=true -o dist-wpf
+dotnet build wpf\LivelyCraft.csproj -c Release
+dotnet publish wpf\LivelyCraft.csproj -c Release -r win-x64 --self-contained false -p:PublishSingleFile=true -o dist-wpf
 
 # 页面冒烟（26 页）
 powershell -ExecutionPolicy Bypass -File scripts\verify-pages.ps1

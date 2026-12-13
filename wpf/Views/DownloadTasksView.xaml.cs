@@ -207,7 +207,8 @@ public sealed class DownloadTaskRow : PageVmBase
         if (!string.IsNullOrWhiteSpace(detail)) DetailText = detail.Trim();
     }
 
-    private void SetStatus(string status)
+
+        private void SetStatus(string status)
     {
         if (!Set(ref _status, status, nameof(Status))) return;
         Notify(nameof(IsRunning), nameof(IsFinished), nameof(IsFailed), nameof(StatusLabel), nameof(StatusGlyph),
@@ -413,6 +414,14 @@ public partial class DownloadTasksView : UserControl, INotifyPropertyChanged
     public void RefreshData() => SyncFromRegistry();
 
     /// <summary>用注册表快照重建列表（页面切换回来 / 首次加载时调用）。</summary>
+    private void BackToDownload_Click(object sender, RoutedEventArgs e) => MainWindow.Current?.NavigateTo("download");
+
+    private void CustomDownload_Click(object sender, RoutedEventArgs e)
+    {
+        if (Window.GetWindow(this) is not MainWindow host) return;
+        InAppDialog.TryShowBlocking(host, new CustomDownloadView(), "自定义下载", out _);
+    }
+
     private void SyncFromRegistry()
     {
         _tasks.Clear();
@@ -505,11 +514,6 @@ public partial class DownloadTasksView : UserControl, INotifyPropertyChanged
     }
 
     /// <summary>清除已完成 / 失败 / 已取消的任务记录（进行中的不受影响）。</summary>
-    private void CustomDownload_Click(object sender, RoutedEventArgs e)
-    {
-        if (Window.GetWindow(this) is not MainWindow host) return;
-        InAppDialog.TryShowBlocking(host, new CustomDownloadView(), "下载自定义文件", out _);
-    }
 
     private void ClearFinished_Click(object sender, RoutedEventArgs e) => DownloadTaskRegistry.ClearFinished();
 

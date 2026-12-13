@@ -204,8 +204,6 @@
                                 IsEnabled="{Binding CanRetry}" />
                         <Button Grid.Column="2" Content="资源来源" Style="{StaticResource GhostButton}"
                                 Height="34" Margin="8,0,0,0" Click="OpenResourceSources_Click" />
-                        <Button Grid.Column="3" Content="下载自定义文件" Style="{StaticResource GhostButton}"
-                                Height="34" Margin="8,0,0,0" Click="OpenCustomDownload_Click" />
 
                     </Grid>
 

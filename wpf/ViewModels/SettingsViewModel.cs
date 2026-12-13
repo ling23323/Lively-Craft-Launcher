@@ -87,10 +87,14 @@ public sealed class HelpSection
 public sealed class SettingsViewModel : PageVmBase
 {
     private readonly Store _store;
-    private readonly string _sub;
+    private string _sub;
 
     private string _selectedJavaPath = "";
     private string _statusText = "";
+    /// <summary>下载 Java 的进度 / 结果文案（独立于 StatusText，避免覆盖「设置已保存」等提示）。</summary>
+    private string _javaDownloadStatus = "";
+    /// <summary>是否正在下载 Java：连点 / 多入口同时触发时直接忽略。</summary>
+    private bool _javaDownloadBusy;
     private bool _isDirty;
     private DateTime? _startupSavedAt;
     private StartupSnapshot _startupSnapshot = StartupSnapshot.Empty;
@@ -386,6 +390,23 @@ public sealed class SettingsViewModel : PageVmBase
     }
 
     // ---------- 分组 ----------
+    /// <summary>当前设置子页 key（launch / download / community / ...）。</summary>
+    public string Sub => _sub;
+
+    /// <summary>
+    /// 切换设置子页（Shell 复用一个 SettingsView 实例，不再为每个子页各建一份可视树）。
+    /// 用空属性名让 WPF 重新求值全部绑定：各分区的可见性与读配置的计算属性都会立即刷新。
+    /// </summary>
+    public void SwitchSub(string sub)
+    {
+        var normalized = string.IsNullOrWhiteSpace(sub) ? "launch" : sub;
+        if (string.Equals(_sub, normalized, StringComparison.Ordinal)) return;
+        _sub = normalized;
+        OnPropertyChanged(string.Empty);
+        // 回到「启动」页：把「已保存值」对齐到当前配置，避免把期间别处的改动误判成未保存修改。
+        if (IsLaunch) SyncStartupSnapshotIfClean();
+    }
+
     public bool IsLaunch => _sub == "launch";
     public bool IsDownload => _sub == "download";
     public bool IsCommunity => _sub == "community";
@@ -729,7 +750,7 @@ public sealed class SettingsViewModel : PageVmBase
     private static readonly string[] LauncherVisibilityItems = { "启动后保持不变", "启动后隐藏", "启动后退出" };
     private static readonly string[] ProcessPriorityItems = { "低", "中（平衡）", "高" };
     private static readonly string[] GameWindowSizeItems = { "默认", "1280x720", "1920x1080", "全屏" };
-    private static readonly string[] JvmPresetItems = { "默认", "G1（低延迟）", "ZGC（大内存）", "兼容旧版" };
+    private static readonly string[] JvmPresetItems = { "默认", "Aikar（性能优化）", "G1（低延迟）", "ZGC（大内存）", "兼容旧版" };
     private static readonly string[] AnimationSpeedItems = { "快", "正常", "慢" };
 
     public IReadOnlyList<string> VersionIsolationOptions => VersionIsolationItems;
@@ -856,10 +877,38 @@ public sealed class SettingsViewModel : PageVmBase
 
     public void ReloadJava(bool force = false)
     {
+        var cached = AppServices.Java.Cached;
+        if (cached is not null && !force)
+        {
+            ApplyJavaOptions(cached, force: false);
+            return;
+        }
+
+        // 没有缓存 / 强制重测：先按已知结果填充，再把真正的检测放到后台，
+        // 避免打开设置页时同步扫目录 + 启动 java.exe 把界面卡住数秒。
+        ApplyJavaOptions(cached ?? Array.Empty<JavaRuntime>(), force: false);
+        _ = LoadJavaAsync(force);
+    }
+
+    private async Task LoadJavaAsync(bool force)
+    {
+        try
+        {
+            var javas = await AppServices.Java.DetectAsync(force).ConfigureAwait(true);
+            ApplyJavaOptions(javas, force);
+        }
+        catch (Exception ex)
+        {
+            AppServices.Log("检测 Java 失败：" + ex.Message);
+        }
+    }
+
+    private void ApplyJavaOptions(IReadOnlyList<JavaRuntime> javas, bool force)
+    {
         var previous = string.IsNullOrWhiteSpace(_selectedJavaPath) ? "" : _selectedJavaPath;
         JavaOptions.Clear();
         JavaOptions.Add(new JavaChoice { Label = "自动选择（推荐）", Path = "" });
-        foreach (var java in AppServices.Java.Detect(force))
+        foreach (var java in javas)
         {
             JavaOptions.Add(new JavaChoice
             {
@@ -880,8 +929,8 @@ public sealed class SettingsViewModel : PageVmBase
     {
         get
         {
-            var count = AppServices.Java.Detect().Count;
-            return count == 0 ? "未检测到 Java" : $"检测到 {count} 个 Java";
+            if (AppServices.Java.Cached is not { } cached) return "正在检测 Java…";
+            return cached.Count == 0 ? "未检测到 Java" : $"检测到 {cached.Count} 个 Java";
         }
     }
 
@@ -911,6 +960,53 @@ public sealed class SettingsViewModel : PageVmBase
         Notify(nameof(SelectedJavaPath), nameof(JavaSummary));
         RefreshStartupDirty();
     }
+
+    /// <summary>Java 下载进度 / 结果文案（显示在「下载 Java」按钮下方）。</summary>
+    public string JavaDownloadStatus
+    {
+        get => _javaDownloadStatus;
+        set
+        {
+            if (!Set(ref _javaDownloadStatus, value ?? "")) return;
+            Notify(nameof(HasJavaDownloadStatus));
+        }
+    }
+
+    /// <summary>是否有一条 Java 下载状态需要显示（空串时隐藏状态行）。</summary>
+    public bool HasJavaDownloadStatus => !string.IsNullOrWhiteSpace(_javaDownloadStatus);
+
+    /// <summary>
+    /// 从 Eclipse Adoptium 下载指定主版本的 Temurin JDK，解压到启动器数据目录下的 java 文件夹。
+    /// 下载成功后刷新「使用的 Java」下拉列表并通知主窗口刷新 Java 显示；
+    /// 下载失败只写日志 + 状态文案，不弹窗（用户可能连点多个版本，弹窗会叠在一起）。
+    /// </summary>
+    public async Task DownloadJavaAsync(int major)
+    {
+        if (_javaDownloadBusy) return;
+        _javaDownloadBusy = true;
+        JavaDownloadStatus = $"正在下载 Java {major}…";
+        try
+        {
+            // Progress 在 UI 线程创建：安装器在后台线程报告进度时会自动切回 UI 线程更新绑定。
+            var progress = new Progress<string>(text => JavaDownloadStatus = text);
+            var runtime = await AppServices.JavaInstaller.InstallAsync(major, progress, CancellationToken.None);
+            JavaDownloadStatus = $"Java {runtime.Major} 已安装：{runtime.Path}";
+            ReloadJava(force: true);
+            AppServices.NotifySettingsChanged();
+        }
+        catch (Exception ex)
+        {
+            JavaDownloadStatus = "下载 Java 失败：" + ex.Message;
+            AppServices.Log("下载 Java 失败：" + ex);
+        }
+        finally
+        {
+            _javaDownloadBusy = false;
+        }
+    }
+
+    /// <summary>打开启动器下载的 Java 存放目录（不存在时 PageUi.OpenFolder 会先创建）。</summary>
+    public void OpenJavaDir() => PageUi.OpenFolder(JavaInstaller.JavaDir);
 
     /// <summary>启动器自更新清单地址（JSON），留空表示不检查更新。</summary>
     public string UpdateManifestUrl
@@ -2325,8 +2421,12 @@ public sealed class SettingsViewModel : PageVmBase
             _store.Settings.MsClientId = value ?? "";
             Save();
             OnPropertyChanged();
+            OnPropertyChanged(nameof(MsClientIdState));
         }
     }
+
+    /// <summary>客户端 ID 状态（未配置 / 格式不正确 / 已配置），帮助用户确认 Azure 应用是否可用。</summary>
+    public string MsClientIdState => MicrosoftAuth.DescribeClientId(_store.Settings.MsClientId);
 
     public string ActiveAccountText => _store.ActiveAccount is { } account
         ? $"{account.Name} · {AccountTypeLabel(account.Type)}"
@@ -2574,4 +2674,27 @@ public sealed class SettingsViewModel : PageVmBase
 
     public string AboutSummary =>
         "一个轻快的 Minecraft 启动器：版本安装、版本管理、服务器直连与 Modrinth 资源下载。";
+
+    // ---------- 关于：游玩统计 ----------
+    // 数据来自 Store.Stats（LauncherService 在游戏退出时累计）；切换设置分区时
+    // SwitchSub 会用空属性名通知全部绑定重新求值，因此这里保持只读计算属性即可。
+
+    /// <summary>总游玩时长文案。</summary>
+    public string TotalPlayText => FormatPlayMinutes(_store.Stats.TotalMinutes);
+
+    /// <summary>本周游玩时长文案。</summary>
+    public string WeekPlayText => FormatPlayMinutes(_store.Stats.WeekMinutes);
+
+    /// <summary>累计启动次数文案。</summary>
+    public string LaunchCountText => _store.Stats.Launches > 0 ? $"{_store.Stats.Launches} 次" : "还没有记录";
+
+    /// <summary>分钟数 → 中文时长文案：0 显示「还没有记录」，不足 1 小时按分钟显示，否则按小时 + 分钟显示。</summary>
+    private static string FormatPlayMinutes(int minutes)
+    {
+        if (minutes <= 0) return "还没有记录";
+        if (minutes < 60) return $"{minutes} 分钟";
+        var hours = minutes / 60;
+        var rest = minutes % 60;
+        return rest == 0 ? $"{hours} 小时" : $"{hours} 小时 {rest} 分钟";
+    }
 }

@@ -1,7 +1,6 @@
 using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.Diagnostics;
-using System.Net.Http;
 using System.IO;
 using System.IO.Compression;
 using System.Net;
@@ -76,18 +75,35 @@ public partial class GamesView : UserControl
             _ => "单人存档、联机与多开。",
         };
 
-        if (sub == "join" && string.IsNullOrWhiteSpace(TunnelExe.Text))
+        if (sub == "join")
         {
-            TunnelStatus.Text = "首次跨网络联机需先点「下载陶瓦模块」，启动器会自动下载并配置。";
+            // 检测本机是否已下载陶瓦模块：已安装且程序路径为空时填入路径，并按是否就绪刷新下载按钮文案；
+            // 这里只做「有没有模块」的检测，不会改动用户已选的联机方式。
+            var terracottaExe = TerracottaService.FindInstalledExe();
+            if (string.IsNullOrWhiteSpace(TunnelExe.Text) && terracottaExe is not null)
+            {
+                TunnelExe.Text = terracottaExe; // 触发 TextChanged → 保存配置并刷新组件状态
+            }
+            UpdateTerracottaModuleUi();
+            if (string.IsNullOrWhiteSpace(TunnelExe.Text))
+            {
+                TunnelStatus.Text = "首次跨网络联机需先点「下载陶瓦模块」，启动器会自动下载并配置。";
+            }
+            else if (!AppServices.Tunnel.IsRunning && terracottaExe is not null
+                     && (SelectedTunnelKey() == "terracotta"
+                         || string.Equals(TunnelExe.Text.Trim(), terracottaExe, StringComparison.OrdinalIgnoreCase)))
+            {
+                // 已就绪且隧道没在跑时给一句明确提示；隧道运行中保留日志状态，不覆盖。
+                TunnelStatus.Text = "陶瓦模块已就绪：" + terracottaExe;
+            }
         }
         if (sub == "server")
         {
             // 先补历史日志；订阅放在 Loaded / Unloaded 里，页面被 Shell 缓存复用后回来仍能继续刷新。
-            foreach (var line in AppServices.Server.Lines) ServerLog.AppendText(line + Environment.NewLine);
+            foreach (var line in AppServices.Server.Lines) AppendServerLog(line);
             _logHandler = line => Dispatcher.BeginInvoke(new Action(() =>
             {
-                ServerLog.AppendText(line + Environment.NewLine);
-                ServerLog.ScrollToEnd();
+                AppendServerLog(line);
                 if (line.StartsWith("[自动重启]")) ServerStatus.Text = "服务端异常退出，3 秒后自动重启…";
                 else if (line.StartsWith("[自动备份]")) WorldStatus.Text = line;
             }));
@@ -98,6 +114,9 @@ public partial class GamesView : UserControl
             AutoBackupBox.IsChecked = AppServices.Server.AutoBackup;
             ServerStatus.Text = AppServices.Server.IsRunning ? "服务端正在运行。" : "尚未启动服务端。";
             WorldStatus.Text = AppServices.Server.AutoBackup ? "自动备份已开启：每 30 分钟备份一次世界。" : "";
+
+            // 服务端核心（原版 / Paper / Purpur）来自设置，默认原版。
+            SelectServerCore(_store.Settings.ServerCore);
 
             LoadServerSummary();
             // 页面被 Shell 缓存复用后回来：版本 / 部署目录可能已变化，重新同步摘要。
@@ -123,6 +142,7 @@ public partial class GamesView : UserControl
             RenderTunnelLog();
             Loaded += (_, _) =>
             {
+                UpdateTerracottaModuleUi();
                 UpdateTunnelComponentUi();
                 RenderTunnelLog();
                 if (JoinDiagPanel.Visibility == Visibility.Visible) RefreshDiagnostics();
@@ -1203,63 +1223,64 @@ public partial class GamesView : UserControl
         UpdateTunnelComponentUi();
     }
 
+    /// <summary>按本机是否已安装陶瓦模块刷新「下载陶瓦模块」按钮文案：已就绪显示「重新下载」，否则显示「下载陶瓦模块」。
+    /// 已安装但程序路径为空时顺手填入（不改用户已选的联机方式）。</summary>
+    private void UpdateTerracottaModuleUi()
+    {
+        var exe = TerracottaService.FindInstalledExe();
+        if (TerracottaDownloadButton is not null)
+        {
+            TerracottaDownloadButton.Content = exe is null ? "下载陶瓦模块" : "重新下载";
+        }
+        if (exe is not null && string.IsNullOrWhiteSpace(TunnelExe.Text))
+        {
+            TunnelExe.Text = exe;
+        }
+    }
+
+    /// <summary>「下载陶瓦模块」：下载、镜像回退、校验与解压都在 <see cref="TerracottaService"/> 里完成，
+    /// 这里只负责状态文本与联机配置。已安装时按钮显示「重新下载」，会强制重下一次；
+    /// 失败只更新状态文本，不抛出到 UI。</summary>
     private async void DownloadTerracotta_Click(object sender, RoutedEventArgs e)
     {
-        const string api = "https://api.github.com/repos/burningtnt/Terracotta/releases/latest";
+        if (TerracottaDownloadButton is not null) TerracottaDownloadButton.IsEnabled = false;
         try
         {
-            var dir = System.IO.Path.Combine(Paths.Root, "terracotta");
-            Directory.CreateDirectory(dir);
-            var exe = Directory.EnumerateFiles(dir, "*.exe", SearchOption.AllDirectories).FirstOrDefault();
-            if (exe is null)
+            // Progress 在 UI 线程创建，回调会自动回到 UI 线程再更新文本框。
+            var progress = new Progress<string>(text => TunnelStatus.Text = text);
+            var redownload = TerracottaService.FindInstalledExe() is not null;
+            TunnelStatus.Text = redownload ? "正在准备重新下载陶瓦模块…" : "正在准备下载陶瓦模块…";
+            var result = redownload
+                ? await TerracottaService.RedownloadAsync(progress)
+                : await TerracottaService.EnsureAsync(progress);
+
+            if (!result.Ok)
             {
-                TunnelStatus.Text = "正在获取陶瓦模块下载信息…";
-                using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(120) };
-                http.DefaultRequestHeaders.UserAgent.ParseAdd("LivelyCraftLauncher");
-                var json = await http.GetStringAsync(api);
-                using var doc = System.Text.Json.JsonDocument.Parse(json);
-                string? url = null;
-                foreach (var asset in doc.RootElement.GetProperty("assets").EnumerateArray())
-                {
-                    var name = asset.GetProperty("name").GetString() ?? "";
-                    if (name.Contains("windows-x86_64", StringComparison.OrdinalIgnoreCase)
-                        && name.EndsWith(".tar.gz", StringComparison.OrdinalIgnoreCase))
-                    {
-                        url = asset.GetProperty("browser_download_url").GetString();
-                        break;
-                    }
-                }
-                if (url is null) throw new InvalidOperationException("最新 Release 中没有找到 Windows x64 包。");
-                TunnelStatus.Text = "正在下载陶瓦模块（约 8 MB）…";
-                var bytes = await http.GetByteArrayAsync(url);
-                var archive = System.IO.Path.Combine(dir, "terracotta.tar.gz");
-                await File.WriteAllBytesAsync(archive, bytes);
-                TunnelStatus.Text = "正在解压陶瓦模块…";
-                using var gzip = new System.IO.Compression.GZipStream(File.OpenRead(archive), System.IO.Compression.CompressionMode.Decompress);
-                System.Formats.Tar.TarReader? reader = new(gzip);
-                System.Formats.Tar.TarEntry? entry;
-                while ((entry = reader.GetNextEntry()) is not null)
-                {
-                    if (entry.EntryType is System.Formats.Tar.TarEntryType.Directory) continue;
-                    var target = System.IO.Path.Combine(dir, entry.Name);
-                    var parent = System.IO.Path.GetDirectoryName(target);
-                    if (!string.IsNullOrEmpty(parent)) Directory.CreateDirectory(parent);
-                    entry.ExtractToFile(target, overwrite: true);
-                }
-                File.Delete(archive);
-                exe = Directory.EnumerateFiles(dir, "*.exe", SearchOption.AllDirectories).FirstOrDefault();
-                if (exe is null) throw new InvalidOperationException("压缩包中没有找到陶瓦可执行文件。");
-            }            TunnelExe.Text = exe;
+                TunnelStatus.Text = "陶瓦模块自动下载失败：" + result.Error;
+                return;
+            }
+
+            // 成功：填入程序路径、选中「陶瓦」预设；参数模板为空时补上预设模板（已有内容不覆盖）。
+            TunnelExe.Text = result.ExePath;
             var item = TunnelMethod.Items.OfType<ComboBoxItem>().FirstOrDefault(i => i.Tag as string == "terracotta");
             if (item is not null) TunnelMethod.SelectedItem = item;
             var template = TunnelService.Presets.FirstOrDefault(p => p.Key == "terracotta").Template;
             if (string.IsNullOrWhiteSpace(TunnelArgs.Text) && !string.IsNullOrWhiteSpace(template)) TunnelArgs.Text = template;
+            UpdateTerracottaModuleUi();
             UpdateTunnelComponentUi();
-            TunnelStatus.Text = "陶瓦模块已就绪：" + exe;
+            TunnelStatus.Text = string.IsNullOrWhiteSpace(result.Version)
+                ? "陶瓦模块已就绪：" + result.ExePath
+                : $"陶瓦模块已就绪（{result.Version}）：{result.ExePath}";
         }
         catch (Exception ex)
         {
-            TunnelStatus.Text = "自动下载失败：" + ex.Message + "（可在 GitHub Releases 手动下载）";
+            // 正常情况下 TerracottaService 已统一兜底；这里防止意外异常让 async void 直接崩掉整个应用。
+            TunnelStatus.Text = "陶瓦模块自动下载失败：" + ex.Message + "（可在 GitHub Releases / Gitee 手动下载）";
+            AppServices.Log("下载陶瓦模块异常：" + ex);
+        }
+        finally
+        {
+            if (TerracottaDownloadButton is not null) TerracottaDownloadButton.IsEnabled = true;
         }
     }
 
@@ -1331,13 +1352,42 @@ public partial class GamesView : UserControl
 
     /* ---------------- 开服 ---------------- */
 
+    /// <summary>服务端控制台文本上限（字符）。超过后只保留最后 80%，避免开服几小时后每次追加都重排整段文本。</summary>
+    private const int ServerLogMaxChars = 200_000;
+
+    /// <summary>追加一行服务端日志并滚动到底部；超长时截断最老的内容。</summary>
+    private void AppendServerLog(string line)
+    {
+        ServerLog.AppendText(line + Environment.NewLine);
+        if (ServerLog.Text.Length > ServerLogMaxChars)
+        {
+            ServerLog.Text = ServerLog.Text[^(ServerLogMaxChars * 4 / 5)..];
+            ServerLog.CaretIndex = ServerLog.Text.Length;
+        }
+        ServerLog.ScrollToEnd();
+    }
+
     /// <summary>同步「开服」页的版本 / 部署目录摘要（视觉改版新增，只读展示）。</summary>
     private void LoadServerSummary()
     {
         var instance = _store.ActiveInstance;
-        ServerInstanceText.Text = instance is null
-            ? "未选择版本，请先在「版本」页创建并安装一个版本。"
-            : $"{instance.Name} · {(string.IsNullOrWhiteSpace(instance.Version) ? "版本未知" : instance.Version)}";
+        if (instance is null)
+        {
+            ServerInstanceText.Text = "未选择版本，请先在「版本」页创建并安装一个版本。";
+        }
+        else if (string.IsNullOrWhiteSpace(instance.Version))
+        {
+            ServerInstanceText.Text = instance.Name + " · 版本未知";
+        }
+        else if (instance.Name.Contains(instance.Version, StringComparison.OrdinalIgnoreCase))
+        {
+            // 版本名里已经带版本号时不再重复（「26.4 Fabric · 26.4」读起来冗余）。
+            ServerInstanceText.Text = instance.Name;
+        }
+        else
+        {
+            ServerInstanceText.Text = $"{instance.Name} · {instance.Version}";
+        }
         UpdateServerDirectory();
     }
 
@@ -1358,6 +1408,52 @@ public partial class GamesView : UserControl
         PageUi.OpenFolder(dir);
     }
 
+    /// <summary>当前下拉选中的服务端核心 key（vanilla / paper / purpur）。</summary>
+    private string SelectedServerCore()
+        => ServerCoreBox.SelectedItem is ComboBoxItem { Tag: string key }
+            ? ServerCoreService.Normalize(key)
+            : "vanilla";
+
+    /// <summary>按配置选中服务端核心下拉项（非法 / 缺失时按原版处理）。</summary>
+    private void SelectServerCore(string? core)
+    {
+        var normalized = ServerCoreService.Normalize(core);
+        var item = ServerCoreBox.Items.OfType<ComboBoxItem>()
+            .FirstOrDefault(i => string.Equals(i.Tag as string, normalized, StringComparison.OrdinalIgnoreCase));
+        if (item is null)
+        {
+            // 下拉项缺失时至少保证说明文字正确，部署时仍按原版处理。
+            UpdateServerCoreHint(normalized);
+            return;
+        }
+        ServerCoreBox.SelectedItem = item;
+    }
+
+    /// <summary>切换服务端核心：保存到设置并刷新差异说明。</summary>
+    private void ServerCore_Changed(object sender, SelectionChangedEventArgs e)
+    {
+        // 理论上 InitializeComponent 不会选中默认项；这里兜底防止事件早于 _store 赋值。
+        if (_store is null) return;
+        var core = SelectedServerCore();
+        if (!string.Equals(_store.Settings.ServerCore, core, StringComparison.OrdinalIgnoreCase))
+        {
+            _store.Settings.ServerCore = core;
+            _store.Save();
+        }
+        UpdateServerCoreHint(core);
+    }
+
+    /// <summary>服务端核心的差异说明（插件服支持插件，首次启动生成配置并下载依赖，需要 Java 21+）。</summary>
+    private void UpdateServerCoreHint(string core)
+    {
+        ServerCoreHint.Text = ServerCoreService.Normalize(core) switch
+        {
+            "paper" => "Paper：支持 Bukkit / Spigot 插件，性能优化更好；首次启动会生成配置并下载依赖，需要 Java 21+。",
+            "purpur" => "Purpur：基于 Paper，功能更多但更重；同样支持插件，首次启动会生成配置并下载依赖，需要 Java 21+。",
+            _ => "原版：不含插件加载能力，行为与官方服务端一致；适合纯净生存。",
+        };
+    }
+
     private async void DeployServer_Click(object sender, RoutedEventArgs e)
     {
         var instance = _store.ActiveInstance;
@@ -1368,6 +1464,7 @@ public partial class GamesView : UserControl
         }
         var port = int.TryParse(PortBox.Text.Trim(), out var p) ? p : 25565;
         var memory = int.TryParse(ServerMemoryBox.Text.Trim(), out var m) ? Math.Clamp(m, 512, 16384) : 2048;
+        var core = SelectedServerCore();
         // 写 eula.txt 视为代表用户接受 Minecraft EULA，必须先让用户勾选同意（合规要求）
         if (EulaAcceptBox.IsChecked != true)
         {
@@ -1377,7 +1474,7 @@ public partial class GamesView : UserControl
         ServerStatus.Text = "正在部署服务端…";
         var progress = new Progress<string>(text => ServerStatus.Text = text);
         var deployed = await AppServices.Server.DeployAsync(
-            instance, port, _store.Settings.DownloadSource, progress, acceptEula: true);
+            instance, port, _store.Settings.DownloadSource, progress, acceptEula: true, core: core);
         if (!deployed.Ok)
         {
             ServerStatus.Text = deployed.Message;
@@ -1387,7 +1484,17 @@ public partial class GamesView : UserControl
         {
             ServerStatus.Text = "正在启动服务端…";
             var started = AppServices.Server.Start(memory);
-            ServerStatus.Text = started ? "服务端已启动。" : "启动失败：服务端可能已经在运行。";
+            if (started)
+            {
+                // 插件服的部署返回消息里带核心与构建号（「服务端部署完成：Paper …」）；原版返回的是目录。
+                ServerStatus.Text = core == "vanilla"
+                    ? "服务端已启动。"
+                    : deployed.Message + "，服务端已启动。";
+            }
+            else
+            {
+                ServerStatus.Text = "启动失败：服务端可能已经在运行。";
+            }
             if (ServerMainButton is not null) ServerMainButton.Content = started ? "取消" : "部署并启动";
             UpdateServerDirectory();
         }
@@ -1397,13 +1504,27 @@ public partial class GamesView : UserControl
         }
     }
 
-    private void ToggleServer_Click(object sender, RoutedEventArgs e)
+    private async void ToggleServer_Click(object sender, RoutedEventArgs e)
     {
         if (AppServices.Server.IsRunning)
         {
-            AppServices.Server.Stop();
-            ServerStatus.Text = "已发送停止指令。";
-            ServerMainButton.Content = "部署并启动";
+            // 服端保存区块可能要几秒：await 异步停止，避免主窗口在这段时间无响应。
+            ServerStatus.Text = "正在停止服务端（保存世界）…";
+            ServerMainButton.IsEnabled = false;
+            try
+            {
+                await AppServices.Server.StopAsync();
+                ServerStatus.Text = "已发送停止指令。";
+                ServerMainButton.Content = "部署并启动";
+            }
+            catch (Exception ex)
+            {
+                ServerStatus.Text = "停止失败：" + ex.Message;
+            }
+            finally
+            {
+                ServerMainButton.IsEnabled = true;
+            }
             return;
         }
         DeployServer_Click(sender, e);
@@ -1969,8 +2090,9 @@ private async void MultiLaunch_Click(object sender, RoutedEventArgs e)
         /// <summary>同名账户用「名字 · 类型」区分，避免多开时选错。</summary>
         public string DisplayName => string.IsNullOrWhiteSpace(TypeText) ? Name : $"{Name} · {TypeText}";
 
-        /// <summary>账户头像（Account.AvatarPath），没有时卡片只显示首字块。</summary>
-        public ImageSource? Avatar => PageImages.Load(Account.AvatarPath);
+        /// <summary>账户头像：本地皮肤 / 已缓存的远程皮肤裁剪头颅，没有时回退内置默认头颅。</summary>
+        public ImageSource? Avatar
+            => PageImages.LoadHead(AccountSkins.ResolveLocalHeadSource(Account)) ?? PageImages.DefaultHead();
 
         public bool Selected
         {
