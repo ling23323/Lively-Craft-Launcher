@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using System.IO;
 using System.Windows;
 using System.Windows.Controls;
@@ -17,6 +18,9 @@ public partial class AccountsView : UserControl
     /// <summary>「切换账户」浮层上次关闭的时间：避免点按钮收起后同一次点击又立刻把它打开。</summary>
     private DateTime _switchPopupClosedAt;
 
+    /// <summary>本次已播放过入场动画的分段：一次切换会通知两个分段属性，避免重复播放。</summary>
+    private string _animatedSection = "accounts";
+
     public AccountsView(Store store, string sub)
     {
         InitializeComponent();
@@ -24,10 +28,24 @@ public partial class AccountsView : UserControl
         _vm = new AccountsViewModel(store, sub);
         DataContext = _vm;
         SwitchPopup.Closed += (_, _) => _switchPopupClosedAt = DateTime.UtcNow;
+        // 页内「账户 / 皮肤」分段切换：切到另一段时给新显示的内容做入场动画。
+        _vm.PropertyChanged += AccountsView_PropertyChanged;
         // Shell 会缓存页面版本：每次重新显示时刷新账户列表，
         // 避免在别的页面通过启动提示添加 / 删除账户后这里仍显示旧的（空）状态。
         // 只刷新账户，不重扫皮肤目录，保留用户当前选中的皮肤。
         Loaded += (_, _) => _vm.ReloadAccounts();
+    }
+
+    /// <summary>账户 / 皮肤分段切换后，对新显示分段的内容做入场动画（页面级动画只在换页时触发）。</summary>
+    private void AccountsView_PropertyChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName is not (nameof(AccountsViewModel.IsAccountsSection) or nameof(AccountsViewModel.IsSkinsSection))) return;
+        // 页面未显示时不播放（Shell 缓存复用后由 MainWindow 的页面级动画负责）。
+        if (!IsLoaded) return;
+        var section = _vm.IsSkinsSection ? "skins" : "accounts";
+        if (string.Equals(_animatedSection, section, StringComparison.Ordinal)) return;
+        _animatedSection = section;
+        PageTransitions.PlayEnterContent(_vm.IsSkinsSection ? SkinsScroll : AccountsScroll);
     }
 
     /* ---------------- 账户 ---------------- */

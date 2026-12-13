@@ -29,17 +29,41 @@ public partial class InstancesView : UserControl
         _noticeTimer.Tick += NoticeTimer_Tick;
         _vm.PropertyChanged += Vm_PropertyChanged;
 
-        // 版本列表按「游戏目录」分组，分组标题就是目录路径。
-        if (CollectionViewSource.GetDefaultView(_vm.Instances) is ListCollectionView view)
+        // 版本列表默认按「游戏目录」分组（分组标题就是目录路径）；
+        // 切换分组方式后改按「版本分类」分组（可安装 Mod / 常规版本 / 错误的版本）。
+        ApplyGrouping();
+        // 截图 / 冒烟脚本可通过 LCL_GROUP_MODE=class 直接打开「版本分类」分组。
+        var groupModeEnv = Environment.GetEnvironmentVariable("LCL_GROUP_MODE");
+        if (!string.IsNullOrWhiteSpace(groupModeEnv))
         {
-            view.GroupDescriptions.Clear();
-            view.GroupDescriptions.Add(new PropertyGroupDescription(nameof(InstanceRow.GameDir))
-            {
-                // 路径大小写不敏感，避免同一个目录因大小写差异被拆成两组。
-                StringComparison = StringComparison.OrdinalIgnoreCase,
-            });
+            _vm.GroupMode = groupModeEnv.Trim().ToLowerInvariant() is "class" or "类型" or "版本分类"
+                ? "版本分类"
+                : "游戏目录";
         }
+
         ApplyListFilter();
+    }
+
+    /// <summary>
+    /// 按当前分组方式重建分组描述：
+    /// 「游戏目录」模式按 <see cref="InstanceRow.GameDir"/>（大小写不敏感，避免同一目录被拆成两组）；
+    /// 「版本分类」模式按 <see cref="InstanceRow.ClassGroup"/>（可安装 Mod / 常规版本 / 错误的版本）。
+    /// 只重建 GroupDescriptions，不动 Filter / SortDescriptions，切换分组时现有筛选与排序继续生效。
+    /// </summary>
+    private void ApplyGrouping()
+    {
+        if (CollectionViewSource.GetDefaultView(_vm.Instances) is not ListCollectionView view) return;
+        view.GroupDescriptions.Clear();
+        if (_vm.IsGroupByClass)
+        {
+            view.GroupDescriptions.Add(new PropertyGroupDescription(nameof(InstanceRow.ClassGroup)));
+            return;
+        }
+        view.GroupDescriptions.Add(new PropertyGroupDescription(nameof(InstanceRow.GameDir))
+        {
+            // 路径大小写不敏感，避免同一个目录因大小写差异被拆成两组。
+            StringComparison = StringComparison.OrdinalIgnoreCase,
+        });
     }
 
     private void ApplyListFilter()
@@ -47,6 +71,12 @@ public partial class InstancesView : UserControl
         if (CollectionViewSource.GetDefaultView(_vm.Instances) is not ListCollectionView view) return;
         view.Filter = row => row is InstanceRow item && MatchesFilter(item);
         view.SortDescriptions.Clear();
+        // 分类分组时先把 ClassGroupOrder 升序排在最前面，保证分组顺序稳定为
+        // 可安装 Mod → 常规版本 → 错误的版本，再叠加用户选择的排序。
+        if (_vm.IsGroupByClass)
+        {
+            view.SortDescriptions.Add(new SortDescription(nameof(InstanceRow.ClassGroupOrder), ListSortDirection.Ascending));
+        }
         switch (_vm.SortMode)
         {
             case "名称":
@@ -64,6 +94,8 @@ public partial class InstancesView : UserControl
 
     private bool MatchesFilter(InstanceRow row)
     {
+        // 「仅看收藏」与搜索同时生效：两个条件都满足才显示这一行。
+        if (OnlyFavoriteVersionsBox?.IsChecked == true && !row.Favorite) return false;
         var query = (_vm.SearchText ?? "").Trim();
         if (query.Length == 0) return true;
         var instance = row.Instance;
@@ -77,6 +109,13 @@ public partial class InstancesView : UserControl
     {
         if (e.PropertyName is nameof(InstancesViewModel.SearchText) or nameof(InstancesViewModel.SortMode))
         {
+            ApplyListFilter();
+            return;
+        }
+        if (e.PropertyName == nameof(InstancesViewModel.GroupMode))
+        {
+            // 切换分组方式：重建 GroupDescriptions，再按新模式重排（分类模式要补上 ClassGroupOrder 排序键）。
+            ApplyGrouping();
             ApplyListFilter();
             return;
         }
@@ -311,13 +350,9 @@ public partial class InstancesView : UserControl
 
     private void FavoriteVersionsFilter_Changed(object sender, RoutedEventArgs e)
     {
-        if (InstanceList?.ItemsSource is null) return;
-        var view = System.Windows.Data.CollectionViewSource.GetDefaultView(InstanceList.ItemsSource);
-        if (view is null) return;
-        view.Filter = OnlyFavoriteVersionsBox?.IsChecked == true
-            ? o => o is InstanceRow row && row.Favorite
-            : null;
-        view.Refresh();
+        // 「仅看收藏」与搜索都走同一个 Filter 判定（见 MatchesFilter），
+        // 否则打开收藏筛选会把搜索条件覆盖掉，两种分组模式下的表现也不一致。
+        ApplyListFilter();
     }
 
         private void OpenDetailPage()

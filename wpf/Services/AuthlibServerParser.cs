@@ -78,6 +78,14 @@ public static class AuthlibServerParser
         if (!Uri.TryCreate(raw, UriKind.Absolute, out var uri)) return null;
         if (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps) return null;
         if (string.IsNullOrWhiteSpace(uri.Host)) return null;
-        return uri.ToString();
+
+        // 常见皮肤站（LittleSkin 等）：用户往往直接拖站点首页/域名，需要补上默认外置登录端点。
+        // 只对根路径做补全，避免把普通网页链接误当成认证地址。
+        var path = uri.AbsolutePath;
+        if (path is "" or "/" && uri.Host.EndsWith("littleskin.cn", StringComparison.OrdinalIgnoreCase))
+        {
+            return $"{uri.Scheme}://{uri.Host}/api/yggdrasil";
+        }
+        return uri.ToString().TrimEnd('/');
     }
 }

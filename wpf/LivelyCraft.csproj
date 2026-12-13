@@ -10,7 +10,7 @@
     <AssemblyName>LivelyCraftLauncher</AssemblyName>
     <RootNamespace>LivelyCraft</RootNamespace>
     <ApplicationIcon>Assets\app.ico</ApplicationIcon>
-    <Version>0.95.0</Version>
+    <Version>0.96.0</Version>
     <PackageLicenseExpression>GPL-3.0-only</PackageLicenseExpression>
     <Copyright>Lively Craft Launcher</Copyright>
     <Product>Lively Craft Launcher</Product>

@@ -1788,11 +1788,7 @@ public sealed class SettingsViewModel : PageVmBase
     // ---------- 外观预设（原野 / 暮色 / 夜幕） ----------
     private string PresetKey => ThemeService.NormalizePreset(_store.Settings.AppearancePreset);
 
-    public bool PresetBlush
-    {
-        get => PresetKey == "blush";
-        set { if (value) ApplyPreset("blush"); }
-    }
+
     public bool PresetField
     {
         get => PresetKey == "field";
@@ -2185,7 +2181,7 @@ public sealed class SettingsViewModel : PageVmBase
             nameof(ThemeLight), nameof(ThemeDark), nameof(ThemeSystem), nameof(ThemeLabel),
             nameof(AccentColor), nameof(UiStyleLabel), nameof(StyleGlass), nameof(StyleFlat),
             nameof(IsFlatStyle), nameof(PanelStyleEnabled),
-            nameof(PresetBlush), nameof(PresetField), nameof(PresetDusk), nameof(PresetNight), nameof(PresetLabel),
+            nameof(PresetField), nameof(PresetDusk), nameof(PresetNight), nameof(PresetLabel),
             nameof(PanelColorAuto), nameof(PanelColorGreen), nameof(PanelColorAmber), nameof(PanelColorIndigo),
             nameof(PanelColorLabel), nameof(PanelOpacity), nameof(PanelOpacityText),
             nameof(BackgroundBlur), nameof(BackgroundBlurText), nameof(BackgroundDim), nameof(BackgroundDimText),

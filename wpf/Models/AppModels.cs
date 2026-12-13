@@ -15,7 +15,7 @@ public sealed class AppearancePresetData
     /// <summary>浅色 / 深色（保存时已经解析过「跟随系统」）。</summary>
     public string Theme { get; set; } = "light";
     /// <summary>强调色 key：pink / blue / green / purple / orange / red。</summary>
-    public string AccentColor { get; set; } = "blush";
+    public string AccentColor { get; set; } = "pink";
     /// <summary>面板色调 key：空串跟随预设 / 主题；field / dusk / night 表示具体色调。</summary>
     public string PanelColor { get; set; } = "";
     /// <summary>背景类型：theme / color / image。</summary>
@@ -34,7 +34,7 @@ public sealed class Settings
     /// <summary>主题：light / dark / system（跟随系统）。</summary>
     public string Theme { get; set; } = "light";
     /// <summary>强调色：pink / blue / green / purple / orange / red。</summary>
-    public string AccentColor { get; set; } = "blush";
+    public string AccentColor { get; set; } = "pink";
     /// <summary>自定义背景图路径（留空使用纯白 / 纯黑背景）。</summary>
     public string BackgroundImagePath { get; set; } = "";
     /// <summary>背景类型：theme（跟随主题）/ color（纯色）/ image（自定义图片）。</summary>
@@ -46,7 +46,7 @@ public sealed class Settings
     /// <summary>界面风格：glass（液态玻璃）/ flat（扁平，不透明卡片）。</summary>
     public string UiStyle { get; set; } = "flat";
     /// <summary>外观预设：none（自定义）/ field（原野）/ dusk（暮色）/ night（夜幕）。</summary>
-    public string AppearancePreset { get; set; } = "blush";
+    public string AppearancePreset { get; set; } = "none";
     /// <summary>面板色调：空串表示跟随预设 / 主题，可选 field（青绿）/ dusk（暖杏）/ night（靛蓝）。</summary>
     public string PanelColor { get; set; } = "";
     /// <summary>面板不透明度（0.35–1.0，越大越不透明）；液态玻璃下作用于玻璃面板与背景蒙层。</summary>

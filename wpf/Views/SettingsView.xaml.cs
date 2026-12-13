@@ -61,6 +61,10 @@ public partial class SettingsView : UserControl
             // 离开「启动」页：撤掉关闭 / 点击拦截，避免在别的子页继续弹保存询问。
             DetachWindowHooks();
         }
+
+        // 分区切换动画：只对滚动内容做淡入 + 轻微下滑，不改变布局与绑定；页面未显示时不播放
+        // （那种情况由 MainWindow 的页面级动画负责，避免两层动画叠加）。
+        if (IsLoaded) PageTransitions.PlayEnterContent(SectionScroll);
     }
 
     /* ---------------- 「启动」页：保存按钮 / 未保存退出提示 ---------------- */

@@ -65,13 +65,40 @@ public partial class LoginView : UserControl
             : "点击「获取设备码」后会打开浏览器，在网页里输入设备码即可完成登录。";
     }
 
-        /// <summary>拖拽登录：直接切到第三方面板并预填认证服务器。</summary>
-    public void SetThirdPartyServer(string server)
+    /// <summary>拖拽登录：直接切到第三方面板并预填认证服务器。</summary>
+    public void SetThirdPartyServer(string server) => ApplyServer(server);
+
+    /// <summary>
+    /// 拖拽登录：把识别出的认证服务器地址直接填进当前登录框。
+    /// 登录框已经打开时由主窗口调用它（而不是再 ShowModal 一次），避免清空用户已经输入的用户名 / 密码。
+    /// </summary>
+    public void ApplyServer(string apiRoot)
     {
+        var server = (apiRoot ?? "").Trim();
         YggTab.IsChecked = true;
         SwitchPanel(thirdParty: true);
         HeaderSubtitle.Text = "已从拖入内容识别认证服务器，输入用户名和密码即可登录。";
-        if (!string.IsNullOrWhiteSpace(server)) ApiBox.Text = server.Trim();
+        if (server.Length > 0) ApiBox.Text = server;
+        YggStatus.Text = "已从拖入内容填入认证服务器地址。";
+        FocusApiBox();
+    }
+
+    /// <summary>聚焦认证服务器输入框并全选；新弹出的卡片还没进入可视树时等 Loaded 后再聚焦。</summary>
+    private void FocusApiBox()
+    {
+        if (!IsLoaded)
+        {
+            void OnLoaded(object sender, RoutedEventArgs e)
+            {
+                Loaded -= OnLoaded;
+                ApiBox.Focus();
+                ApiBox.SelectAll();
+            }
+            Loaded += OnLoaded;
+            return;
+        }
+        ApiBox.Focus();
+        ApiBox.SelectAll();
     }
 
         /// <summary>取消进行中的登录（关闭模态卡片、返回上一步、点「取消登录」都会走这里）。</summary>

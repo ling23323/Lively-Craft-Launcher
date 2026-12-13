@@ -790,17 +790,7 @@
                                        Text="原野偏清透青绿，暮色偏暖橙，夜幕是深色蓝调；手动改主题 / 强调色 / 面板色后会回到「自定义」。" />
 
                             <WrapPanel Margin="0,12,0,0">
-                                <RadioButton Style="{StaticResource PresetCard}" GroupName="AppearancePreset"
-                                             Content="浅粉" ToolTip="浅色主题 + 浅粉强调 + 粉色面板（默认）"
-                                             IsChecked="{Binding PresetBlush, Mode=TwoWay}" Margin="0,0,10,10">
-                                    <RadioButton.Tag>
-                                        <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
-                                            <GradientStop Color="#FFF5F8" Offset="0" />
-                                            <GradientStop Color="#F8C6D8" Offset="0.55" />
-                                            <GradientStop Color="#F28FB5" Offset="1" />
-                                        </LinearGradientBrush>
-                                    </RadioButton.Tag>
-                                </RadioButton>
+
                                 <RadioButton Style="{StaticResource PresetCard}" GroupName="AppearancePreset"
                                              Content="原野" ToolTip="浅色主题 + 绿色强调 + 青绿面板"
                                              IsChecked="{Binding PresetField, Mode=TwoWay}" Margin="0,0,10,10">

@@ -922,6 +922,14 @@ public partial class GamesView : UserControl
         JoinDiagPanel.Visibility = key == "diag" ? Visibility.Visible : Visibility.Collapsed;
         JoinHelpPanel.Visibility = key == "help" ? Visibility.Visible : Visibility.Collapsed;
         if (key == "diag") RefreshDiagnostics();
+
+        // 房间 / 网络诊断 / 联机帮助三个子面板切换：给新面板一个轻量入场动画。
+        // 构造期首次调用（页面还没显示）不播放，首次出现的动画由 MainWindow 的页面级动画负责。
+        if (IsLoaded)
+        {
+            var host = key == "diag" ? JoinDiagPanel : key == "help" ? JoinHelpPanel : JoinRoomPanel;
+            PageTransitions.PlayEnterContent(host);
+        }
     }
 
     private void JoinNav_Checked(object sender, RoutedEventArgs e)

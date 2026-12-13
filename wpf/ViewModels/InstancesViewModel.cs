@@ -133,6 +133,34 @@ public sealed class InstanceRow : PageVmBase
     /// <summary>版本是否处于需要修复 / 安装不完整状态。</summary>
     public bool NeedsRepair => Instance.Status is "error" or "broken";
 
+    /* ---------------- 分类分组（PCL2 风格：可安装 Mod / 常规版本 / 错误的版本） ---------------- */
+
+    /// <summary>分类分组的三个分组名（显示顺序由 ClassGroupOrder 固定）。</summary>
+    public const string ClassGroupMod = "可安装 Mod";
+    public const string ClassGroupNormal = "常规版本";
+    public const string ClassGroupError = "错误的版本";
+
+    /// <summary>
+    /// 分类分组名：装了可安装 Mod 的加载器（fabric / forge / neoforge / quilt 等）→ 可安装 Mod；
+    /// 安装出错或文件缺失 → 错误的版本；其余（原版 / 未指定 / OptiFine）→ 常规版本。
+    /// 注意：已安装但状态为 "installing" 的版本不算错误，按加载器归到前两组。
+    /// </summary>
+    public string ClassGroup => NeedsRepair
+        ? ClassGroupError
+        : HasModLoader(Instance.Loader) ? ClassGroupMod : ClassGroupNormal;
+
+    /// <summary>分类分组的排序键：可安装 Mod(0) → 常规版本(1) → 错误的版本(2)。</summary>
+    public int ClassGroupOrder => NeedsRepair ? 2 : HasModLoader(Instance.Loader) ? 0 : 1;
+
+    /// <summary>是否装了可安装 Mod 的加载器（原版、OptiFine 与空值不算；大小写不敏感）。</summary>
+    public static bool HasModLoader(string? loader)
+    {
+        var text = (loader ?? "").Trim();
+        return text.Length > 0
+               && !string.Equals(text, "vanilla", StringComparison.OrdinalIgnoreCase)
+               && !string.Equals(text, "optifine", StringComparison.OrdinalIgnoreCase);
+    }
+
     /// <summary>是否在版本行尾显示「修复」按钮（可在 设置 → 启动 中关闭）。</summary>
     public bool ShowRepairAction => NeedsRepair && _showRepairAction;
 
@@ -240,6 +268,34 @@ public sealed class InstancesViewModel : PageVmBase
         get => _sortMode;
         set { if (_sortMode == value) return; _sortMode = string.IsNullOrWhiteSpace(value) ? "默认" : value; Notify(nameof(SortMode)); }
     }
+
+    // ---------- 分组方式（默认按游戏目录分组；可切换为按版本分类分组） ----------
+    private const string GroupByDir = "游戏目录";
+    private const string GroupByClass = "版本分类";
+
+    /// <summary>版本列表的分组方式选项；第一项是默认值，保持原有「按游戏目录分组」行为。</summary>
+    public IReadOnlyList<string> GroupModes { get; } = new[] { GroupByDir, GroupByClass };
+
+    private string _groupMode = GroupByDir;
+
+    /// <summary>当前分组方式；变化后视图会重建分组描述（GroupDescriptions）。</summary>
+    public string GroupMode
+    {
+        get => _groupMode;
+        set
+        {
+            // 只认「游戏目录 / 版本分类」两种值：绑定偶发 null / 未知值时归一化，避免分组方式被意外清空。
+            var mode = string.Equals(value, GroupByClass, StringComparison.Ordinal) ? GroupByClass : GroupByDir;
+            if (!Set(ref _groupMode, mode)) return;
+            Notify(nameof(IsGroupByClass), nameof(ListGroupTitle));
+        }
+    }
+
+    /// <summary>当前是否为「按版本分类」分组（视图据此选择分组字段与排序键）。</summary>
+    public bool IsGroupByClass => string.Equals(_groupMode, GroupByClass, StringComparison.Ordinal);
+
+    /// <summary>列表标题文案随分组方式变化。</summary>
+    public string ListGroupTitle => IsGroupByClass ? "全部版本 · 按版本分类" : "全部版本 · 按游戏目录分组";
 
     // ---------- 页头 ----------
     public string Title => _sub switch

@@ -80,6 +80,16 @@ public sealed class LauncherService
         }
     }
 
+    /// <summary>正在进行的启动流程数量（准备文件 / 启动 Java 进程阶段，进程真正起来或失败后减回 0）。</summary>
+    private int _launchingCount;
+
+    /// <summary>
+    /// 是否正在启动游戏（含准备文件与启动进程）：主窗口左下角的启动圆圈据此显示，
+    /// 与「标题以启动开头的全局进度」配合，避免把安装 / 修复进度误判成启动。
+    /// 并发启动时按计数判断，线程安全。
+    /// </summary>
+    public bool IsLaunching => Volatile.Read(ref _launchingCount) > 0;
+
     /// <summary>
     /// 最近一次启动的日志快照（线程安全）。返回副本，调用方不能修改内部缓冲；
     /// 启动失败分析用它定位缺少前置 / 模组冲突 / Java 版本等原因。
@@ -294,6 +304,8 @@ public sealed class LauncherService
             GlobalProgress.Report(globalId, p.Percent, p.Detail);
         });
 
+        // 启动流程标记：与 finally 成对维护，主窗口据此在 GlobalProgress 尚未开始 / 已收尾时也能正确显示启动圆圈。
+        Interlocked.Increment(ref _launchingCount);
         try
         {
             // 准备文件、选 Java、组装命令：与「导出启动脚本」共用同一份逻辑，避免两边参数不一致。
@@ -447,6 +459,7 @@ public sealed class LauncherService
         }
         finally
         {
+            Interlocked.Decrement(ref _launchingCount);
             // 任何未显式收尾的提前返回都按失败收起全局进度，避免左下角一直挂着任务。
             if (!ended) GlobalProgress.End(globalId, "启动失败");
         }

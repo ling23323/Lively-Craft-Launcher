@@ -170,7 +170,7 @@
         </Grid>
 
         <!-- ===== 账户分段 ===== -->
-        <ScrollViewer Grid.Row="2" Margin="0,14,0,0" VerticalScrollBarVisibility="Auto"
+        <ScrollViewer x:Name="AccountsScroll" Grid.Row="2" Margin="0,14,0,0" VerticalScrollBarVisibility="Auto"
                       HorizontalScrollBarVisibility="Disabled"
                       Visibility="{Binding IsAccountsSection, Converter={StaticResource BoolToVisibility}}">
             <StackPanel Margin="0,0,4,0">
@@ -471,7 +471,7 @@
         </ScrollViewer>
 
         <!-- ===== 皮肤分段：左侧大预览 + 右侧皮肤库网格与操作 ===== -->
-        <ScrollViewer Grid.Row="2" Margin="0,14,0,0" VerticalScrollBarVisibility="Auto"
+        <ScrollViewer x:Name="SkinsScroll" Grid.Row="2" Margin="0,14,0,0" VerticalScrollBarVisibility="Auto"
                       HorizontalScrollBarVisibility="Disabled"
                       Visibility="{Binding IsSkinsSection, Converter={StaticResource BoolToVisibility}}">
             <StackPanel Margin="0,0,4,0">

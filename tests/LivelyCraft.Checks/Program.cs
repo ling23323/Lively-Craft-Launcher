@@ -140,11 +140,12 @@ finally
 
 /* ---------------- 外观 / 代理等纯映射 ---------------- */
 
-CheckEqual("强调色 浅粉 → blush", "blush", ThemeService.AccentKeyOf("浅粉"));
+    // 「浅粉」已在 0.96.0 从外观选项移除：旧名称应回退到粉色。
+    CheckEqual("强调色 旧浅粉 → pink", "pink", ThemeService.AccentKeyOf("浅粉"));
 CheckEqual("强调色 蓝色 → blue", "blue", ThemeService.AccentKeyOf("蓝色"));
 CheckEqual("强调色 未知值回退 pink", "pink", ThemeService.AccentKeyOf("不存在的颜色"));
 CheckEqual("强调色 key 直接传入", "green", ThemeService.AccentKeyOf("green"));
-CheckEqual("AccentLabelOf blush", "浅粉", ThemeService.AccentLabelOf("blush"));
+    CheckEqual("AccentLabelOf blush（旧 key）回退粉色", "粉色", ThemeService.AccentLabelOf("blush"));
 CheckEqual("代理模式归一化", AppServices.ProxyModeNone, AppServices.NormalizeProxyMode("  不使用 "));
 Check("代理地址校验接受 http", AppServices.TryParseProxyUrl("http://127.0.0.1:7890", out _));
 Check("代理地址校验拒绝 socks5", !AppServices.TryParseProxyUrl("socks5://127.0.0.1:1080", out _));
@@ -216,6 +217,12 @@ try
     Check("authlib ftp 地址返回 null", AuthlibServerParser.Extract(null, "ftp://example.com/x") is null);
     Check("authlib file 地址返回 null", AuthlibServerParser.Extract(null, "file:///C:/x.json") is null);
     Check("authlib 缺失文件返回 null", AuthlibServerParser.Extract(new[] { authlibJson + ".missing" }, null) is null);
+    CheckEqual("authlib LittleSkin 根地址补全", "https://littleskin.cn/api/yggdrasil",
+        AuthlibServerParser.Extract(null, "https://littleskin.cn/") ?? "");
+    CheckEqual("authlib LittleSkin 去掉末尾斜杠", "https://littleskin.cn/api/yggdrasil",
+        AuthlibServerParser.Extract(null, "https://littleskin.cn/api/yggdrasil/") ?? "");
+    CheckEqual("authlib 普通站点根地址不补全", "https://example.com",
+        AuthlibServerParser.Extract(null, "https://example.com/") ?? "");
 }
 finally
 {

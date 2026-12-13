@@ -433,6 +433,10 @@ public partial class InstanceSettingsView : UserControl
         if (target == SectionSchematics) RefreshSchematics();
 
         if (scrollToTop) SectionScroll.ScrollToTop();
+
+        // 分区切换动画：只对滚动内容做淡入 + 轻微下滑，不改变布局与绑定；
+        // 页面未加载（构造 / 首次绑定）时跳过，那种情况由 MainWindow 的页面级动画负责。
+        if (IsLoaded) PageTransitions.PlayEnterContent(SectionScroll);
     }
 
     private void Section_Click(object sender, RoutedEventArgs e)

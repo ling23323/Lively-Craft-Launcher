@@ -107,7 +107,8 @@
                                 Background="{DynamicResource WindowBgBrush}"
                                 HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch">
                     <ContentControl.RenderTransform>
-                        <TranslateTransform Y="0" />
+                        <!-- 页面切换入场动画：代码从 X=12 淡入滑到 X=0（见 MainWindow.AnimateContent） -->
+                        <TranslateTransform X="0" />
                     </ContentControl.RenderTransform>
                 </ContentControl>
             </Grid>
@@ -155,11 +156,12 @@
                 </StackPanel>
             </Border>
 
-            <!-- 左下角启动状态：启动游戏时显示圆环进度，启动完成后变成「停止游戏」电源按钮。
-                 放在全局进度卡片 / 运行中版本按钮上方（底边距 108），与它们错开，层级低于模态层 / toast / 拖拽提示层。 -->
+            <!-- 左下角启动状态：启动游戏时显示 56px 的空心圆环进度，启动完成后变成「停止游戏」电源按钮。
+                 放在全局进度卡片 / 运行中版本按钮上方（底边距 108），层级低于模态层 / toast / 拖拽提示层、高于页面。
+                 进行中由代码把 IsHitTestVisible 设为 false，只显示不拦截点击，避免挡住侧栏 / 页面按钮。 -->
             <Grid x:Name="LaunchStatusHost" Grid.Row="2" Panel.ZIndex="62"
                   HorizontalAlignment="Left" VerticalAlignment="Bottom"
-                  Width="48" Height="48" Margin="16,0,0,108" Background="Transparent"
+                  Width="56" Height="56" Margin="16,0,0,108" Background="Transparent"
                   Visibility="Collapsed" Opacity="0" RenderTransformOrigin="0.5,1"
                   ToolTip="正在启动游戏…" MouseLeftButtonUp="LaunchStatusHost_MouseLeftButtonUp">
                 <Grid.RenderTransform>
@@ -168,9 +170,12 @@
                 <Grid.Effect>
                     <DropShadowEffect BlurRadius="14" ShadowDepth="2" Direction="270" Color="#22111114" Opacity="0.35" />
                 </Grid.Effect>
-                <!-- 底色圆 -->
-                <Ellipse Fill="{DynamicResource GlassStrongBrush}"
+                <!-- 外层空心描边：深浅背景下都能看清圆环边界 -->
+                <Ellipse x:Name="LaunchStatusRing" Fill="Transparent"
                          Stroke="{DynamicResource GlassBorderBrush}" StrokeThickness="1" />
+                <!-- 进度轨道：空心圆环，确定进度时圆弧沿它绘制 -->
+                <Ellipse x:Name="LaunchStatusTrack" Margin="6" Fill="Transparent"
+                         Stroke="{DynamicResource LineBrush}" StrokeThickness="3" Visibility="Collapsed" />
                 <!-- 不确定进度：旋转的虚线环（没有百分比时显示） -->
                 <Ellipse x:Name="LaunchStatusSpinner" Margin="6" Stroke="{DynamicResource AccentBrush}" StrokeThickness="3"
                          StrokeDashArray="1.2 2.1" StrokeStartLineCap="Round" StrokeEndLineCap="Round"
@@ -185,9 +190,9 @@
                 <!-- 电源图标（停止游戏）：用 Path 而不是 ⏻ 字符，避免部分字体缺字显示成方块 -->
                 <Path x:Name="LaunchStatusPowerIcon" Stroke="{DynamicResource AccentTextBrush}" StrokeThickness="2.4"
                       StrokeStartLineCap="Round" StrokeEndLineCap="Round" IsHitTestVisible="False"
-                      Data="M24,12 L24,25 M32.66,20 A10,10 0 1 1 15.34,20" Visibility="Collapsed" />
+                      Data="M28,16 L28,29 M36.66,24 A10,10 0 1 1 19.34,24" Visibility="Collapsed" />
                 <TextBlock x:Name="LaunchStatusPercent" HorizontalAlignment="Center" VerticalAlignment="Center"
-                           FontSize="10.5" FontWeight="SemiBold" Foreground="{DynamicResource TextBrush}" />
+                           FontSize="11.5" FontWeight="SemiBold" Foreground="{DynamicResource TextBrush}" />
             </Grid>
 
             <!-- 轻量 toast：拖拽导入等操作结果自动消失（不阻塞输入、不弹窗）；多条时替换文字并重新计时 -->
@@ -251,7 +256,13 @@
                                       HorizontalScrollBarVisibility="Disabled">
                             <ContentControl x:Name="ModalContentHost" Margin="20,6,20,18"
                                             HorizontalContentAlignment="Stretch"
-                                            VerticalContentAlignment="Top" />
+                                            VerticalContentAlignment="Top"
+                                            Opacity="0" RenderTransformOrigin="0.5,0.5">
+                                <!-- 模态内容层动画：打开 0→1 / 0.97→1，关闭反向（见 ShowModal / CloseModal） -->
+                                <ContentControl.RenderTransform>
+                                    <ScaleTransform x:Name="ModalContentScale" ScaleX="0.97" ScaleY="0.97" />
+                                </ContentControl.RenderTransform>
+                            </ContentControl>
                         </ScrollViewer>
                     </Grid>
                 </Border>

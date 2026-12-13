@@ -1,6 +1,7 @@
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Text;
+using System.Text.RegularExpressions;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
@@ -384,36 +385,32 @@ public partial class MainWindow : Window
         }
     }
 
-    /// <summary>页面切换入场动画：设置里可关闭或调速。</summary>
+    /// <summary>页面切换入场动画：淡入 + 轻微横向位移（X 12→0），设置里可关闭或调速。</summary>
     private void AnimateContent()
     {
         if (ContentHost is null) return;
         var settings = AppServices.Store.Settings;
-        // 先无条件复位到可见状态，再按需做动画开始值；否则关闭动画后页面会停在 opacity 0。
+        // 先无条件复位到可见状态，再按需做动画开始值；否则关闭动画后页面会停在 opacity 0 / 偏移位置。
         ContentHost.BeginAnimation(UIElement.OpacityProperty, null);
         ContentHost.Opacity = 1;
         if (ContentHost.RenderTransform is TranslateTransform translate)
         {
+            translate.BeginAnimation(TranslateTransform.XProperty, null);
             translate.BeginAnimation(TranslateTransform.YProperty, null);
+            translate.X = 0;
             translate.Y = 0;
         }
 
         if (!settings.AnimationsEnabled) return;
 
-        var milliseconds = settings.AnimationSpeed switch
-        {
-            "快" => 120,
-            "慢" => 320,
-            _ => 200,
-        };
-        var duration = TimeSpan.FromMilliseconds(milliseconds);
+        var duration = PageAnimationDuration();
         var ease = new QuadraticEase { EasingMode = EasingMode.EaseOut };
         ContentHost.Opacity = 0;
         ContentHost.BeginAnimation(UIElement.OpacityProperty, new DoubleAnimation(0, 1, duration) { EasingFunction = ease });
         if (ContentHost.RenderTransform is TranslateTransform slide)
         {
-            slide.Y = 12;
-            slide.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(12, 0, duration) { EasingFunction = ease });
+            slide.X = 12;
+            slide.BeginAnimation(TranslateTransform.XProperty, new DoubleAnimation(12, 0, duration) { EasingFunction = ease });
         }
     }
 
@@ -546,20 +543,108 @@ public partial class MainWindow : Window
     }
 
     /// <summary>
-    /// 取拖拽数据里的纯文本。浏览器 / 网页里拖出的链接通常只有 UnicodeText（没有 Text），
+    /// 取拖拽数据里的纯文本。浏览器 / 网页里拖出的链接格式并不统一：
+    /// 依次尝试 UnicodeText、Text、StringFormat、text/uri-list、HTML（href / 裸链接）与 UniformResourceLocator；
     /// 以前只读 <see cref="DataFormats.Text"/> 导致「拖链接登录」完全识别不到，这是拖拽登录失效的原因之一。
     /// </summary>
     private static string? GetDroppedText(IDataObject data)
     {
-        var text = ReadDroppedText(data, DataFormats.UnicodeText)
-                   ?? ReadDroppedText(data, DataFormats.Text)
-                   ?? ReadDroppedText(data, DataFormats.StringFormat);
-        return string.IsNullOrWhiteSpace(text) ? null : text;
+        foreach (var format in new[] { DataFormats.UnicodeText, DataFormats.Text, DataFormats.StringFormat })
+        {
+            if (ReadDroppedText(data, format) is { } plain && !string.IsNullOrWhiteSpace(plain)) return plain;
+        }
+
+        // text/uri-list：每行一个地址，# 开头是注释；取第一条有效地址。
+        if (ReadDroppedText(data, DataFormats.GetDataFormat("text/uri-list").Name) is { } uriList)
+        {
+            var first = uriList.Split('\n')
+                .Select(line => line.Trim())
+                .FirstOrDefault(line => line.Length > 0 && !line.StartsWith('#'));
+            if (!string.IsNullOrWhiteSpace(first)) return first;
+        }
+
+        // 部分浏览器拖链接只提供 HTML：优先 href / src 属性，其次取 HTML 里第一个裸 http(s) 链接。
+        if (ReadDroppedText(data, DataFormats.Html) is { } html && ExtractUrlFromHtml(html) is { } fromHtml)
+        {
+            return fromHtml;
+        }
+
+        // 旧式拖拽源的 URL 格式（CFSTR_INETURL，IE / 部分浏览器会写）。
+        if (ReadDroppedText(data, DataFormats.GetDataFormat("UniformResourceLocator").Name) is { } locator
+            && !string.IsNullOrWhiteSpace(locator))
+        {
+            return locator;
+        }
+        return null;
     }
 
-    /// <summary>按指定格式读取拖拽文本；格式不存在或内容不是字符串时返回 null。</summary>
+    /// <summary>按指定格式读取拖拽文本；格式不存在、内容不是文本或读取异常时返回 null。</summary>
     private static string? ReadDroppedText(IDataObject data, string format)
-        => data.GetDataPresent(format) ? data.GetData(format) as string : null;
+    {
+        try
+        {
+            if (!data.GetDataPresent(format)) return null;
+            return ReadDroppedObject(data.GetData(format));
+        }
+        catch
+        {
+            // 某些拖拽源（浏览器 / 剪贴板）读取不支持的格式时会抛 COMException：按「没有该格式」处理。
+            return null;
+        }
+    }
+
+    /// <summary>把拖拽数据对象转成文本：字符串直接返回，流 / 字节数组按 UTF-8 解码。</summary>
+    private static string? ReadDroppedObject(object? raw)
+    {
+        switch (raw)
+        {
+            case string text:
+                return text;
+            case MemoryStream stream:
+            {
+                try
+                {
+                    if (stream.CanSeek) stream.Position = 0;
+                    using var reader = new StreamReader(stream, Encoding.UTF8, detectEncodingFromByteOrderMarks: true, leaveOpen: true);
+                    return reader.ReadToEnd();
+                }
+                catch
+                {
+                    return null;
+                }
+            }
+            case byte[] bytes:
+                return Encoding.UTF8.GetString(bytes).Trim('\0', '\uFEFF');
+            default:
+                return null;
+        }
+    }
+
+    /// <summary>从 HTML 片段里提取第一个 http(s) 链接：优先 href / src 属性，其次裸链接。</summary>
+    private static string? ExtractUrlFromHtml(string html)
+    {
+        foreach (Match match in Regex.Matches(html, "(?:href|src)\\s*=\\s*[\"'](?<url>[^\"']+)[\"']", RegexOptions.IgnoreCase))
+        {
+            if (TryAbsoluteHttpUrl(match.Groups["url"].Value) is { } href) return href;
+        }
+        foreach (Match match in Regex.Matches(html, "https?://[^\\s\"'<>]+", RegexOptions.IgnoreCase))
+        {
+            if (TryAbsoluteHttpUrl(match.Value) is { } url) return url;
+        }
+        return null;
+    }
+
+    /// <summary>只接受带主机名的 http / https 绝对地址；相对路径、mailto 等一律返回 null。</summary>
+    private static string? TryAbsoluteHttpUrl(string? raw)
+    {
+        var text = (raw ?? "").Trim();
+        if (text.Length == 0) return null;
+        return Uri.TryCreate(text, UriKind.Absolute, out var uri)
+               && (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps)
+               && !string.IsNullOrWhiteSpace(uri.Host)
+            ? text
+            : null;
+    }
 
         private void UpdateWindowSurfaceClip()
     {
@@ -823,26 +908,48 @@ public partial class MainWindow : Window
             // DragOver 连续触发，只在拖拽内容变化（缓存未命中）时记一次日志，便于排查拖拽登录。
             AppServices.Log("拖拽登录：检测到 authlib 认证服务器 " + _dragThirdPartyServer);
         }
+        else if (LooksLikeLoginPayload(text) || files.Any(file => HasExtension(file, ".json")))
+        {
+            // 拖入的确实是链接 / authlib 配置，但解析不出可用地址：也记一条日志，排查「拖了没反应」时能看到原因。
+            var detail = text.Length > 0
+                ? ShortenForLog(text)
+                : string.Join("、", files.Select(Path.GetFileName));
+            AppServices.Log("拖拽登录：未能从拖入内容解析出认证服务器（" + detail + "）");
+        }
         return _dragThirdPartyServer;
+    }
+
+    /// <summary>拖入文本看起来像登录信息（链接 / authlib 配置字段）时返回 true；用于失败日志，避免普通文本刷屏。</summary>
+    private static bool LooksLikeLoginPayload(string text)
+        => text.Contains("http://", StringComparison.OrdinalIgnoreCase)
+           || text.Contains("https://", StringComparison.OrdinalIgnoreCase)
+           || text.Contains("apiRoot", StringComparison.OrdinalIgnoreCase)
+           || text.Contains("api_root", StringComparison.OrdinalIgnoreCase)
+           || text.Contains("authlib", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>日志里只保留一行、最多 120 个字符的拖入内容摘要。</summary>
+    private static string ShortenForLog(string text)
+    {
+        var oneLine = text.Replace('\r', ' ').Replace('\n', ' ').Trim();
+        return oneLine.Length <= 120 ? oneLine : oneLine[..120] + "…";
     }
 
     /* ---------------- 拖拽登录：窗口级隧道事件 ---------------- */
 
     /// <summary>
-    /// 拖拽进入 / 在窗口内移动（隧道阶段，先于子控件）：只有识别出 authlib 认证服务器数据时才在这里接管。
+    /// 拖拽进入 / 在窗口内移动（隧道阶段，先于子控件）：识别出 authlib 认证服务器数据时就接管。
     /// 以前只在窗口的冒泡 DragOver / Drop 里处理，指针移到首页模块卡片、工具页日志拖放区等带 AllowDrop 的子控件上时，
     /// 子控件会先处理拖拽事件并标记 Handled，窗口根本收不到事件 —— 这是「LittleSkin 外置拖拽登录没用」的根因。
+    /// 登录弹窗打开时也走这里：登录框自己的拖放只认 Text，浏览器拖链接时只有 UnicodeText，会接不住。
     /// </summary>
     private void Window_PreviewDragOver(object sender, DragEventArgs e)
     {
-        // 登录卡片自己支持拖入认证服务器：保留它的内部行为，不在这里抢。
-        if (IsLoginModalOpen()) return;
         var files = GetDroppedFiles(e);
         // 可导入的文件（.jar / .mrpack / 整合包 zip）仍走原来的「松开导入」逻辑，不在这里抢。
         if (files.Any(IsImportableFile)) return;
         if (DragThirdPartyServer(e.Data) is not { } server) return;
-        // 纯文本拖到输入框上时让输入框保持原生的「拖入文本」行为，不抢成第三方登录。
-        if (files.Length == 0 && IsOverTextInput(e)) return;
+        // 纯文本拖到输入框上时让输入框保持原生的「拖入文本」行为；登录框打开时例外（拖进去就是要填认证服务器）。
+        if (files.Length == 0 && IsOverTextInput(e) && !IsLoginModalOpen()) return;
 
         e.Effects = DragDropEffects.Copy;
         e.Handled = true;
@@ -852,11 +959,10 @@ public partial class MainWindow : Window
     /// <summary>同上（隧道阶段 Drop）：识别出 authlib 登录数据时在这里直接拉起第三方登录，其它拖放一律放行。</summary>
     private async void Window_PreviewDrop(object sender, DragEventArgs e)
     {
-        if (IsLoginModalOpen()) return;
         var files = GetDroppedFiles(e).Where(File.Exists).ToArray();
         if (files.Any(IsImportableFile)) return;
         if (DragThirdPartyServer(e.Data) is not { } loginServer) return;
-        if (files.Length == 0 && IsOverTextInput(e)) return;
+        if (files.Length == 0 && IsOverTextInput(e) && !IsLoginModalOpen()) return;
 
         e.Handled = true;
         // 立即收起提示层并清掉拖拽缓存，避免下一次拖拽误用上一次的解析结果。
@@ -865,10 +971,25 @@ public partial class MainWindow : Window
         _dragThirdPartyKey = null;
         _dragThirdPartyServer = null;
         AppServices.Log("拖拽登录：第三方认证服务器 " + loginServer);
-        await BeginThirdPartyLoginAsync(loginServer);
+        await OpenThirdPartyLoginAsync(loginServer);
     }
 
-    /// <summary>当前打开的模态是否是登录卡片（它自己处理拖入认证服务器，避免抢掉 ApiBox 的拖放）。</summary>
+    /// <summary>
+    /// 拖拽登录入口：登录框已经打开时直接把地址填进当前登录框（避免重复 ShowModal 清空已输入的用户名 / 密码），
+    /// 没有打开时再拉起新的第三方登录模态层。
+    /// </summary>
+    private async Task OpenThirdPartyLoginAsync(string server)
+    {
+        if (_modalOpen && ModalContentHost.Content is LoginView login)
+        {
+            AppServices.Log("拖拽登录：登录框已打开，直接填入认证服务器 " + server);
+            login.ApplyServer(server);
+            return;
+        }
+        await BeginThirdPartyLoginAsync(server);
+    }
+
+    /// <summary>当前打开的模态是否是登录卡片。</summary>
     private bool IsLoginModalOpen() => _modalOpen && ModalContentHost.Content is LoginView;
 
     /// <summary>拖拽指针是否落在文本输入控件上（TextBox / PasswordBox 及其内部元素）。</summary>
@@ -888,17 +1009,17 @@ public partial class MainWindow : Window
 
     private void Window_DragOver(object sender, DragEventArgs e)
     {
-        // 模态层打开时不接受拖放：拖拽提示层会盖在模态卡片上，且导入结果没人看得到。
-        if (_modalOpen)
+        var files = GetDroppedFiles(e);
+        // 登录优先：authlib-injector 的 JSON / 文本即使和可导入文件一起拖入也按「松开登录」处理，
+        // 与 Window_Drop 的分支顺序保持一致，避免提示层显示「松开导入」、放下却去登录。
+        var loginServer = DragThirdPartyServer(e.Data);
+        // 模态层打开时不接受导入（导入结果没人看得到），但登录数据仍要能放下：登录框打开时拖入即填入。
+        if (_modalOpen && loginServer is null)
         {
             e.Effects = DragDropEffects.None;
             e.Handled = true;
             return;
         }
-
-        var files = GetDroppedFiles(e);
-        // 文件优先按导入处理；没有可导入文件时再看是不是 authlib 登录信息。
-        var loginServer = files.Any(IsImportableFile) ? null : DragThirdPartyServer(e.Data);
         // 有文件就允许放下：不支持的格式也要在 Drop 里用弹窗提示。
         var canDrop = files.Length > 0 || loginServer is not null;
         e.Effects = canDrop ? DragDropEffects.Copy : DragDropEffects.None;
@@ -923,24 +1044,25 @@ public partial class MainWindow : Window
     private async void Window_Drop(object sender, DragEventArgs e)
     {
         e.Handled = true;
-        if (_modalOpen) return;
+        var files = GetDroppedFiles(e).Where(File.Exists).ToArray();
         // 立即收起提示层：放下文件后 toast 才是主角，避免提示层再闪一下。
         ApplyDropOverlayState(shown: false);
         _dropOverlayVisible = false;
         _dragThirdPartyKey = null;
         _dragThirdPartyServer = null;
-
-        var files = GetDroppedFiles(e).Where(File.Exists).ToArray();
-        // 没有可导入文件时，尝试把拖入的 JSON / 文本当作第三方认证服务器并直接拉起登录。
         // 纯文本拖到输入框上时保持输入框自身行为（PreviewDrop 已放行，这里也不接管）。
-        if (files.Length == 0 && IsOverTextInput(e)) return;
-        var loginServer = files.Any(IsImportableFile) ? null : ExtractThirdPartyServer(e.Data);
+        if (files.Length == 0 && IsOverTextInput(e) && !IsLoginModalOpen()) return;
+
+        // 登录优先：拖入 authlib-injector 的 .json / .txt / 链接时先按「第三方账户登录」处理，不能被当成整合包导入。
+        // （.json 不是可导入扩展名，但这里显式先判断，保证以后扩展可导入类型时也不会误判。）
+        var loginServer = ExtractThirdPartyServer(e.Data);
         if (loginServer is not null)
         {
             AppServices.Log("拖拽登录：第三方认证服务器 " + loginServer);
-            await BeginThirdPartyLoginAsync(loginServer);
+            await OpenThirdPartyLoginAsync(loginServer);
             return;
         }
+        if (_modalOpen) return;
         if (files.Length == 0) return;
 
         var instance = ResolveDropInstance();
@@ -1309,6 +1431,24 @@ public partial class MainWindow : Window
             _ => 200,
         });
 
+    /// <summary>页面切换动画时长：160–220 毫秒，跟随 设置 → 外观 的动画速度。</summary>
+    private static TimeSpan PageAnimationDuration() => TimeSpan.FromMilliseconds(
+        AppServices.Store.Settings.AnimationSpeed switch
+        {
+            "快" => 160,
+            "慢" => 220,
+            _ => 180,
+        });
+
+    /// <summary>模态层打开 / 关闭动画时长：120–200 毫秒，跟随 设置 → 外观 的动画速度。</summary>
+    private static TimeSpan ModalAnimationDuration() => TimeSpan.FromMilliseconds(
+        AppServices.Store.Settings.AnimationSpeed switch
+        {
+            "快" => 120,
+            "慢" => 200,
+            _ => 160,
+        });
+
     /* ---------------- 全局进度卡片：左下角的启动 / 安装 / 修复进度 ---------------- */
 
     private bool _globalProgressVisible;
@@ -1323,6 +1463,9 @@ public partial class MainWindow : Window
             ApplyGlobalProgress(state);
             // 左下角启动圆圈跟随全局进度：启动任务进行中显示圆环，结束后由进程状态决定是否变成电源按钮。
             UpdateLaunchIndicator();
+            // 启动流程的 finally 可能晚于进度收尾事件执行（IsLaunching 稍后才变 false）：
+            // 结束时再在空闲优先级补一次判断，避免启动失败收尾后残留一个不动的圆环。
+            if (!state.Active) Dispatcher.BeginInvoke(new Action(UpdateLaunchIndicator), DispatcherPriority.ApplicationIdle);
         }));
     }
 
@@ -1459,19 +1602,26 @@ public partial class MainWindow : Window
         HideLaunchIndicator();
     }
 
-    /// <summary>全局进度里是否有「启动游戏」任务：标题以「启动」开头且仍在进行（安装 / 修复不会误触发）。</summary>
+    /// <summary>
+    /// 是否处于「启动游戏」状态：LauncherService.IsLaunching 覆盖整个启动流程（含全局进度尚未开始的瞬间），
+    /// 标题以「启动」开头的活动任务兜底；安装 / 修复等其它全局进度不会误触发。
+    /// </summary>
     private static bool IsLaunchProgress(GlobalProgressState state)
-        => state.Active && state.Title.StartsWith("启动", StringComparison.Ordinal);
+        => AppServices.Launcher.IsLaunching
+           || (state.Active && state.Title.StartsWith("启动", StringComparison.Ordinal));
 
-    /// <summary>渲染启动进度：有百分比时画圆弧 + 百分比文字，没有百分比时用旋转的虚线环表示进行中。</summary>
+    /// <summary>渲染启动进度：有百分比时画空心轨道 + 圆弧 + 百分比文字，没有百分比时用旋转的虚线空心环。</summary>
     private void ApplyLaunchProgress(double percent, string? detail)
     {
         var value = Math.Clamp(double.IsFinite(percent) ? percent : 0, 0, 100);
         var known = value > 0;
+        LaunchStatusTrack.Visibility = Visibility.Visible;
         LaunchStatusArc.Visibility = known ? Visibility.Visible : Visibility.Collapsed;
         LaunchStatusSpinner.Visibility = known ? Visibility.Collapsed : Visibility.Visible;
         LaunchStatusPercent.Visibility = known ? Visibility.Visible : Visibility.Collapsed;
         LaunchStatusPowerIcon.Visibility = Visibility.Collapsed;
+        // 进行中只显示、不拦截点击：圆环压在侧栏 / 页面边缘时也不会挡住下面的按钮。
+        LaunchStatusHost.IsHitTestVisible = false;
         if (known)
         {
             // 拿到百分比后切换成圆弧，旋转动画停掉（动画仍然遵循「界面动画」开关）。
@@ -1492,10 +1642,13 @@ public partial class MainWindow : Window
     private void ApplyLaunchPowerButton()
     {
         StopLaunchSpinnerAnimation();
+        LaunchStatusTrack.Visibility = Visibility.Collapsed;
         LaunchStatusArc.Visibility = Visibility.Collapsed;
         LaunchStatusSpinner.Visibility = Visibility.Collapsed;
         LaunchStatusPercent.Visibility = Visibility.Collapsed;
         LaunchStatusPowerIcon.Visibility = Visibility.Visible;
+        // 只有电源按钮需要接收点击（确认停止游戏）。
+        LaunchStatusHost.IsHitTestVisible = true;
         LaunchStatusHost.ToolTip = "停止当前运行的游戏";
         LaunchStatusHost.Cursor = Cursors.Hand;
     }
@@ -1508,25 +1661,25 @@ public partial class MainWindow : Window
         var figure = _launchArcFigure!;
         var ratio = Math.Min(Math.Clamp(percent, 0, 100), 99.9) / 100.0;
         var angle = ratio * 2 * Math.PI;
-        const double center = 24.0;
-        const double radius = 18.0;
+        const double center = 28.0;
+        const double radius = 22.0;
         segment.Point = new Point(center + radius * Math.Sin(angle), center - radius * Math.Cos(angle));
         segment.IsLargeArc = ratio > 0.5;
         figure.StartPoint = new Point(center, center - radius);
     }
 
-    /// <summary>创建进度圆弧几何（圆心 24,24、半径 18，与 XAML 里的虚线环对齐）。</summary>
+    /// <summary>创建进度圆弧几何（圆心 28,28、半径 22，与 XAML 里 56px 圆环的虚线环 / 轨道对齐）。</summary>
     private void EnsureLaunchArcGeometry()
     {
         if (_launchArcSegment is not null) return;
         var segment = new ArcSegment
         {
-            Size = new Size(18, 18),
+            Size = new Size(22, 22),
             SweepDirection = SweepDirection.Clockwise,
             IsLargeArc = false,
-            Point = new Point(24, 6),
+            Point = new Point(28, 6),
         };
-        var figure = new PathFigure { StartPoint = new Point(24, 6), IsClosed = false };
+        var figure = new PathFigure { StartPoint = new Point(28, 6), IsClosed = false };
         figure.Segments.Add(segment);
         var geometry = new PathGeometry();
         geometry.Figures.Add(figure);
@@ -1731,6 +1884,9 @@ public partial class MainWindow : Window
     /// <summary>卡片收起时的缩放值（打开时从该值放大到 1）。</summary>
     private const double ModalCardHiddenScale = 0.97;
 
+    /// <summary>模态内容层收起时的缩放值（打开时从该值放大到 1）。</summary>
+    private const double ModalContentHiddenScale = 0.97;
+
     private bool _modalOpen;
     private bool _modalBackdropClosable = true;
     private int _modalGeneration;
@@ -1767,7 +1923,9 @@ public partial class MainWindow : Window
 
         // 同一时间只有一个模态：替换内容前先立即收起旧的（旧内容会收到 Unloaded，自行取消后台任务），
         // 并通知旧模态的等待方，避免它们的 await 永远不结束。
-        if (_modalOpen)
+        // 记住「是否已经打开」：已打开时只让新内容淡入，不要再让整层 dim / 卡片从 0 重播（会闪白一下）。
+        var replacing = _modalOpen;
+        if (replacing)
         {
             _modalOpen = false;
             ModalResult = null;
@@ -1787,24 +1945,54 @@ public partial class MainWindow : Window
         // 清掉页面里原来的键盘焦点：否则按空格 / 回车会误触遮罩下面的按钮（例如再次启动）。
         Keyboard.ClearFocus();
 
-        if (AppServices.Store.Settings.AnimationsEnabled)
+        if (!AppServices.Store.Settings.AnimationsEnabled)
         {
-            // 背景虚化：只模糊页面内容区（标题栏 / 导航保持清晰），关闭时清除。
-            ContentHost.Effect = new BlurEffect { Radius = 12, KernelType = KernelType.Gaussian };
-            var duration = AnimationDuration();
-            var ease = new QuadraticEase { EasingMode = EasingMode.EaseOut };
-            ModalOverlay.BeginAnimation(UIElement.OpacityProperty,
-                new DoubleAnimation(0, 1, duration) { EasingFunction = ease });
-            ModalCardScale.BeginAnimation(ScaleTransform.ScaleXProperty,
-                new DoubleAnimation(ModalCardHiddenScale, 1, duration) { EasingFunction = ease });
-            ModalCardScale.BeginAnimation(ScaleTransform.ScaleYProperty,
-                new DoubleAnimation(ModalCardHiddenScale, 1, duration) { EasingFunction = ease });
+            ApplyModalOpenState();
+            return true;
+        }
+
+        // 背景虚化：只模糊页面内容区（标题栏 / 导航保持清晰），关闭时清除。
+        ContentHost.Effect = new BlurEffect { Radius = 12, KernelType = KernelType.Gaussian };
+        var duration = ModalAnimationDuration();
+        var ease = new QuadraticEase { EasingMode = EasingMode.EaseOut };
+        if (replacing)
+        {
+            // 已打开时替换内容：遮罩 / 卡片保持当前状态（不重播从 0 开始），只让新内容淡入。
+            ModalOverlay.BeginAnimation(UIElement.OpacityProperty, null);
+            ModalOverlay.Opacity = 1;
+            ModalCardScale.BeginAnimation(ScaleTransform.ScaleXProperty, null);
+            ModalCardScale.BeginAnimation(ScaleTransform.ScaleYProperty, null);
+            ModalCardScale.ScaleX = 1;
+            ModalCardScale.ScaleY = 1;
         }
         else
         {
-            ApplyModalOpenState();
+            // 从当前值开始（快速开关时遮罩可能还在淡出途中），避免亮度闪一下。
+            var overlayFrom = ModalOverlay.Visibility == Visibility.Visible ? Math.Clamp(ModalOverlay.Opacity, 0, 1) : 0;
+            ModalOverlay.BeginAnimation(UIElement.OpacityProperty,
+                new DoubleAnimation(overlayFrom, 1, duration) { EasingFunction = ease });
+            ModalCardScale.BeginAnimation(ScaleTransform.ScaleXProperty,
+                new DoubleAnimation(ModalCardScale.ScaleX, 1, duration) { EasingFunction = ease });
+            ModalCardScale.BeginAnimation(ScaleTransform.ScaleYProperty,
+                new DoubleAnimation(ModalCardScale.ScaleY, 1, duration) { EasingFunction = ease });
         }
+        AnimateModalContentIn(duration, ease);
         return true;
+    }
+
+    /// <summary>模态内容层的入场动画：opacity 0→1、scale 0.97→1。</summary>
+    private void AnimateModalContentIn(TimeSpan duration, IEasingFunction ease)
+    {
+        // 先清掉可能还在跑的关闭动画，再从 0 / 0.97 重新淡入，内容替换时不会闪白。
+        ModalContentHost.BeginAnimation(UIElement.OpacityProperty, null);
+        ModalContentScale.BeginAnimation(ScaleTransform.ScaleXProperty, null);
+        ModalContentScale.BeginAnimation(ScaleTransform.ScaleYProperty, null);
+        ModalContentHost.BeginAnimation(UIElement.OpacityProperty,
+            new DoubleAnimation(0, 1, duration) { EasingFunction = ease });
+        ModalContentScale.BeginAnimation(ScaleTransform.ScaleXProperty,
+            new DoubleAnimation(ModalContentHiddenScale, 1, duration) { EasingFunction = ease });
+        ModalContentScale.BeginAnimation(ScaleTransform.ScaleYProperty,
+            new DoubleAnimation(ModalContentHiddenScale, 1, duration) { EasingFunction = ease });
     }
 
     /// <summary>把模态层直接切到打开状态（关闭动画 / 重新打开时用）：先清动画再赋值，避免被动画保持值盖住。</summary>
@@ -1814,9 +2002,15 @@ public partial class MainWindow : Window
         ModalOverlay.BeginAnimation(UIElement.OpacityProperty, null);
         ModalCardScale.BeginAnimation(ScaleTransform.ScaleXProperty, null);
         ModalCardScale.BeginAnimation(ScaleTransform.ScaleYProperty, null);
+        ModalContentHost.BeginAnimation(UIElement.OpacityProperty, null);
+        ModalContentScale.BeginAnimation(ScaleTransform.ScaleXProperty, null);
+        ModalContentScale.BeginAnimation(ScaleTransform.ScaleYProperty, null);
         ModalOverlay.Opacity = 1;
         ModalCardScale.ScaleX = 1;
         ModalCardScale.ScaleY = 1;
+        ModalContentHost.Opacity = 1;
+        ModalContentScale.ScaleX = 1;
+        ModalContentScale.ScaleY = 1;
         ModalOverlay.Visibility = Visibility.Visible;
     }
 
@@ -1850,8 +2044,9 @@ public partial class MainWindow : Window
             FinishModalClose(generation);
             return;
         }
-        var duration = AnimationDuration();
+        var duration = ModalAnimationDuration();
         var ease = new QuadraticEase { EasingMode = EasingMode.EaseIn };
+        // 以遮罩淡出作为收尾时钟；卡片与内容层同时反向（缩放回 0.97 / 淡出），结束后再整体隐藏。
         var fade = new DoubleAnimation(ModalOverlay.Opacity, 0, duration) { EasingFunction = ease };
         fade.Completed += (_, _) => FinishModalClose(generation);
         ModalOverlay.BeginAnimation(UIElement.OpacityProperty, fade);
@@ -1859,6 +2054,12 @@ public partial class MainWindow : Window
             new DoubleAnimation(ModalCardScale.ScaleX, ModalCardHiddenScale, duration) { EasingFunction = ease });
         ModalCardScale.BeginAnimation(ScaleTransform.ScaleYProperty,
             new DoubleAnimation(ModalCardScale.ScaleY, ModalCardHiddenScale, duration) { EasingFunction = ease });
+        ModalContentHost.BeginAnimation(UIElement.OpacityProperty,
+            new DoubleAnimation(ModalContentHost.Opacity, 0, duration) { EasingFunction = ease });
+        ModalContentScale.BeginAnimation(ScaleTransform.ScaleXProperty,
+            new DoubleAnimation(ModalContentScale.ScaleX, ModalContentHiddenScale, duration) { EasingFunction = ease });
+        ModalContentScale.BeginAnimation(ScaleTransform.ScaleYProperty,
+            new DoubleAnimation(ModalContentScale.ScaleY, ModalContentHiddenScale, duration) { EasingFunction = ease });
     }
 
     /// <summary>把模态层切回收起状态并通知等待方；期间又打开了新模态（generation 变化）时放弃。</summary>
@@ -1868,10 +2069,16 @@ public partial class MainWindow : Window
         ModalOverlay.BeginAnimation(UIElement.OpacityProperty, null);
         ModalCardScale.BeginAnimation(ScaleTransform.ScaleXProperty, null);
         ModalCardScale.BeginAnimation(ScaleTransform.ScaleYProperty, null);
+        ModalContentHost.BeginAnimation(UIElement.OpacityProperty, null);
+        ModalContentScale.BeginAnimation(ScaleTransform.ScaleXProperty, null);
+        ModalContentScale.BeginAnimation(ScaleTransform.ScaleYProperty, null);
         ModalOverlay.Opacity = 0;
         ModalOverlay.Visibility = Visibility.Collapsed;
         ModalCardScale.ScaleX = ModalCardHiddenScale;
         ModalCardScale.ScaleY = ModalCardHiddenScale;
+        ModalContentHost.Opacity = 0;
+        ModalContentScale.ScaleX = ModalContentHiddenScale;
+        ModalContentScale.ScaleY = ModalContentHiddenScale;
         ModalContentHost.Content = null;
         ModalTitle.Text = "";
         ModalTitle.Visibility = Visibility.Collapsed;

@@ -402,8 +402,19 @@
                     </Grid.RowDefinitions>
 
                     <Grid>
-                        <TextBlock Text="全部版本 · 按游戏目录分组" Style="{StaticResource EyebrowText}" VerticalAlignment="Center" />
-                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Text="{Binding ListGroupTitle}" Style="{StaticResource EyebrowText}" VerticalAlignment="Center"
+                                   TextTrimming="CharacterEllipsis" Margin="0,0,10,0" />
+                        <StackPanel Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
+                            <!-- 分组方式切换：默认「游戏目录」保持原有分组；切到「版本分类」按 可安装 Mod / 常规版本 / 错误的版本 分组 -->
+                            <ComboBox x:Name="GroupModeBox" Width="96" Height="28" Margin="0,0,8,0"
+                                      Style="{StaticResource GlassComboBox}"
+                                      ItemsSource="{Binding GroupModes}"
+                                      SelectedItem="{Binding GroupMode, Mode=TwoWay}"
+                                      ToolTip="切换版本列表的分组方式：按游戏目录 / 按版本分类" />
                             <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,8,0">
                                 <ToggleButton x:Name="OnlyFavoriteVersionsBox" Style="{StaticResource Switch}" VerticalAlignment="Center"
                                               Checked="FavoriteVersionsFilter_Changed" Unchecked="FavoriteVersionsFilter_Changed" />
@@ -468,18 +479,27 @@
                                     <DataTemplate>
                                         <Border Margin="0,10,0,4" Padding="2,0,0,0">
                                             <StackPanel Orientation="Horizontal">
-                                                <TextBlock Text="▸" FontSize="10" VerticalAlignment="Center" Margin="0,0,6,0"
+                                                <TextBlock x:Name="GroupGlyph" Text="▸" FontSize="10" VerticalAlignment="Center" Margin="0,0,6,0"
                                                            Foreground="{DynamicResource AccentTextBrush}" />
-                                                <TextBlock Text="{Binding Name}" VerticalAlignment="Center"
+                                                <TextBlock x:Name="GroupName" Text="{Binding Name}" VerticalAlignment="Center"
                                                            FontFamily="Consolas, Cascadia Mono, Microsoft YaHei UI"
                                                            FontSize="10.5" Foreground="{DynamicResource MutedBrush}"
                                                            TextTrimming="CharacterEllipsis" MaxWidth="360"
                                                            ToolTip="{Binding Name}" />
-                                                <Border Style="{StaticResource Badge}" Margin="8,0,0,0">
-                                                    <TextBlock Text="{Binding ItemCount, StringFormat='{}{0} 个版本'}" />
-                                                </Border>
+                                                <!-- 分组数量：CollectionViewGroup.ItemCount，显示成「可安装 Mod（4）」 -->
+                                                <TextBlock x:Name="GroupCount" VerticalAlignment="Center" FontSize="10.5"
+                                                           Foreground="{DynamicResource FaintBrush}"
+                                                           Text="{Binding ItemCount, StringFormat='（{0}）'}" />
                                             </StackPanel>
                                         </Border>
+                                        <DataTemplate.Triggers>
+                                            <!-- 错误分组用红色标题 / 图标提示（沿用主题里的 RedBrush，不新增资源）。 -->
+                                            <DataTrigger Binding="{Binding Name}" Value="错误的版本">
+                                                <Setter TargetName="GroupGlyph" Property="Foreground" Value="{DynamicResource RedBrush}" />
+                                                <Setter TargetName="GroupName" Property="Foreground" Value="{DynamicResource RedBrush}" />
+                                                <Setter TargetName="GroupCount" Property="Foreground" Value="{DynamicResource RedBrush}" />
+                                            </DataTrigger>
+                                        </DataTemplate.Triggers>
                                     </DataTemplate>
                                 </GroupStyle.HeaderTemplate>
                             </GroupStyle>
