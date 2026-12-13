@@ -252,8 +252,15 @@
                 <TextBlock Text="{Binding Subtitle}" Style="{StaticResource BodyText}" Margin="0,6,0,0" />
             </StackPanel>
             <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
-                <Button Content="{Binding JavaText}" Style="{StaticResource GhostButton}" Height="30" Padding="10,0"
-                        Margin="0,0,10,0" Click="JavaPicker_Click" ToolTip="点击切换 Java；默认自动选择" />
+                <ComboBox Style="{StaticResource GlassComboBox}" Width="180" Height="30" Margin="0,0,10,0"
+                          ItemsSource="{Binding JavaOptions}" SelectedItem="{Binding SelectedJavaChoice, Mode=TwoWay}"
+                          ToolTip="选择 Java；默认自动选择">
+                    <ComboBox.ItemTemplate>
+                        <DataTemplate>
+                            <TextBlock Text="{Binding Label}" TextTrimming="CharacterEllipsis" />
+                        </DataTemplate>
+                    </ComboBox.ItemTemplate>
+                </ComboBox>
                             <Button Content="新建版本" Style="{StaticResource PrimaryButton}" Height="36" Width="112"
                         Click="New_Click" Visibility="{Binding ShowCreateButton, Converter={StaticResource BoolToVisibility}}" />
             </StackPanel>

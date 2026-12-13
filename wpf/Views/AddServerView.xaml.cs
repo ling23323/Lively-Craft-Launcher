@@ -16,13 +16,14 @@ public partial class AddServerView : UserControl
         InitializeComponent();
         _add = add;
         VersionBox.ItemsSource = instances;
-        VersionBox.SelectedItem = instances.FirstOrDefault();
+        VersionBox.SelectedIndex = instances.Count > 0 ? 0 : -1;
         Loaded += (_, _) => AddressBox.Focus();
     }
 
     private void Add_Click(object sender, RoutedEventArgs e)
     {
-        var version = (VersionBox.SelectedItem as Instance)?.Id;
+        var version = (VersionBox.SelectedItem as Instance)?.Id
+                      ?? (VersionBox.ItemsSource as IEnumerable<Instance>)?.FirstOrDefault()?.Id;
         if (string.IsNullOrWhiteSpace(version))
         {
             ShowError("请选择这个服务器使用的版本。");

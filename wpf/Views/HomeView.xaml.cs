@@ -120,6 +120,8 @@ public partial class HomeView : UserControl
 
     private void StopGame_Click(object sender, RoutedEventArgs e) => _vm.StopGame();
 
+    private void CancelLaunch_Click(object sender, RoutedEventArgs e) => _vm.CancelLaunch();
+
     private async void Recent_Click(object sender, MouseButtonEventArgs e)
     {
         if (sender is not FrameworkElement { Tag: RecentInstanceVm row }) return;

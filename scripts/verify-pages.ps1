@@ -1,4 +1,4 @@
-﻿param(
+param(
     [string]$Exe = "",
     [string]$DataDir = ""
 )
@@ -7,7 +7,7 @@ $ErrorActionPreference = "Stop"
 $RepoRoot = Split-Path $PSScriptRoot -Parent
 if (-not $Exe) { $Exe = Join-Path $RepoRoot "wpf\bin\Release\net10.0-windows\LivelyCraftLauncher.exe" }
 if (-not $DataDir) { $DataDir = Join-Path $RepoRoot ".verifydata" }
-if (-not (Test-Path $Exe)) { throw "找不到启动器：$Exe（请先构建 wpf/LivelyCraft.csproj）" }
+if (-not (Test-Path $Exe)) { throw "launcher executable not found: $Exe" }
 $pages = @(
     @{ Page = "home"; Sub = "" },
     @{ Page = "instances"; Sub = "" },
@@ -29,7 +29,6 @@ $pages = @(
     @{ Page = "games"; Sub = "servers" },
     @{ Page = "games"; Sub = "screenshots" },
     @{ Page = "accounts"; Sub = "" },
-    @{ Page = "skin"; Sub = "" },
     @{ Page = "settings"; Sub = "launch" },
     @{ Page = "settings"; Sub = "config" },
     @{ Page = "settings"; Sub = "download" },

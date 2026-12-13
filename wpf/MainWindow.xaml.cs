@@ -61,6 +61,7 @@ public partial class MainWindow : Window
         {
             // 启动后立即退出属于「启动失败」，已有专门的启动失败报告窗口，这里不再叠一个崩溃窗口。
             if (AppServices.Launcher.LastLaunchExitedEarly) return;
+            if (AppServices.Launcher.LastExitWasUserStop) return;
             List<string> snapshot;
             lock (_logs) snapshot = _logs.ToList();
             if (!AppServices.Store.Settings.CrashAnalysis) return;
@@ -265,11 +266,6 @@ public partial class MainWindow : Window
         if (string.Equals(key, "back", StringComparison.OrdinalIgnoreCase))
         {
             _vm.ReturnFromInstanceSettings();
-            return;
-        }
-        if (string.Equals(key, "skin", StringComparison.OrdinalIgnoreCase))
-        {
-            _vm.OpenSkin();
             return;
         }
         if (string.Equals(key, "instance-settings", StringComparison.Ordinal))

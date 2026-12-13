@@ -195,6 +195,8 @@ public sealed class Settings
 
     // ---------- 功能隐藏 ----------
     /// <summary>隐藏顶部导航中的某些入口（主页与设置始终显示）。</summary>
+    public bool HideNavHome { get; set; }
+    public bool HideNavJoin { get; set; }
     public bool HideNavInstances { get; set; }
     public bool HideNavDownload { get; set; }
     public bool HideNavAccounts { get; set; }

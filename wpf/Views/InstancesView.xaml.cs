@@ -213,40 +213,6 @@ public partial class InstancesView : UserControl
         if (_vm.Selected is not null) OpenDetailPage();
     }
 
-    private void JavaPicker_Click(object sender, RoutedEventArgs e)
-    {
-        var menu = new ContextMenu();
-        var auto = new MenuItem { Header = "自动选择（推荐）", IsCheckable = true, IsChecked = string.IsNullOrWhiteSpace(AppServices.Store.Settings.JavaPath) };
-        auto.Click += (_, _) =>
-        {
-            AppServices.Store.Settings.JavaPath = "";
-            AppServices.Store.Save();
-            _vm.Reload();
-        };
-        menu.Items.Add(auto);
-        var group = new MenuItem { Header = "检测到的 Java" };
-        foreach (var runtime in AppServices.Java.Detect())
-        {
-            var item = new MenuItem
-            {
-                Header = $"Java {runtime.Major} · {runtime.Vendor}\n{runtime.Path}",
-                IsCheckable = true,
-                IsChecked = string.Equals(AppServices.Store.Settings.JavaPath, runtime.Path, StringComparison.OrdinalIgnoreCase),
-            };
-            var path = runtime.Path;
-            item.Click += (_, _) =>
-            {
-                AppServices.Store.Settings.JavaPath = path;
-                AppServices.Store.Save();
-                _vm.Reload();
-            };
-            group.Items.Add(item);
-        }
-        if (group.Items.Count == 0) group.Items.Add(new MenuItem { Header = "未检测到 Java", IsEnabled = false });
-        menu.Items.Add(group);
-        menu.PlacementTarget = sender as UIElement;
-        menu.IsOpen = true;
-    }
 
     private void FavoriteVersionsFilter_Changed(object sender, RoutedEventArgs e)
     {
@@ -258,8 +224,6 @@ public partial class InstancesView : UserControl
             : null;
         view.Refresh();
     }
-
-    private void OpenDetailPage_Click(object sender, RoutedEventArgs e) => OpenDetailPage();
 
         private void OpenDetailPage()
         => (Window.GetWindow(this) as MainWindow)?.NavigateTo("instance-settings");

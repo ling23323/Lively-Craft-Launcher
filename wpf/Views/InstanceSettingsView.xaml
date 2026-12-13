@@ -263,7 +263,7 @@
                                                  Text="{Binding InstanceLoaderVersion, UpdateSourceTrigger=PropertyChanged}"
                                                  ToolTip="留空自动选择最新版本；原版忽略此项" />
                                     </Grid>
-                                    <TextBlock Text="修改加载器后，下次启动会自动安装/切换对应加载器；留空加载器版本则自动选择最新。" 
+                                    <TextBlock Text="修改加载器只保存设置；如需真正切换，请到下载页重新安装对应加载器的版本。" 
                                                Style="{StaticResource CaptionText}" Margin="0,4,0,0" TextWrapping="Wrap" />
 
                                     <TextBlock Text="JVM 参数（留空跟随全局）" Style="{StaticResource CaptionText}"

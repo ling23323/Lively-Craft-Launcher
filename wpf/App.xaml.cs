@@ -12,10 +12,18 @@ namespace LivelyCraft;
 public partial class App : Application
 {
     private static TextWriterTraceListener? _bindingTraceListener;
+    private static Mutex? _singleInstanceMutex;
 
     protected override void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
+        _singleInstanceMutex = new Mutex(true, "LivelyCraftLauncher.SingleInstance", out var createdNew);
+        if (!createdNew)
+        {
+            ActivateExistingWindow();
+            Shutdown();
+            return;
+        }
         DispatcherUnhandledException += (_, e) =>
         {
             try
@@ -80,7 +88,29 @@ public partial class App : Application
         }
     }
 
-    /// <summary>
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    private static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    private static extern bool SetForegroundWindow(IntPtr hWnd);
+
+    private static void ActivateExistingWindow()
+    {
+        try
+        {
+            var existing = Process.GetProcessesByName("LivelyCraftLauncher")
+                .FirstOrDefault(p => p.MainWindowHandle != IntPtr.Zero);
+            if (existing is null) return;
+            ShowWindow(existing.MainWindowHandle, 9);
+            SetForegroundWindow(existing.MainWindowHandle);
+        }
+        catch
+        {
+            // 已存在实例时安全退出。
+        }
+    }
+
+        /// <summary>
     /// 首次启动显示用户协议；已同意 / 自动化（截图、冒烟、自检）时直接通过。
     /// </summary>
     private static bool ShowAgreementIfNeeded(MainWindow window)

@@ -51,11 +51,18 @@ public sealed class VersionRow : PageVmBase
 }
 
 /// <summary>安装面板的加载器选项，Key 直接写入 Instance.Loader。</summary>
-public sealed class LoaderOption
+public sealed class LoaderOption : PageVmBase
 {
     public string Key { get; init; } = "vanilla";
     public string Label { get; init; } = "原版";
     public string Status => Key == "optifine" ? "手动安装" : "可以添加";
+
+    private bool _isSelected;
+    public bool IsSelected
+    {
+        get => _isSelected;
+        set => Set(ref _isSelected, value);
+    }
 
     public override string ToString() => Label;
 }
@@ -104,6 +111,7 @@ public sealed class DownloadViewModel : PageVmBase
             new() { Key = "optifine", Label = "OptiFine" },
         };
         _selectedLoader = LoaderOptions[0];
+        _selectedLoader.IsSelected = true;
     }
 
     public ObservableCollection<VersionRow> Versions { get; } = new();

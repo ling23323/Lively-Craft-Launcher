@@ -40,8 +40,13 @@
                             </DataTemplate>
                         </ComboBox.ItemTemplate>
                     </ComboBox>
-                    <Button Content="启动游戏" Style="{StaticResource PrimaryButton}" Height="40" Margin="0,12,0,0"
+                    <Button Content="{Binding LaunchButtonText}" Style="{StaticResource PrimaryButton}" Height="40" Margin="0,12,0,0"
                             FontSize="13.5" Click="Launch_Click" IsEnabled="{Binding CanLaunch}" />
+                    <ProgressBar Style="{StaticResource GlassProgressBar}" IsIndeterminate="True" Height="3" Margin="0,8,0,0"
+                                 Visibility="{Binding IsLaunching, Converter={StaticResource BoolToVisibility}}" />
+                    <Button Content="取消启动" Style="{StaticResource GhostButton}" Height="28" Margin="0,6,0,0"
+                            Click="CancelLaunch_Click"
+                            Visibility="{Binding IsLaunching, Converter={StaticResource BoolToVisibility}}" />
                     <Button Content="停止游戏" Style="{StaticResource SecondaryButton}" Height="32" Margin="0,8,0,0"
                             Click="StopGame_Click"
                             Visibility="{Binding IsGameRunning, Converter={StaticResource BoolToVisibility}}" />
@@ -320,7 +325,7 @@
                         <TextBlock Text="{Binding AccountInitial}" Foreground="{DynamicResource AccentTextBrush}"
                                    FontWeight="Bold" HorizontalAlignment="Center" VerticalAlignment="Center" />
                         <Border CornerRadius="10" ClipToBounds="True">
-                            <Image Source="{Binding AccountAvatar}" Stretch="UniformToFill" />
+                            <Image Source="{Binding AccountAvatar}" Stretch="UniformToFill" RenderOptions.BitmapScalingMode="NearestNeighbor" />
                         </Border>
                         <!-- 没有账户时悬停出现的「+」角标：只有鼠标进入整张账户卡片时才显示 -->
                         <Border Width="16" Height="16" CornerRadius="8"

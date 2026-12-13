@@ -1525,7 +1525,21 @@ public sealed class SettingsViewModel : PageVmBase
     /// 隐藏顶部导航里的「版本」入口。导航在 ShellViewModel 构造时生成，
     /// 因此改动需要重启启动器（或重新打开主窗口）后才会反映到顶部导航。
     /// </summary>
-    public bool HideNavInstances
+    public bool HideNavHome
+    {
+        get => _store.Settings.HideNavHome;
+        set => SetNavHidden(value, () => _store.Settings.HideNavHome,
+            v => _store.Settings.HideNavHome = v, "主页", nameof(HideNavHome));
+    }
+
+    public bool HideNavJoin
+    {
+        get => _store.Settings.HideNavJoin;
+        set => SetNavHidden(value, () => _store.Settings.HideNavJoin,
+            v => _store.Settings.HideNavJoin = v, "联机", nameof(HideNavJoin));
+    }
+
+        public bool HideNavInstances
     {
         get => _store.Settings.HideNavInstances;
         set => SetNavHidden(value, () => _store.Settings.HideNavInstances,

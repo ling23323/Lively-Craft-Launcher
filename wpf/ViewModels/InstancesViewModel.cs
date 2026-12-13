@@ -204,6 +204,9 @@ public sealed class InstancesViewModel : PageVmBase
 
         var javas = AppServices.Java.Detect().ToList();
         _javaText = javas.Count == 0 ? "未检测到 Java" : $"Java {javas[0].Major} · {javas[0].Vendor}";
+        var javaOptions = new List<JavaChoice> { new JavaChoice { Label = "自动选择", Path = "" } };
+        javaOptions.AddRange(javas.Select(j => new JavaChoice { Label = $"Java {j.Major} · {j.Vendor}", Path = j.Path }));
+        JavaOptions = javaOptions;
         _javaDetectedText = javas.Count == 0
             ? "未检测到 Java；可留空自动选择，或先到设置页安装 Java。"
             : "已检测到：" + string.Join("；", javas.Take(3).Select(j => $"Java {j.Major}（{j.Path}）"));
@@ -248,7 +251,23 @@ public sealed class InstancesViewModel : PageVmBase
         _ => "管理你的游戏版本：启动、查看目录、创建新的版本。",
     };
 
-    public string JavaText => string.IsNullOrWhiteSpace(_store.Settings.JavaPath)
+    public IReadOnlyList<JavaChoice> JavaOptions { get; private set; } = Array.Empty<JavaChoice>();
+
+    public JavaChoice SelectedJavaChoice
+    {
+        get => JavaOptions.FirstOrDefault(option => string.Equals(option.Path, _store.Settings.JavaPath, StringComparison.OrdinalIgnoreCase))
+               ?? JavaOptions.FirstOrDefault() ?? new JavaChoice { Label = "自动选择", Path = "" };
+        set
+        {
+            if (value is null) return;
+            _store.Settings.JavaPath = value.Path;
+            _store.Save();
+            OnPropertyChanged(nameof(SelectedJavaChoice));
+            OnPropertyChanged(nameof(JavaText));
+        }
+    }
+
+        public string JavaText => string.IsNullOrWhiteSpace(_store.Settings.JavaPath)
         ? _javaText
         : "手动 · " + PageUi.ShortPath(_store.Settings.JavaPath, 32);
 

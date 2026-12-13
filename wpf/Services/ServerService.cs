@@ -206,7 +206,34 @@ public sealed class ServerService
         return value is not null && value.Equals("false", StringComparison.OrdinalIgnoreCase);
     }
 
-    public bool Start(int memoryMb)
+    /// <summary>该版本对应的服务端目录。</summary>
+    public string ServerDirFor(Instance instance) =>
+        Path.Combine(Paths.Root, "servers", SafeName(instance.Name));
+
+    /// <summary>是否已经部署过（存在非空 server.jar）。</summary>
+    public bool HasDeployed(Instance instance)
+    {
+        try
+        {
+            var jar = Path.Combine(ServerDirFor(instance), "server.jar");
+            return File.Exists(jar) && new FileInfo(jar).Length > 1024;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    /// <summary>跳过部署，直接用已存在的服务端启动。</summary>
+    public bool StartExisting(Instance instance, int memoryMb)
+    {
+        if (!HasDeployed(instance)) return false;
+        CurrentDir = ServerDirFor(instance);
+        _requiredJavaMajor = JavaService.RequiredMajor(instance.Version, null);
+        return Start(memoryMb);
+    }
+
+        public bool Start(int memoryMb)
     {
         if (IsRunning || CurrentDir is null) return false;
         var required = _requiredJavaMajor;

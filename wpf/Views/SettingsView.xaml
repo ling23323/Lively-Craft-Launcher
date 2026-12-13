@@ -1181,6 +1181,22 @@
                                 <ToggleButton Grid.Column="1" Style="{StaticResource Switch}" HorizontalAlignment="Left"
                                               IsChecked="{Binding ShowHomeServer, Mode=TwoWay}" />
                             </Grid>
+                            <Grid Margin="0,10,0,0">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="200" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Text="服务器列表" Style="{StaticResource BodyText}" Foreground="{DynamicResource TextBrush}" VerticalAlignment="Center" />
+                                <ToggleButton Grid.Column="1" Style="{StaticResource Switch}" HorizontalAlignment="Left" IsChecked="{Binding ShowHomeServers, Mode=TwoWay}" />
+                            </Grid>
+                            <Grid Margin="0,10,0,0">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="200" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Text="联机" Style="{StaticResource BodyText}" Foreground="{DynamicResource TextBrush}" VerticalAlignment="Center" />
+                                <ToggleButton Grid.Column="1" Style="{StaticResource Switch}" HorizontalAlignment="Left" IsChecked="{Binding ShowHomeJoin, Mode=TwoWay}" />
+                            </Grid>
                         </StackPanel>
                     </Border>
 
@@ -1319,14 +1335,25 @@
                                        Style="{StaticResource MutedText}" Margin="0,4,0,0" TextWrapping="Wrap" />
                             <TextBlock Text="隐藏后需重启启动器生效（或重新打开页面）。" Style="{StaticResource CaptionText}"
                                        Margin="0,4,0,0" TextWrapping="Wrap" />
+
+                            <Grid Margin="0,12,0,0">
+                                <Grid.ColumnDefinitions><ColumnDefinition Width="200" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
+                                <TextBlock Text="隐藏「主页」入口" Style="{StaticResource BodyText}" VerticalAlignment="Center" />
+                                <ToggleButton Grid.Column="1" Style="{StaticResource Switch}" HorizontalAlignment="Left" IsChecked="{Binding HideNavHome, Mode=TwoWay}" />
+                            </Grid>
+                            <Grid Margin="0,10,0,0">
+                                <Grid.ColumnDefinitions><ColumnDefinition Width="200" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
+                                <TextBlock Text="隐藏「联机」入口" Style="{StaticResource BodyText}" VerticalAlignment="Center" />
+                                <ToggleButton Grid.Column="1" Style="{StaticResource Switch}" HorizontalAlignment="Left" IsChecked="{Binding HideNavJoin, Mode=TwoWay}" />
+                            </Grid>
                             <Grid Margin="0,12,0,0">
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="200" />
                                     <ColumnDefinition Width="*" />
                                 </Grid.ColumnDefinitions>
                                 <StackPanel>
-                                    <TextBlock Text="隐藏「版本」入口" Style="{StaticResource BodyText}" Foreground="{DynamicResource TextBrush}" />
-                                    <TextBlock Text="顶部导航不再显示版本页" Style="{StaticResource CaptionText}" Margin="0,3,0,0" />
+                                    <TextBlock Text="隐藏「游戏」入口" Style="{StaticResource BodyText}" Foreground="{DynamicResource TextBrush}" />
+                                    <TextBlock Text="顶部导航不再显示游戏页" Style="{StaticResource CaptionText}" Margin="0,3,0,0" />
                                 </StackPanel>
                                 <ToggleButton Grid.Column="1" Style="{StaticResource Switch}" HorizontalAlignment="Left"
                                               IsChecked="{Binding HideNavInstances, Mode=TwoWay}" />

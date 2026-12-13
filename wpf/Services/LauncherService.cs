@@ -93,6 +93,10 @@ public sealed class LauncherService
     }
 
     private volatile bool _lastLaunchExitedEarly;
+    private volatile bool _userRequestedStop;
+
+    /// <summary>最近一次退出是否由用户在启动器里主动停止（主动停止不生成崩溃报告）。</summary>
+    public bool LastExitWasUserStop => _userRequestedStop;
 
     /// <summary>
     /// 最近一次启动是否属于「启动后 1.5 秒内退出」的启动失败。
@@ -279,6 +283,7 @@ public sealed class LauncherService
         var settings = _store.Settings;
         var startedAt = DateTime.Now;
         _lastLaunchExitedEarly = false;
+        _userRequestedStop = false;
 
         // 全局进度：准备文件 + 启动进程在左下角显示；进程真正起来（并确认没有秒退）后收起。
         var globalId = GlobalProgress.Begin("启动 " + InstanceLabel(instance));
@@ -744,6 +749,7 @@ public sealed class LauncherService
 
     public void Kill()
     {
+        _userRequestedStop = true;
         try
         {
             lock (_processes)
@@ -1196,6 +1202,7 @@ public sealed class LauncherService
     /// <summary>关闭某个版本的所有游戏进程。</summary>
     public void KillInstance(string instanceId)
     {
+        _userRequestedStop = true;
         var pids = new List<int>();
         lock (_runningInstances)
         {

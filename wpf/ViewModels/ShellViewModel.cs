@@ -113,17 +113,6 @@ public sealed class ShellViewModel : INotifyPropertyChanged
     };
 
     /// <summary>
-    /// 独立的「皮肤」页面：不在顶部导航里（与工具 / 版本设置一样是合成页面），
-    /// 由 <see cref="OpenSkin"/>（外部路由 LCL_START_PAGE=skin）打开，
-    /// 页面内部自己管理皮肤库 / 预览 / 设为启动器头像。
-    /// </summary>
-    private readonly NavEntry _skinEntry = new()
-    {
-        Key = "skin",
-        Label = "皮肤",
-    };
-
-    /// <summary>
     /// 独立的「下载任务」页面：不在顶部导航里（与工具 / 皮肤 / 版本设置一样是合成页面），
     /// 由外部路由 LCL_START_PAGE=download-tasks 打开，列出进行中与已结束的下载 / 安装任务。
     /// </summary>
@@ -166,7 +155,6 @@ public sealed class ShellViewModel : INotifyPropertyChanged
                 Subs =
                 {
                     new SubItem { Key = "all", Label = "全部版本" },
-                    new SubItem { Key = "favorite", Label = "收藏" },
                     new SubItem { Key = "saves", Label = "单人存档", PageOverride = "games" },
                     new SubItem { Key = "servers", Label = "服务器列表", PageOverride = "games" },
                     new SubItem { Key = "server", Label = "开服", PageOverride = "games" },
@@ -240,7 +228,6 @@ public sealed class ShellViewModel : INotifyPropertyChanged
     }
 
     /// <summary>打开独立的「皮肤」页面（不在顶部导航里；LCL_START_PAGE=skin 与页面内入口共用）。</summary>
-    public void OpenSkin() => Navigate(_skinEntry);
 
     /// <summary>打开独立的「下载任务」页面（不在顶部导航里；LCL_START_PAGE=download-tasks 打开）。</summary>
     public void OpenDownloadTasks() => Navigate(_downloadTasksEntry);
@@ -347,7 +334,7 @@ public sealed class ShellViewModel : INotifyPropertyChanged
                 "games" => new GamesView(_store, target?.Key ?? "saves"),
                 "join" => new GamesView(_store, "join"),
                 "accounts" => new AccountsView(_store, target?.Key ?? "accounts"),
-                "skin" => new SkinView(_store),
+                
                 "download-tasks" => new DownloadTasksView(),
                 "settings" => new SettingsView(_store, target?.Key ?? "launch"),
                 "config" => new ConfigView(_store, "config"),
@@ -369,7 +356,6 @@ public sealed class ShellViewModel : INotifyPropertyChanged
                 case ResourcesView resources: resources.RefreshData(); break;
                 case ServersView servers: servers.RefreshData(); break;
                 case InstanceSettingsView instanceSettings: instanceSettings.RefreshData(); break;
-                case SkinView skin: skin.RefreshData(); break;
                 case DownloadTasksView downloadTasks: downloadTasks.RefreshData(); break;
                 case ToolsView tools: tools.RefreshData(); break;
             }

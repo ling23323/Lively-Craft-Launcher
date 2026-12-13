@@ -50,6 +50,7 @@ public sealed class HomeViewModel : INotifyPropertyChanged
     private string? _recentSavesError;
     private string _status = "准备就绪";
     private bool _isLaunching;
+    private CancellationTokenSource? _launchCts;
     private Instance? _selectedLaunchInstance;
 
     public HomeViewModel(Store store)
@@ -489,10 +490,12 @@ public sealed class HomeViewModel : INotifyPropertyChanged
             _isLaunching = value;
             OnPropertyChanged();
             OnPropertyChanged(nameof(CanLaunch));
+            OnPropertyChanged(nameof(LaunchButtonText));
         }
     }
 
     public bool CanLaunch => !_isLaunching && HasLaunchTargets;
+    public string LaunchButtonText => _isLaunching ? "启动中…" : "启动游戏";
 
     public bool HasNoInstance => _store.ActiveInstance is null;
 
@@ -516,11 +519,13 @@ public sealed class HomeViewModel : INotifyPropertyChanged
         }
 
         IsLaunching = true;
+        var cts = new CancellationTokenSource();
+        _launchCts = cts;
         try
         {
             Status = "正在启动…";
             var progress = new Progress<LaunchProgress>(p => Status = string.IsNullOrEmpty(p.Detail) ? p.Stage : $"{p.Detail} {(p.Percent > 0 ? $"{p.Percent:0}%" : "")}");
-            var result = await AppServices.Launcher.LaunchAsync(instance, account, null, progress);
+            var result = await AppServices.Launcher.LaunchAsync(instance, account, null, progress, ct: cts.Token);
             if (!result.Ok)
             {
                 await ReportLaunchFailureAsync(instance, result);
@@ -530,15 +535,23 @@ public sealed class HomeViewModel : INotifyPropertyChanged
             Refresh();
             if (result.ShouldCloseLauncher) Application.Current.Shutdown();
         }
+        catch (OperationCanceledException)
+        {
+            Status = "已取消启动。";
+        }
         catch (Exception ex)
         {
             HandleLaunchException(instance, ex);
         }
         finally
         {
+            if (ReferenceEquals(_launchCts, cts)) _launchCts = null;
+            cts.Dispose();
             IsLaunching = false;
         }
     }
+
+    public void CancelLaunch() => _launchCts?.Cancel();
 
     /// <summary>直接启动指定版本（主页最近版本点击）。</summary>
     public async Task LaunchInstanceAsync(Instance target)
@@ -701,22 +714,6 @@ public sealed class HomeViewModel : INotifyPropertyChanged
             NavigateTo("accounts");
             Views.MessageDialog.Show(null, "需要重新登录", result.Error ?? "登录已过期，请重新登录。");
             return;
-        }
-        // 不是 Java / 登录问题：先自动尝试检查并修复版本文件，修复无果再报告。
-        try
-        {
-            Status = "检测到启动异常，正在自动检查并修复版本文件…";
-            var repaired = await AppServices.Launcher.InstallVersionAsync(instance, null, CancellationToken.None);
-            if (repaired)
-            {
-                Status = "已修复版本文件，请重新启动游戏。";
-                Views.MessageDialog.Show(null, "已尝试修复", "启动异常后已自动校验并修复版本文件，请重新点击启动。若再次失败，请查看日志或导出报告。");
-                return;
-            }
-        }
-        catch (Exception ex)
-        {
-            AppServices.Log("启动异常自动修复失败：" + ex.Message);
         }
         Status = result.Error ?? "启动失败";
         // 修复无果：弹出 PCL2 风格的启动失败报告（可能原因 + 建议 + 日志末尾），不再只弹一行错误。

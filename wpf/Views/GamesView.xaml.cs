@@ -24,6 +24,7 @@ public partial class GamesView : UserControl
     private readonly Store _store;
     private readonly string _sub;
     private readonly ObservableCollection<SaveItem> _saves = new();
+    private readonly ObservableCollection<BackupItem> _backups = new();
     private readonly ObservableCollection<AccountItem> _accountItems = new();
     private readonly ObservableCollection<ScreenshotItem> _screenshots = new();
     /// <summary>扫描截图目录时的首个错误（单个目录失败不影响其它版本）。</summary>
@@ -145,6 +146,7 @@ public partial class GamesView : UserControl
         }
 
         SavesList.ItemsSource = _saves;
+        BackupsList.ItemsSource = _backups;
         ScreenshotsList.ItemsSource = _screenshots;
         LoadSaves();
         LoadAccounts();
@@ -406,6 +408,7 @@ public partial class GamesView : UserControl
         {
             var target = await Task.Run(() => BackupSave(save));
             SavesStatus.Text = "备份完成：" + target;
+            LoadBackups();
         }
         catch (Exception ex)
         {
@@ -1406,11 +1409,6 @@ public partial class GamesView : UserControl
         DeployServer_Click(sender, e);
     }
 
-        private void StopServer_Click(object sender, RoutedEventArgs e)
-    {
-        AppServices.Server.Stop();
-        ServerStatus.Text = "已发送停止指令。";
-    }
 
     private void AutoRestart_Click(object sender, RoutedEventArgs e)
     {
@@ -1851,6 +1849,61 @@ private async void MultiLaunch_Click(object sender, RoutedEventArgs e)
 
         /// <summary>约 160px 宽的缩略图；解码失败时为 null，卡片显示占位图形。</summary>
         public BitmapImage? Thumbnail { get; init; }
+    }
+
+    private void LoadBackups()
+    {
+        _backups.Clear();
+        try
+        {
+            foreach (var instance in _store.Instances)
+            {
+                var dir = Path.Combine(PageUi.InstanceDir(_store, instance), "backups", "saves");
+                if (!Directory.Exists(dir)) continue;
+                foreach (var file in Directory.EnumerateFiles(dir, "*.zip"))
+                {
+                    var info = new FileInfo(file);
+                    _backups.Add(new BackupItem
+                    {
+                        Name = Path.GetFileNameWithoutExtension(file),
+                        Path = file,
+                        Detail = $"{instance.Name} · {info.LastWriteTime:yyyy-MM-dd HH:mm} · {info.Length / 1024.0 / 1024.0:0.0} MB",
+                        Time = info.LastWriteTime,
+                    });
+                }
+            }
+            var ordered = _backups.OrderByDescending(b => b.Time).Take(20).ToList();
+            _backups.Clear();
+            foreach (var backup in ordered) _backups.Add(backup);
+        }
+        catch (Exception ex)
+        {
+            AppServices.Log("读取存档备份失败：" + ex.Message);
+        }
+        BackupsTitle.Visibility = _backups.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+        BackupsEmpty.Visibility = _backups.Count > 0 ? Visibility.Collapsed : Visibility.Visible;
+    }
+
+    private void OpenBackup_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not FrameworkElement { Tag: string path } || !File.Exists(path)) return;
+        try
+        {
+            Process.Start(new ProcessStartInfo("explorer.exe", $"/select,\"{path}\"") { UseShellExecute = true });
+        }
+        catch (Exception ex)
+        {
+            AppServices.Log("打开备份失败：" + ex.Message);
+        }
+    }
+
+    
+    public sealed class BackupItem
+    {
+        public string Name { get; init; } = "";
+        public string Path { get; init; } = "";
+        public string Detail { get; init; } = "";
+        public DateTime Time { get; init; }
     }
 
     public sealed class SaveItem : INotifyPropertyChanged
