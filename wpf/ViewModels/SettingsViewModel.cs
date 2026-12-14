@@ -54,7 +54,7 @@ public sealed class HelpLinkItem
     public string Text { get; init; } = "";
     /// <summary>外链地址；为空时按 <see cref="Action"/> 执行启动器内部操作。</summary>
     public string Url { get; init; } = "";
-    /// <summary>内部操作 id：logs-folder / view-logs / data-dir / game-dir。</summary>
+    /// <summary>内部操作 id：logs-folder / view-logs / data-dir / game-dir / account-settings / join-settings。</summary>
     public string Action { get; init; } = "";
     /// <summary>次要链接（原 GhostButton 观感：透明底、无边框）。</summary>
     public bool IsGhost { get; init; }
@@ -405,6 +405,8 @@ public sealed class SettingsViewModel : PageVmBase
         if (string.Equals(_sub, normalized, StringComparison.Ordinal)) return;
         _sub = normalized;
         OnPropertyChanged(string.Empty);
+        // 帮助页卡片是懒构建的：从其它设置分区切进来时必须重建，否则会显示「0 个帮助主题」。
+        if (IsHelp) RebuildHelpResults();
         // 回到「启动」页：把「已保存值」对齐到当前配置，避免把期间别处的改动误判成未保存修改。
         if (IsLaunch) SyncStartupSnapshotIfClean();
     }
@@ -1484,46 +1486,12 @@ public sealed class SettingsViewModel : PageVmBase
         }
     }
 
-    /// <summary>标准双栏布局（当前默认）。</summary>
-    public bool HomeLayoutStandard
-    {
-        get => !IsCompactHomeLayout;
-        set { if (value) SetHomeLayout("standard"); }
-    }
-
-    /// <summary>紧凑单栏布局：隐藏右下角「最近版本 / 启动游戏」，启动卡片移到左栏底部。</summary>
-    public bool HomeLayoutCompact
-    {
-        get => IsCompactHomeLayout;
-        set { if (value) SetHomeLayout("compact"); }
-    }
-
-    public string HomeLayoutLabel => IsCompactHomeLayout ? "紧凑（单栏）" : "标准（双栏）";
-
-    private bool IsCompactHomeLayout
-        => string.Equals(_store.Settings.HomeLayout, "compact", StringComparison.OrdinalIgnoreCase);
-
-    private void SetHomeLayout(string value)
-    {
-        if (string.Equals(_store.Settings.HomeLayout, value, StringComparison.OrdinalIgnoreCase)) return;
-        _store.Settings.HomeLayout = value;
-        Save(value == "compact" ? "主页已切换为紧凑布局。" : "主页已切换为标准布局。");
-        Notify(nameof(HomeLayoutStandard), nameof(HomeLayoutCompact), nameof(HomeLayoutLabel));
-    }
-
     /// <summary>主页模块开关：关掉后主页不再渲染对应卡片。</summary>
     public bool HomeShowCurrentInstance
     {
         get => _store.Settings.HomeShowCurrentInstance;
         set => SetHomeModule(_store.Settings.HomeShowCurrentInstance, value,
             v => _store.Settings.HomeShowCurrentInstance = v, "当前版本", nameof(HomeShowCurrentInstance));
-    }
-
-    public bool HomeShowGameEntries
-    {
-        get => _store.Settings.HomeShowGameEntries;
-        set => SetHomeModule(_store.Settings.HomeShowGameEntries, value,
-            v => _store.Settings.HomeShowGameEntries = v, "游戏快捷入口", nameof(HomeShowGameEntries));
     }
 
     public bool HomeShowRecentSaves
@@ -1567,25 +1535,22 @@ public sealed class SettingsViewModel : PageVmBase
     {
         var settings = _store.Settings;
         settings.HomeGreeting = "你好";
-        settings.HomeLayout = "standard";
         settings.HomeShowCurrentInstance = true;
-        settings.HomeShowGameEntries = true;
         settings.HomeShowRecentSaves = true;
         settings.HomeShowRecentServers = true;
         settings.HomeShowLaunchCard = true;
         settings.HomeShowRecentInstances = true;
         Save("主页布局已恢复默认。");
         Notify(
-            nameof(HomeGreeting), nameof(HomeGreetingPreview), nameof(HomeLayoutStandard), nameof(HomeLayoutCompact),
-            nameof(HomeLayoutLabel), nameof(HomeShowCurrentInstance), nameof(HomeShowGameEntries),
+            nameof(HomeGreeting), nameof(HomeGreetingPreview), nameof(HomeShowCurrentInstance),
             nameof(HomeShowRecentSaves), nameof(HomeShowRecentServers), nameof(HomeShowLaunchCard),
             nameof(HomeShowRecentInstances));
     }
 
     // ---------- 功能隐藏 ----------
     /// <summary>
-    /// 隐藏顶部导航里的「版本」入口。导航在 ShellViewModel 构造时生成，
-    /// 因此改动需要重启启动器（或重新打开主窗口）后才会反映到顶部导航。
+    /// 隐藏侧栏导航里的「版本」入口。导航在 ShellViewModel 构造时生成，
+    /// 因此改动需要重启启动器（或重新打开主窗口）后才会反映到侧栏导航。
     /// </summary>
     public bool HideNavHome
     {
@@ -1793,6 +1758,12 @@ public sealed class SettingsViewModel : PageVmBase
     {
         get => PresetKey == "field";
         set { if (value) ApplyPreset("field"); }
+    }
+
+    public bool PresetFresh
+    {
+        get => PresetKey == "fresh";
+        set { if (value) ApplyPreset("fresh"); }
     }
 
     public bool PresetDusk
@@ -2181,7 +2152,7 @@ public sealed class SettingsViewModel : PageVmBase
             nameof(ThemeLight), nameof(ThemeDark), nameof(ThemeSystem), nameof(ThemeLabel),
             nameof(AccentColor), nameof(UiStyleLabel), nameof(StyleGlass), nameof(StyleFlat),
             nameof(IsFlatStyle), nameof(PanelStyleEnabled),
-            nameof(PresetField), nameof(PresetDusk), nameof(PresetNight), nameof(PresetLabel),
+        nameof(PresetField), nameof(PresetFresh), nameof(PresetDusk), nameof(PresetNight), nameof(PresetLabel),
             nameof(PanelColorAuto), nameof(PanelColorGreen), nameof(PanelColorAmber), nameof(PanelColorIndigo),
             nameof(PanelColorLabel), nameof(PanelOpacity), nameof(PanelOpacityText),
             nameof(BackgroundBlur), nameof(BackgroundBlurText), nameof(BackgroundDim), nameof(BackgroundDimText),
@@ -2539,6 +2510,8 @@ public sealed class SettingsViewModel : PageVmBase
             },
             Links = new[]
             {
+                // 账户设置分区已从设置侧栏移到帮助页，卡片里保留一个直达入口。
+                new HelpLinkItem { Text = "打开账户设置", Action = "account-settings" },
                 new HelpLinkItem
                 {
                     Text = "Minecraft Wiki · 微软账户",
@@ -2579,6 +2552,8 @@ public sealed class SettingsViewModel : PageVmBase
             },
             Links = new[]
             {
+                // 联机设置分区已从设置侧栏移到帮助页，卡片里保留一个直达入口。
+                new HelpLinkItem { Text = "打开联机设置", Action = "join-settings" },
                 new HelpLinkItem { Text = "Minecraft Wiki · 服务器", Url = "https://minecraft.wiki/w/Server" },
             },
             Keywords = "联机 服务器 frp voxlink 陶瓦 隧道 端口 直连",

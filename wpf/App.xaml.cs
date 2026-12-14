@@ -252,4 +252,16 @@ public partial class App : Application
             Shutdown();
         }
     }
+
+    /// <summary>
+    /// 退出时释放会占用 LCL 数据目录的后台资源（隧道进程 / 托盘图标），
+    /// 避免用户关闭启动器后删除 LCL 文件夹时提示文件被占用。
+    /// </summary>
+    protected override void OnExit(ExitEventArgs e)
+    {
+        try { AppServices.Tunnel.Stop(); } catch { /* 隧道可能未初始化 */ }
+        try { TrayService.DisposeIcon(); } catch { /* ignore */ }
+        try { _singleInstanceMutex?.Dispose(); } catch { /* ignore */ }
+        base.OnExit(e);
+    }
 }

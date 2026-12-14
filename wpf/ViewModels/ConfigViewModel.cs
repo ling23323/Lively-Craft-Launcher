@@ -45,7 +45,7 @@ public sealed class KeyBindingRow : INotifyPropertyChanged
     /// <summary>options.txt 里的选项名，例如 key_key.forward。</summary>
     public string OptionsKey => "key_key." + KeyId;
 
-    /// <summary>当前绑定值：读取 options.txt 的值，没有该项时用默认值。</summary>
+    /// <summary>当前绑定值：读取 options.txt 的原始按键标识（例如 key.keyboard.w），没有该项时用默认值。</summary>
     public string Value
     {
         get => _owner.ReadKeyValue(OptionsKey, DefaultValue);
@@ -55,16 +55,199 @@ public sealed class KeyBindingRow : INotifyPropertyChanged
             if (string.Equals(text, Value, StringComparison.Ordinal)) return;
             _owner.WriteKeyValue(OptionsKey, text);
             OnPropertyChanged(nameof(Value));
+            OnPropertyChanged(nameof(DisplayValue));
+        }
+    }
+
+    /// <summary>
+    /// 界面输入框显示的友好按键名：key.keyboard.w → W、key.keyboard.left.shift → Shift、
+    /// key.mouse.left → 鼠标左键。输入框绑定这个属性，写回时再映射成 options.txt 的原始按键标识
+    /// （也兼容直接输入 key.keyboard.* 这类原名）。
+    /// </summary>
+    public string DisplayValue
+    {
+        get => KeyBindingNames.ToDisplay(Value);
+        set
+        {
+            var raw = KeyBindingNames.ToRaw(value);
+            if (string.Equals(raw, Value, StringComparison.Ordinal))
+            {
+                // 值没变（例如只是大小写不同）：仍然刷新一次显示，避免输入框停在中间态。
+                OnPropertyChanged(nameof(DisplayValue));
+                return;
+            }
+            Value = raw;
         }
     }
 
     /// <summary>重新读取 options.txt 后刷新界面显示。</summary>
-    internal void RefreshValue() => OnPropertyChanged(nameof(Value));
+    internal void RefreshValue()
+    {
+        OnPropertyChanged(nameof(Value));
+        OnPropertyChanged(nameof(DisplayValue));
+    }
 
     public event PropertyChangedEventHandler? PropertyChanged;
 
     private void OnPropertyChanged(string name)
         => PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(name));
+}
+
+/// <summary>
+/// options.txt 按键标识（key.keyboard.* / key.mouse.*）与界面友好按键名之间的互转。
+/// 显示规则：字母显示大写（w → W）、鼠标键显示中文（key.mouse.left → 鼠标左键）、
+/// 功能键 / 小键盘 / 方向键用常见键名（F5、小键盘1、↑），未收录的标识保留原名后缀而不是空白。
+/// </summary>
+internal static class KeyBindingNames
+{
+    /// <summary>key.keyboard. 之后的部分 → 界面显示名。</summary>
+    private static readonly Dictionary<string, string> DisplayNames = new(StringComparer.Ordinal)
+    {
+        ["space"] = "空格",
+        ["enter"] = "回车",
+        ["tab"] = "Tab",
+        ["backspace"] = "退格",
+        ["delete"] = "Delete",
+        ["insert"] = "Insert",
+        ["home"] = "Home",
+        ["end"] = "End",
+        ["page.up"] = "Page Up",
+        ["page.down"] = "Page Down",
+        ["up"] = "↑",
+        ["down"] = "↓",
+        ["left"] = "←",
+        ["right"] = "→",
+        ["caps.lock"] = "Caps Lock",
+        ["num.lock"] = "Num Lock",
+        ["scroll.lock"] = "Scroll Lock",
+        ["print.screen"] = "Print Screen",
+        ["pause"] = "Pause",
+        ["menu"] = "菜单键",
+        ["minus"] = "-",
+        ["equal"] = "=",
+        ["comma"] = ",",
+        ["period"] = ".",
+        ["semicolon"] = ";",
+        ["apostrophe"] = "'",
+        ["slash"] = "/",
+        ["left.bracket"] = "[",
+        ["right.bracket"] = "]",
+        ["backslash"] = "\\",
+        ["grave.accent"] = "`",
+        ["left.shift"] = "Shift",
+        ["right.shift"] = "右 Shift",
+        ["left.control"] = "Ctrl",
+        ["right.control"] = "右 Ctrl",
+        ["left.alt"] = "Alt",
+        ["right.alt"] = "右 Alt",
+        ["left.win"] = "Win",
+        ["right.win"] = "右 Win",
+        ["keypad.add"] = "小键盘 +",
+        ["keypad.subtract"] = "小键盘 -",
+        ["keypad.multiply"] = "小键盘 *",
+        ["keypad.divide"] = "小键盘 /",
+        ["keypad.decimal"] = "小键盘 .",
+        ["keypad.enter"] = "小键盘回车",
+        ["unknown"] = "未绑定",
+    };
+
+    /// <summary>界面显示名 → key.keyboard.* 原始标识（显示规则的反向表）。</summary>
+    private static readonly Dictionary<string, string> KeyboardRaw = DisplayNames.ToDictionary(
+        pair => pair.Value, pair => "key.keyboard." + pair.Key, StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>鼠标键的显示名（左 / 右 / 中 / 侧键）。</summary>
+    private static readonly Dictionary<string, string> MouseNames = new(StringComparer.Ordinal)
+    {
+        ["left"] = "鼠标左键",
+        ["right"] = "鼠标右键",
+        ["middle"] = "鼠标中键",
+        ["4"] = "鼠标侧键 4",
+        ["5"] = "鼠标侧键 5",
+    };
+
+    /// <summary>鼠标键显示名 → key.mouse.* 原始标识。</summary>
+    private static readonly Dictionary<string, string> MouseRaw = MouseNames.ToDictionary(
+        pair => pair.Value, pair => "key.mouse." + pair.Key, StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>未绑定按键在 options.txt 里的规范写法。</summary>
+    private const string UnboundRaw = "key.keyboard.unknown";
+
+    /// <summary>原始按键标识 → 界面显示名。</summary>
+    public static string ToDisplay(string? raw)
+    {
+        var text = (raw ?? "").Trim();
+        if (text.Length == 0) return "未绑定";
+
+        const string mousePrefix = "key.mouse.";
+        const string keyboardPrefix = "key.keyboard.";
+
+        if (text.StartsWith(mousePrefix, StringComparison.OrdinalIgnoreCase))
+        {
+            var code = text[mousePrefix.Length..].Trim().ToLowerInvariant();
+            return MouseNames.TryGetValue(code, out var mouseName) ? mouseName : "鼠标 " + code;
+        }
+        if (!text.StartsWith(keyboardPrefix, StringComparison.OrdinalIgnoreCase)) return text;
+
+        var name = text[keyboardPrefix.Length..].Trim().ToLowerInvariant();
+        if (DisplayNames.TryGetValue(name, out var friendly)) return friendly;
+        if (name.Length == 1)
+        {
+            var ch = name[0];
+            if (ch is >= 'a' and <= 'z') return char.ToUpperInvariant(ch).ToString();
+            if (ch is >= '0' and <= '9') return ch.ToString();
+        }
+        // 小键盘数字：key.keyboard.keypad.1 → 小键盘1
+        if (name.StartsWith("keypad.", StringComparison.Ordinal)
+            && name.Length == "keypad.".Length + 1
+            && name[^1] is >= '0' and <= '9')
+        {
+            return "小键盘" + name[^1];
+        }
+        // 功能键：key.keyboard.f5 → F5
+        if (name.Length is >= 2 and <= 3
+            && name[0] == 'f'
+            && int.TryParse(name[1..], NumberStyles.None, CultureInfo.InvariantCulture, out var function)
+            && function is >= 1 and <= 25)
+        {
+            return "F" + function;
+        }
+        // 未收录的标识（例如模组自定义按键）：保留原名后缀，不显示成空白框。
+        return name;
+    }
+
+    /// <summary>界面显示名（或直接输入的原始标识）→ options.txt 的原始按键标识。</summary>
+    public static string ToRaw(string? display)
+    {
+        var text = (display ?? "").Trim();
+        if (text.Length == 0 || string.Equals(text, "未绑定", StringComparison.OrdinalIgnoreCase)) return UnboundRaw;
+        // 直接输入原始标识：原样接受，方便手工指定模组 / 特殊按键。
+        if (text.StartsWith("key.", StringComparison.OrdinalIgnoreCase)) return text;
+
+        if (KeyboardRaw.TryGetValue(text, out var keyboardRaw)) return keyboardRaw;
+        if (MouseRaw.TryGetValue(text, out var mouseRaw)) return mouseRaw;
+
+        // 单个字母 / 数字：与显示规则一一对应（W → key.keyboard.w）。
+        if (text.Length == 1)
+        {
+            var ch = char.ToLowerInvariant(text[0]);
+            if (ch is >= 'a' and <= 'z') return "key.keyboard." + ch;
+            if (ch is >= '0' and <= '9') return "key.keyboard." + ch;
+        }
+        // 功能键：F5 → key.keyboard.f5
+        if (text.Length <= 3
+            && (text[0] is 'f' or 'F')
+            && int.TryParse(text[1..], NumberStyles.None, CultureInfo.InvariantCulture, out var function)
+            && function is >= 1 and <= 25)
+        {
+            return "key.keyboard.f" + function;
+        }
+        // 小键盘数字：小键盘1 → key.keyboard.keypad.1
+        var keypad = text.Replace("小键盘", "", StringComparison.Ordinal).Trim();
+        if (keypad.Length == 1 && keypad[0] is >= '0' and <= '9') return "key.keyboard.keypad." + keypad;
+
+        // 认不出来的输入：原样写回（与原来允许手工输入的行为一致，游戏会忽略不认识的按键名）。
+        return text;
+    }
 }
 
 /// <summary>游戏内设置（options.txt）页。</summary>
@@ -119,6 +302,7 @@ public sealed class ConfigViewModel : PageVmBase
             Load();
             HasFile = File.Exists(_optionsFile);
             OnPropertyChanged(nameof(IsGlobalTarget));
+            OnPropertyChanged(nameof(CanSyncToGlobal));
         }
     }
 
@@ -133,27 +317,34 @@ public sealed class ConfigViewModel : PageVmBase
     public string InstanceName => _selectedTarget?.Instance?.Name ?? "游戏根目录";
 
     public string TargetHint => _selectedTarget?.Instance is { } instance
-        ? $"正在编辑「{instance.Name}」的 options.txt（保存后该版本单独生效）。"
+        ? $"正在编辑「{instance.Name}」的 options.txt（保存只影响该版本；可点「同步到全局默认」写回游戏根目录）。"
         : "正在编辑游戏根目录（全局默认）的 options.txt（对所有未单独配置的版本生效）。";
 
     public bool IsGlobalTarget => _selectedTarget?.Instance is null;
 
-    /// <summary>全局配置是否同时写入各版本；默认关闭，手动开启后才同步。</summary>
-    public bool SyncToVersions
-    {
-        get => _store.Settings.SyncGlobalGameConfig;
-        set
-        {
-            if (_store.Settings.SyncGlobalGameConfig == value) return;
-            _store.Settings.SyncGlobalGameConfig = value;
-            _store.Save();
-            OnPropertyChanged(nameof(SyncToVersions));
-        }
-    }
+    /// <summary>当前编辑的是某个具体版本（只有版本目标才需要「同步到全局默认」）。</summary>
+    public bool CanSyncToGlobal => _selectedTarget?.Instance is not null;
 
     public string OptionsPath => _optionsFile;
 
     public string OptionsPathDisplay => PageUi.ShortPath(_optionsFile, 58);
+
+    /// <summary>配置目标显示名：名称已包含版本 / 加载器时不重复拼接。</summary>
+    private static string InstanceDisplay(Instance instance)
+    {
+        var label = string.IsNullOrWhiteSpace(instance.Name) ? "未命名版本" : instance.Name;
+        if (!string.IsNullOrWhiteSpace(instance.Version)
+            && !label.Contains(instance.Version, StringComparison.OrdinalIgnoreCase))
+        {
+            label += " · " + instance.Version;
+        }
+        var loader = string.IsNullOrWhiteSpace(instance.Loader) ? "" : PageUi.LoaderLabel(instance.Loader);
+        if (loader.Length > 0 && !label.Contains(loader, StringComparison.OrdinalIgnoreCase))
+        {
+            label += " · " + loader;
+        }
+        return label;
+    }
 
     private void BuildTargets()
     {
@@ -173,7 +364,7 @@ public sealed class ConfigViewModel : PageVmBase
                 Targets.Add(new ConfigTarget
                 {
                     Instance = instance,
-                    Display = $"{instance.Name} · {instance.Version} · {PageUi.LoaderLabel(instance.Loader)}",
+                Display = InstanceDisplay(instance),
                     Directory = PageUi.InstanceDir(_store, instance),
                 });
             }
@@ -217,7 +408,7 @@ public sealed class ConfigViewModel : PageVmBase
         if (directory.Length == 0) directory = PageUi.GameRoot(_store);
         _optionsFile = Path.Combine(directory, "options.txt");
         Notify(nameof(SelectedTarget), nameof(InstanceName), nameof(TargetHint),
-            nameof(OptionsPath), nameof(OptionsPathDisplay));
+            nameof(OptionsPath), nameof(OptionsPathDisplay), nameof(IsGlobalTarget), nameof(CanSyncToGlobal));
     }
 
     /// <summary>版本列表或当前版本变化时重建目标下拉框（例如点「重新读取」）。</summary>
@@ -510,7 +701,8 @@ public sealed class ConfigViewModel : PageVmBase
         AddKeyBinding("inventory", "物品栏", "key.keyboard.e");
         AddKeyBinding("chat", "聊天", "key.keyboard.t");
         AddKeyBinding("playerlist", "玩家列表", "key.keyboard.tab");
-        AddKeyBinding("pickItem", "拾取方块", "key.mouse.middle");
+        // 「拾取方块」（key.pickItem，默认鼠标中键）不再提供配置行：
+        // 列表里不生成这一项，选项文件里已有的 key_key.pickItem 会按原样保留（保存时不动它）。
         AddKeyBinding("togglePerspective", "切换视角", "key.keyboard.f5");
         AddKeyBinding("screenshot", "截图", "key.keyboard.f2");
         for (var slot = 1; slot <= 9; slot++)
@@ -550,7 +742,8 @@ public sealed class ConfigViewModel : PageVmBase
     {
         RefreshTargetsIfNeeded();
         Notify(nameof(HasInstance), nameof(SelectedTarget), nameof(InstanceName), nameof(TargetHint),
-            nameof(OptionsPath), nameof(OptionsPathDisplay), nameof(FileHint), nameof(Language), nameof(LanguageDisplay));
+            nameof(OptionsPath), nameof(OptionsPathDisplay), nameof(FileHint), nameof(Language), nameof(LanguageDisplay),
+            nameof(IsGlobalTarget), nameof(CanSyncToGlobal));
         _values.Clear();
         _lines.Clear();
         ErrorText = "";
@@ -628,6 +821,41 @@ public sealed class ConfigViewModel : PageVmBase
     };
 
     // ---------- 保存 ----------
+    /// <summary>
+    /// 把界面上编辑的值收成 options.txt 的键值表（「保存」与「同步到全局默认」共用同一份取值逻辑）。
+    /// 键名与注释里的说明一致：fov / mouseSensitivity / renderDistance / maxFps / graphicsMode /
+    /// guiScale / bobView / lang，以及每个按键绑定行对应的 key_key.*。
+    /// </summary>
+    private Dictionary<string, string> BuildUpdates()
+    {
+        var updates = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+        {
+            ["fov"] = _fov.ToString("0.0", CultureInfo.InvariantCulture),
+            ["mouseSensitivity"] = (_sensitivity / 100).ToString("0.###", CultureInfo.InvariantCulture),
+            ["renderDistance"] = ((int)_renderDistance).ToString(CultureInfo.InvariantCulture),
+            ["maxFps"] = ((int)_maxFps).ToString(CultureInfo.InvariantCulture),
+            ["graphicsMode"] = _graphicsMode,
+            ["guiScale"] = ((int)_guiScale).ToString(CultureInfo.InvariantCulture),
+            ["bobView"] = _bobView ? "true" : "false",
+            ["lang"] = _language,
+        };
+
+        foreach (var row in KeyBindings)
+        {
+            var value = row.Value;
+            if (string.Equals(value, row.DefaultValue, StringComparison.Ordinal))
+            {
+                // 文件里原本有这一行时写回默认值，保证「恢复默认按键」真正生效。
+                if (HasOptionLine(row.OptionsKey)) updates[row.OptionsKey] = value;
+            }
+            else
+            {
+                updates[row.OptionsKey] = value;
+            }
+        }
+        return updates;
+    }
+
     public void Save()
     {
         if (_selectedTarget is null)
@@ -638,31 +866,7 @@ public sealed class ConfigViewModel : PageVmBase
         ErrorText = "";
         try
         {
-            var updates = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
-            {
-                ["fov"] = _fov.ToString("0.0", CultureInfo.InvariantCulture),
-                ["mouseSensitivity"] = (_sensitivity / 100).ToString("0.###", CultureInfo.InvariantCulture),
-                ["renderDistance"] = ((int)_renderDistance).ToString(CultureInfo.InvariantCulture),
-                ["maxFps"] = ((int)_maxFps).ToString(CultureInfo.InvariantCulture),
-                ["graphicsMode"] = _graphicsMode,
-                ["guiScale"] = ((int)_guiScale).ToString(CultureInfo.InvariantCulture),
-                ["bobView"] = _bobView ? "true" : "false",
-                ["lang"] = _language,
-            };
-
-            foreach (var row in KeyBindings)
-            {
-                var value = row.Value;
-                if (string.Equals(value, row.DefaultValue, StringComparison.Ordinal))
-                {
-                    // 文件里原本有这一行时写回默认值，保证「恢复默认按键」真正生效。
-                    if (HasOptionLine(row.OptionsKey)) updates[row.OptionsKey] = value;
-                }
-                else
-                {
-                    updates[row.OptionsKey] = value;
-                }
-            }
+            var updates = BuildUpdates();
 
             var written = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             var output = new List<string>(_lines.Count + updates.Count);
@@ -717,22 +921,43 @@ public sealed class ConfigViewModel : PageVmBase
             HasFile = true;
             IsDirty = false;
             StatusText = $"已保存到「{InstanceName}」的 options.txt，重启游戏后生效。";
-            if (IsGlobalTarget && SyncToVersions)
-            {
-                var synced = 0;
-                foreach (var instance in _store.Instances)
-                {
-                    var dir = PageUi.InstanceDir(_store, instance);
-                    if (string.IsNullOrWhiteSpace(dir)) continue;
-                    try { MergeOptions(Path.Combine(dir, "options.txt"), updates); synced++; }
-                    catch (Exception ex) { AppServices.Log($"同步全局配置到「{instance.Name}」失败：{ex.Message}"); }
-                }
-                if (synced > 0) StatusText += $" 已同步到 {synced} 个版本。";
-            }
         }
         catch (Exception ex)
         {
             ErrorText = "保存失败：" + ex.Message;
+            AppServices.Log(ErrorText);
+        }
+    }
+
+    /// <summary>
+    /// 把当前版本正在编辑的值写回游戏根目录的全局默认 options.txt。
+    /// 只写全局默认（合并写入，保留全局里其它键），不写当前版本自己的文件，也不影响当前版本的未保存状态；
+    /// 需要在版本页面上手动点按钮触发，替代原来全局页那个「同步到所有版本」开关。
+    /// </summary>
+    public void SyncToGlobal()
+    {
+        if (_selectedTarget?.Instance is null)
+        {
+            ErrorText = "当前编辑的就是游戏根目录（全局默认），不需要同步。";
+            return;
+        }
+        ErrorText = "";
+        try
+        {
+            var gameRoot = PageUi.GameRoot(_store);
+            if (string.IsNullOrWhiteSpace(gameRoot))
+            {
+                ErrorText = "还没有设置游戏目录，无法写入全局默认配置。";
+                return;
+            }
+            Directory.CreateDirectory(gameRoot);
+            var globalFile = Path.Combine(gameRoot, "options.txt");
+            MergeOptions(globalFile, BuildUpdates());
+            StatusText = $"已把「{InstanceName}」当前编辑的值同步到全局默认 options.txt；该版本自己的 options.txt 未改动。";
+        }
+        catch (Exception ex)
+        {
+            ErrorText = "同步到全局默认失败：" + ex.Message;
             AppServices.Log(ErrorText);
         }
     }

@@ -50,6 +50,35 @@
                     <ScrollViewer VerticalScrollBarVisibility="Auto" Margin="0,8,0,0">
                         <StackPanel>
                         <ItemsControl x:Name="SavesList">
+                            <ItemsControl.GroupStyle>
+                                <GroupStyle>
+                                    <GroupStyle.HeaderTemplate>
+                                        <DataTemplate>
+                                            <!-- 分组标题：存档所属版本；右侧显示该版本下的存档数量 -->
+                                            <Border Margin="0,10,0,8" Padding="10,6" CornerRadius="9"
+                                                    Background="{DynamicResource SurfaceAltBrush}">
+                                                <Grid>
+                                                    <Grid.ColumnDefinitions>
+                                                        <ColumnDefinition Width="Auto" />
+                                                        <ColumnDefinition Width="*" />
+                                                        <ColumnDefinition Width="Auto" />
+                                                    </Grid.ColumnDefinitions>
+                                                    <TextBlock Grid.Column="0" Text="▸" FontSize="10"
+                                                               VerticalAlignment="Center" Margin="0,0,6,0"
+                                                               Foreground="{DynamicResource AccentTextBrush}" />
+                                                    <TextBlock Grid.Column="1" Text="{Binding Name.Title}" FontSize="12"
+                                                               FontWeight="SemiBold" Foreground="{DynamicResource TextBrush}"
+                                                               VerticalAlignment="Center" TextTrimming="CharacterEllipsis"
+                                                               ToolTip="{Binding Name.Title}" />
+                                                    <TextBlock Grid.Column="2" Style="{StaticResource CaptionText}"
+                                                               Text="{Binding ItemCount, StringFormat='共 {0} 个存档'}"
+                                                               VerticalAlignment="Center" Margin="10,0,2,0" />
+                                                </Grid>
+                                            </Border>
+                                        </DataTemplate>
+                                    </GroupStyle.HeaderTemplate>
+                                </GroupStyle>
+                            </ItemsControl.GroupStyle>
                             <ItemsControl.ItemTemplate>
                                 <DataTemplate>
                                     <Border Style="{StaticResource CardTight}" Margin="0,0,0,8">
@@ -66,17 +95,14 @@
                                             <StackPanel Grid.Column="1" Margin="12,0,0,0" VerticalAlignment="Center">
                                                 <TextBlock Text="{Binding Name}" FontSize="13" FontWeight="SemiBold"
                                                            Foreground="{DynamicResource TextBrush}" TextTrimming="CharacterEllipsis" />
+                                                <!-- 所属版本已由分组标题显示，行内只留时间 / 大小 / 隐藏标记 -->
                                                 <StackPanel Orientation="Horizontal" Margin="0,3,0,0">
-                                                    <TextBlock Text="{Binding InstanceName}" Style="{StaticResource CaptionText}"
-                                                               TextTrimming="CharacterEllipsis" MaxWidth="320" />
+                                                    <TextBlock Text="{Binding TimeText}" Style="{StaticResource CaptionText}" />
+                                                    <TextBlock Text="{Binding SizeText}" Style="{StaticResource CaptionText}" Margin="10,0,0,0" />
                                                     <Border Style="{StaticResource Badge}" Margin="8,0,0,0"
                                                             Visibility="{Binding IsHidden, Converter={StaticResource BoolToVisibility}}">
                                                         <TextBlock Text="已隐藏" />
                                                     </Border>
-                                                </StackPanel>
-                                                <StackPanel Orientation="Horizontal" Margin="0,2,0,0">
-                                                    <TextBlock Text="{Binding TimeText}" Style="{StaticResource CaptionText}" />
-                                                    <TextBlock Text="{Binding SizeText}" Style="{StaticResource CaptionText}" Margin="10,0,0,0" />
                                                 </StackPanel>
                                             </StackPanel>
                                             <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">

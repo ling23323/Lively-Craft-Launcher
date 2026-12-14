@@ -38,6 +38,13 @@ public partial class ConfigView : UserControl
 
     private void Reset_Click(object sender, RoutedEventArgs e) => _vm.ResetDefaults();
 
+    /// <summary>版本配置页「同步到全局默认」：把当前版本编辑的值写回游戏根目录的 options.txt。</summary>
+    private void SyncToGlobal_Click(object sender, RoutedEventArgs e)
+    {
+        EndKeyCapture();
+        _vm.SyncToGlobal();
+    }
+
     private void ResetKeyBindings_Click(object sender, RoutedEventArgs e)
     {
         EndKeyCapture();
@@ -140,7 +147,8 @@ public partial class ConfigView : UserControl
     private void ApplyKeyCapture(KeyBindingRow row, string value)
     {
         row.Value = value;
-        EndKeyCapture($"已把「{row.Label}」绑定到 {value}，记得点「保存修改」写入 options.txt。");
+        // 提示里用友好按键名（row.DisplayValue），与输入框里显示的一致，而不是 key.keyboard.w 这种原始标识。
+        EndKeyCapture($"已把「{row.Label}」绑定到 {row.DisplayValue}，记得点「保存修改」写入 options.txt。");
     }
 
     /// <summary>结束捕获；传了提示文案时把它显示在分区标题下方。</summary>

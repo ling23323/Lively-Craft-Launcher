@@ -1,4 +1,5 @@
 using System.IO;
+using System.Collections.ObjectModel;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.RegularExpressions;
@@ -18,6 +19,14 @@ using LivelyCraft.Views;
 
 namespace LivelyCraft;
 
+/// <summary>命令面板中的一条跳转 / 操作。</summary>
+public sealed class CommandPaletteItem
+{
+    public required string Label { get; init; }
+    public string Hint { get; init; } = "";
+    public required Action Invoke { get; init; }
+}
+
 public partial class MainWindow : Window
 {
     /// <summary>窗口圆角半径：与 MainWindow.xaml 里 WindowChrome / WindowSurface 的 CornerRadius 保持一致。</summary>
@@ -31,6 +40,9 @@ public partial class MainWindow : Window
 
     private readonly ShellViewModel _vm;
     private readonly List<string> _logs = new();
+    private readonly List<CommandPaletteItem> _paletteItems = new();
+    private readonly ObservableCollection<CommandPaletteItem> _paletteResults = new();
+    private bool _paletteOpen;
     private string _backdropPath = "";
 
     /// <summary>背景图压暗层（运行时创建，见 <see cref="EnsureBackdropDimLayer"/>）。</summary>
@@ -60,6 +72,7 @@ public partial class MainWindow : Window
         AppServices.Launcher.Exited += OnLauncherExitedRefreshRunning;
         UpdateRunningGamesButton();
         DataContext = _vm;
+        InitializeCommandPalette();
         AppServices.Launcher.LogReceived += OnLauncherLogReceived;
         AppServices.Launcher.Exited += OnLauncherExitedForCrash;
         AppServices.Launcher.Launched += OnLauncherLaunchedApplyBehavior;
@@ -112,13 +125,13 @@ public partial class MainWindow : Window
         var startSub = Environment.GetEnvironmentVariable("LCL_START_SUB");
         if (!string.IsNullOrWhiteSpace(startSub))
         {
-            // 工具页的分区（日志分析 / 分享 / 清理 / 截图 / 投影）也不在顶部导航里：
+            // 工具页的分区（日志分析 / 分享 / 清理 / 截图 / 投影）也不在侧栏导航里：
             // LCL_START_PAGE=tools + LCL_START_SUB=analyze 直接进入对应分区。
             if (IsToolsPageKey(startPage))
             {
                 _vm.OpenTools(startSub);
             }
-            // 游戏相关页面不在顶部导航里，需要用主页入口同一套方法打开（截图 / 冒烟脚本也走这里）
+            // 游戏相关页面不在侧栏导航里，需要用主页入口同一套方法打开（截图 / 冒烟脚本也走这里）
             else if (IsGamePageKey(startPage))
             {
                 // 旧的 games/server 子页已移除：旧脚本传入时回退到存档页，避免空白页。
@@ -291,7 +304,7 @@ public partial class MainWindow : Window
 
     private static bool IsGamePageKey(string? key) => key is "games" or "saves" or "servers" or "join" or "multi";
 
-    /// <summary>「工具」页本身（不在顶部导航里，页面内部有自己的左侧菜单）。</summary>
+    /// <summary>「工具」页本身（不在侧栏导航里，页面内部有自己的左侧菜单）。</summary>
     private static bool IsToolsPageKey(string? key) => string.Equals(key, "tools", StringComparison.Ordinal);
 
     /// <summary>工具页的分区 key：日志分析 / 日志分享 / 存储与清理 / 截图 / 投影。</summary>
@@ -421,7 +434,7 @@ public partial class MainWindow : Window
 
         public void NavigateTo(string key)
     {
-        // 皮肤页不在顶部导航里（合成页面）：LCL_START_PAGE=skin 与外部路由都走 OpenSkin。
+        // 皮肤页不在侧栏导航里（合成页面）：LCL_START_PAGE=skin 与外部路由都走 OpenSkin。
         if (string.Equals(key, "back", StringComparison.OrdinalIgnoreCase))
         {
             _vm.ReturnFromInstanceSettings();
@@ -432,7 +445,7 @@ public partial class MainWindow : Window
             _vm.OpenInstanceSettings();
             return;
         }
-        // 下载任务页不在顶部导航里（合成页面），外部路由 LCL_START_PAGE=download-tasks 打开。
+        // 下载任务页不在侧栏导航里（合成页面），外部路由 LCL_START_PAGE=download-tasks 打开。
         if (string.Equals(key, "download-tasks", StringComparison.OrdinalIgnoreCase))
         {
             _vm.OpenDownloadTasks();
@@ -2129,6 +2142,42 @@ public partial class MainWindow : Window
 
     private void Window_PreviewKeyDown(object sender, KeyEventArgs e)
     {
+        if (_paletteOpen)
+        {
+            if (e.Key == Key.Escape)
+            {
+                e.Handled = true;
+                CloseCommandPalette();
+                return;
+            }
+            if (e.Key is Key.Down or Key.Up)
+            {
+                var delta = e.Key == Key.Down ? 1 : -1;
+                var count = CommandPaletteList.Items.Count;
+                if (count > 0)
+                {
+                    CommandPaletteList.SelectedIndex = (CommandPaletteList.SelectedIndex + delta + count) % count;
+                    CommandPaletteList.ScrollIntoView(CommandPaletteList.SelectedItem);
+                }
+                e.Handled = true;
+                return;
+            }
+            if (e.Key == Key.Enter)
+            {
+                e.Handled = true;
+                RunCommandPaletteSelection();
+                return;
+            }
+        }
+
+        if (e.Key == Key.K && Keyboard.Modifiers == ModifierKeys.Control)
+        {
+            e.Handled = true;
+            if (_paletteOpen) CloseCommandPalette();
+            else if (!_modalOpen) OpenCommandPalette();
+            return;
+        }
+
         if (_modalOpen && e.Key == Key.Escape)
         {
             e.Handled = true;
@@ -2143,7 +2192,7 @@ public partial class MainWindow : Window
             return;
         }
 
-        // Ctrl+1..8 快速切换顶部导航（与 PCL2 / HMCL 的习惯一致）。
+        // Ctrl+1..8 快速切换侧栏导航（与 PCL2 / HMCL 的习惯一致）。
         if (Keyboard.Modifiers == ModifierKeys.Control)
         {
             var index = e.Key switch
@@ -2197,6 +2246,8 @@ public partial class MainWindow : Window
         }
     }
 
+    private void SidebarAccount_Click(object sender, RoutedEventArgs e) => _vm.OpenAccounts();
+
     private void TitleBar_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
     {
                 if (e.ButtonState == MouseButtonState.Pressed)
@@ -2216,6 +2267,99 @@ public partial class MainWindow : Window
 
     private void Close_Click(object sender, RoutedEventArgs e) => Close();
 
+
+    // ---------- 命令面板（Ctrl+K） ----------
+    private void InitializeCommandPalette()
+    {
+        CommandPaletteList.ItemsSource = _paletteResults;
+        AddPaletteItem("主页", "Home", () => NavigateTo("home"));
+        AddPaletteItem("游戏版本", "全部版本", () => NavigateTo("instances"));
+        AddPaletteItem("下载", "版本 / 模组 / 整合包", () => NavigateTo("download"));
+        AddPaletteItem("账户", "账户与皮肤", () => NavigateTo("accounts"));
+        AddPaletteItem("联机", "服务器与隧道", () => NavigateTo("join"));
+        AddPaletteItem("单人存档", "游戏 → 单人存档", () => NavigateTo("saves"));
+        AddPaletteItem("服务器列表", "游戏 → 服务器", () => NavigateTo("servers"));
+        AddPaletteItem("下载任务", "进行中 / 已结束", () => NavigateTo("download-tasks"));
+        AddPaletteItem("设置 · 启动", "内存 / Java / 启动行为", () => _vm.OpenSettingsSection("launch"));
+        AddPaletteItem("设置 · 游戏配置", "options.txt / 按键", () => _vm.OpenSettingsSection("config"));
+        AddPaletteItem("设置 · 外观", "主题 / 背景 / 动效", () => _vm.OpenSettingsSection("appearance"));
+        AddPaletteItem("设置 · 数据", "游戏目录 / 备份 / 日志", () => _vm.OpenSettingsSection("data"));
+        AddPaletteItem("设置 · 帮助", "指南 / 账户 / 联机入口", () => _vm.OpenSettingsSection("help"));
+        AddPaletteItem("设置 · 关于", "版本与统计", () => _vm.OpenSettingsSection("about"));
+        AddPaletteItem("刷新当前页面", "F5", () => _vm.RefreshCurrentPage());
+        AddPaletteItem("新建 / 导入版本", "打开版本页", () => NavigateTo("instances"));
+        RefreshCommandPalette("");
+    }
+
+    private void AddPaletteItem(string label, string hint, Action action)
+        => _paletteItems.Add(new CommandPaletteItem { Label = label, Hint = hint, Invoke = action });
+
+    private void RefreshCommandPalette(string query)
+    {
+        var keyword = (query ?? "").Trim();
+        _paletteResults.Clear();
+        foreach (var item in _paletteItems)
+        {
+            if (keyword.Length == 0
+                || item.Label.Contains(keyword, StringComparison.OrdinalIgnoreCase)
+                || item.Hint.Contains(keyword, StringComparison.OrdinalIgnoreCase))
+            {
+                _paletteResults.Add(item);
+                if (_paletteResults.Count >= 12) break;
+            }
+        }
+        if (CommandPaletteList.SelectedIndex < 0 && _paletteResults.Count > 0)
+        {
+            CommandPaletteList.SelectedIndex = 0;
+        }
+        if (CommandPalettePlaceholder is not null)
+        {
+            CommandPalettePlaceholder.Visibility = keyword.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
+        }
+    }
+
+    private void OpenCommandPalette()
+    {
+        _paletteOpen = true;
+        CommandPaletteOverlay.Visibility = Visibility.Visible;
+        CommandPaletteSearch.Text = "";
+        RefreshCommandPalette("");
+        CommandPaletteSearch.Focus();
+        Keyboard.Focus(CommandPaletteSearch);
+    }
+
+    private void CloseCommandPalette()
+    {
+        _paletteOpen = false;
+        CommandPaletteOverlay.Visibility = Visibility.Collapsed;
+        CommandPaletteSearch.Text = "";
+    }
+
+    private void RunCommandPaletteSelection()
+    {
+        if (CommandPaletteList.SelectedItem is not CommandPaletteItem item) return;
+        CloseCommandPalette();
+        try { item.Invoke(); }
+        catch (Exception ex) { AppServices.Log("命令面板操作失败：" + ex); }
+    }
+
+    private void CommandPalette_Click(object sender, RoutedEventArgs e)
+    {
+        if (_paletteOpen) CloseCommandPalette();
+        else OpenCommandPalette();
+    }
+
+    private void CommandPaletteSearch_TextChanged(object sender, TextChangedEventArgs e)
+        => RefreshCommandPalette(CommandPaletteSearch.Text);
+
+    private void CommandPaletteOverlay_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
+        => CloseCommandPalette();
+
+    private void CommandPaletteCard_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
+        => e.Handled = true;
+
+    private void CommandPaletteList_MouseDoubleClick(object sender, MouseButtonEventArgs e)
+        => RunCommandPaletteSelection();
 
     protected override void OnClosing(System.ComponentModel.CancelEventArgs e)
     {

@@ -392,6 +392,7 @@ public static class ThemeService
     /// <summary>外观预设：主题 / 强调色 / 面板色调（原野青绿、暮色暖杏、夜幕靛蓝）。</summary>
     private static readonly Dictionary<string, (string Theme, string Accent, Color Tint)> Presets = new(StringComparer.OrdinalIgnoreCase)
     {
+        ["fresh"] = ("light", "pink", Color.FromRgb(0xF2, 0x9A, 0xB4)),
         ["field"] = ("light", "green", Color.FromRgb(0x2F, 0x9E, 0x7A)),
         ["dusk"] = ("light", "orange", Color.FromRgb(0xF0, 0x8A, 0x3C)),
         ["night"] = ("dark", "blue", Color.FromRgb(0x5B, 0x8D, 0xF6)),
@@ -400,6 +401,7 @@ public static class ThemeService
     /// <summary>面板色调：与预设共用 key，手动指定时覆盖预设立场。</summary>
     private static readonly Dictionary<string, Color> PanelTints = new(StringComparer.OrdinalIgnoreCase)
     {
+        ["fresh"] = Color.FromRgb(0xF2, 0x9A, 0xB4),
         ["field"] = Color.FromRgb(0x2F, 0x9E, 0x7A),
         ["dusk"] = Color.FromRgb(0xF0, 0x8A, 0x3C),
         ["night"] = Color.FromRgb(0x5B, 0x8D, 0xF6),
@@ -596,6 +598,7 @@ public static class ThemeService
 
     public static string NormalizePreset(string? preset) => (preset ?? "").Trim().ToLowerInvariant() switch
     {
+        "fresh" => "fresh",
         "field" => "field",
         "dusk" => "dusk",
         "night" => "night",
@@ -623,6 +626,7 @@ public static class ThemeService
 
     public static string PresetLabelOf(string? preset) => NormalizePreset(preset) switch
     {
+        "fresh" => "默认",
         "field" => "原野",
         "dusk" => "暮色",
         "night" => "夜幕",
@@ -632,6 +636,7 @@ public static class ThemeService
     /// <summary>预设对应的主题 / 强调色（none 时返回浅色 + 粉色，仅作兜底）。</summary>
     public static (string Theme, string Accent) PresetThemeAccent(string? preset) => NormalizePreset(preset) switch
     {
+        "fresh" => ("light", "pink"),
         "field" => ("light", "green"),
         "dusk" => ("light", "orange"),
         "night" => ("dark", "blue"),

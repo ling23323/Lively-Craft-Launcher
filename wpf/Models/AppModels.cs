@@ -44,7 +44,7 @@ public sealed class Settings
     /// <summary>界面风格：glass（液态玻璃）/ flat（扁平，不透明卡片）。</summary>
     public string UiStyle { get; set; } = "flat";
     /// <summary>外观预设：none（自定义）/ field（原野）/ dusk（暮色）/ night（夜幕）。</summary>
-    public string AppearancePreset { get; set; } = "none";
+    public string AppearancePreset { get; set; } = "fresh";
     /// <summary>面板色调：空串表示跟随预设 / 主题，可选 field（青绿）/ dusk（暖杏）/ night（靛蓝）。</summary>
     public string PanelColor { get; set; } = "";
     /// <summary>面板不透明度（0.35–1.0，越大越不透明）；液态玻璃下作用于玻璃面板与背景蒙层。</summary>
@@ -160,24 +160,18 @@ public sealed class Settings
     public bool ShowHomeJoin { get; set; } = true;
     public bool ShowHomeMulti { get; set; } = true;
 
-    // ---------- 主页布局（设置 → 外观 → 主页布局） ----------
+    // ---------- 主页（设置 → 外观 → 主页与动效） ----------
     /// <summary>主页问候语；显示为「问候语，账户名」。留空表示主页不显示问候语。</summary>
     public string HomeGreeting { get; set; } = "你好";
-    /// <summary>主页布局：standard（标准双栏）/ compact（紧凑单栏，隐藏右下角卡片）。</summary>
-    public string HomeLayout { get; set; } = "standard";
-    /// <summary>主页模块顺序（卡片 Tag 列表）。</summary>
-    public List<string> HomeModuleOrder { get; set; } = new();
     /// <summary>主页是否显示「当前版本」卡片。</summary>
     public bool HomeShowCurrentInstance { get; set; } = true;
-    /// <summary>主页是否显示「当前版本」卡片里的游戏快捷入口（单人存档 / 服务器列表等）。</summary>
-    public bool HomeShowGameEntries { get; set; } = true;
     /// <summary>主页是否显示「最近打开的单人游戏」卡片。</summary>
     public bool HomeShowRecentSaves { get; set; } = true;
     /// <summary>主页是否显示「最近服务器」卡片。</summary>
     public bool HomeShowRecentServers { get; set; } = true;
-    /// <summary>主页是否显示「启动游戏」卡片（紧凑布局下移到左栏底部）。</summary>
+    /// <summary>主页是否显示 Hero 卡片里的启动按钮。</summary>
     public bool HomeShowLaunchCard { get; set; } = true;
-    /// <summary>主页是否显示右下角的「最近版本」头像卡片。</summary>
+    /// <summary>主页是否显示「最近版本」卡片。</summary>
     public bool HomeShowRecentInstances { get; set; } = true;
 
     // ---------- 界面动画 ----------
@@ -188,16 +182,14 @@ public sealed class Settings
     /// <summary>启动器自更新清单地址（JSON：version / url / sha256 / notes）；留空则不自检更新。</summary>
     public string UpdateManifestUrl { get; set; } = "";
 
-    /// <summary>是否已阅读并同意首次启动的用户协议与免责声明。</summary>
     /// <summary>游戏配置保存时是否自动同步系统语言（默认开启）。</summary>
     public bool SyncGameLanguage { get; set; } = true;
-    /// <summary>全局游戏配置是否同步写入各版本（默认关闭）。</summary>
-    public bool SyncGlobalGameConfig { get; set; } = false;
 
+    /// <summary>是否已阅读并同意首次启动的用户协议与免责声明。</summary>
     public bool AgreementAccepted { get; set; }
 
     // ---------- 功能隐藏 ----------
-    /// <summary>隐藏顶部导航中的某些入口（主页与设置始终显示）。</summary>
+    /// <summary>隐藏侧栏导航中的某些入口（主页与设置始终显示）。</summary>
     public bool HideNavHome { get; set; }
     public bool HideNavJoin { get; set; }
     public bool HideNavInstances { get; set; }

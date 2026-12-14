@@ -260,6 +260,9 @@ public partial class SettingsView : UserControl
             case "view-logs": LogView.Show(); break;
             case "data-dir": _vm.OpenDataDir(); break;
             case "game-dir": _vm.OpenGameDir(); break;
+            // 账户 / 联机设置已从侧栏移到帮助页：卡片里的入口直接打开原来的设置分区。
+            case "account-settings": OpenHiddenSettingsSection("account"); break;
+            case "join-settings": OpenHiddenSettingsSection("join"); break;
         }
     }
 
@@ -269,6 +272,29 @@ public partial class SettingsView : UserControl
     }
 
     private void ClearHelpSearch_Click(object sender, RoutedEventArgs e) => _vm.ClearHelpSearch();
+
+    /* ---------------- 已从设置侧栏移到页内的分区：账户 / 联机 / 游戏日志 / 清理 ---------------- */
+
+    /// <summary>帮助页「账户设置」：打开原来的 account 设置分区（不再出现在设置侧栏顶层）。</summary>
+    private void OpenAccountSettings_Click(object sender, RoutedEventArgs e) => OpenHiddenSettingsSection("account");
+
+    /// <summary>帮助页「联机设置」：打开原来的 join 设置分区（不再出现在设置侧栏顶层）。</summary>
+    private void OpenJoinSettings_Click(object sender, RoutedEventArgs e) => OpenHiddenSettingsSection("join");
+
+    /// <summary>数据页「打开游戏日志」：打开嵌入式工具页的日志分析分区。</summary>
+    private void OpenGameLogsSection_Click(object sender, RoutedEventArgs e) => OpenHiddenSettingsSection("tools");
+
+    /// <summary>数据页「清理缓存」：打开嵌入式工具页的存储与清理分区。</summary>
+    private void OpenCleanupSection_Click(object sender, RoutedEventArgs e) => OpenHiddenSettingsSection("cleanup");
+
+    /// <summary>
+    /// 交给 Shell 走同一条导航路径：账户 / 联机会复用同一个 SettingsView 只切分区，
+    /// 游戏日志 / 清理因 PageOverride=tools 仍打开嵌入式的工具页；旧路由也不会失效。
+    /// </summary>
+    private void OpenHiddenSettingsSection(string key)
+    {
+        if (Window.GetWindow(this)?.DataContext is ShellViewModel shell) shell.OpenSettingsSection(key);
+    }
 
     private void RedetectJava_Click(object sender, RoutedEventArgs e) => _vm.ReloadJava(force: true);
 

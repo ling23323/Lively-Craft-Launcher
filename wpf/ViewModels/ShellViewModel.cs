@@ -11,9 +11,11 @@ public sealed class NavEntry : INotifyPropertyChanged
     private bool _isSelected;
     public string Key { get; init; } = "";
     public string Label { get; init; } = "";
+    /// <summary>侧栏导航图标（Segoe MDL2 Assets 字形）。</summary>
+    public string Glyph { get; init; } = "\uE8B7";
     public List<SubItem> Subs { get; init; } = new();
 
-    /// <summary>顶部导航的选中态（让当前所在栏目高亮，程序化跳转后也正确）。</summary>
+    /// <summary>侧栏导航的选中态（让当前所在栏目高亮，程序化跳转后也正确）。</summary>
     public bool IsSelected
     {
         get => _isSelected;
@@ -34,6 +36,13 @@ public sealed class SubItem : INotifyPropertyChanged
     public string Key { get; init; } = "";
     public string Label { get; init; } = "";
     public string? PageOverride { get; init; }
+
+    /// <summary>
+    /// 不显示在侧栏子菜单里，但仍保留在父栏目的 Subs 中：
+    /// 账户 / 联机 / 游戏日志 / 清理不再占据设置侧栏顶层，改为由「帮助」「数据」页的入口打开，
+    /// 同时保证 LCL_START_PAGE=settings&amp;SUB=account 这类旧路由仍然可用。
+    /// </summary>
+    public bool HiddenInNav { get; init; }
 
     public bool IsSelected
     {
@@ -60,7 +69,7 @@ public sealed class ShellViewModel : INotifyPropertyChanged
     private NavEntry? _returnEntry;
     private SubItem? _returnSub;
 
-    /// <summary>主页 / 版本页打开的「版本设置」页面：不在顶部导航里，页面内部有自己的左侧菜单。</summary>
+    /// <summary>主页 / 版本页打开的「版本设置」页面：不在侧栏导航里，页面内部有自己的左侧菜单。</summary>
     public void OpenInstanceSettings(string? instanceId = null)
     {
         var target = _store.Instances.FirstOrDefault(item => item.Id == instanceId)
@@ -103,20 +112,22 @@ public sealed class ShellViewModel : INotifyPropertyChanged
     }
 
     /// <summary>
-    /// 独立的「下载任务」页面：不在顶部导航里（与工具 / 皮肤 / 版本设置一样是合成页面），
+    /// 独立的「下载任务」页面：不在侧栏导航里（与工具 / 皮肤 / 版本设置一样是合成页面），
     /// 由外部路由 LCL_START_PAGE=download-tasks 打开，列出进行中与已结束的下载 / 安装任务。
     /// </summary>
     private readonly NavEntry _downloadTasksEntry = new()
     {
         Key = "download-tasks",
         Label = "下载任务",
+        Glyph = "\uE896",
     };
 
-    /// <summary>主页入口打开的「游戏」页面组：不在顶部导航里，但保留左侧子菜单。</summary>
+    /// <summary>主页入口打开的「游戏」页面组：不在侧栏导航里，但保留侧栏子菜单。</summary>
     private readonly NavEntry _gameEntry = new()
     {
         Key = "games",
         Label = "游戏",
+        Glyph = "\uE7FC",
         Subs =
         {
             new SubItem { Key = "saves", Label = "单人存档" },
@@ -134,13 +145,13 @@ public sealed class ShellViewModel : INotifyPropertyChanged
         var settings = store.Settings;
         NavItems.Add(new NavEntry
         {
-            Key = "home", Label = "主页",
+            Key = "home", Label = "主页", Glyph = "\uE80F",
         });
         if (!settings.HideNavInstances)
         {
             NavItems.Add(new NavEntry
             {
-                Key = "instances", Label = "游戏",
+                Key = "instances", Label = "游戏", Glyph = "\uE7FC",
                 Subs =
                 {
                     new SubItem { Key = "all", Label = "全部版本" },
@@ -153,7 +164,7 @@ public sealed class ShellViewModel : INotifyPropertyChanged
         {
             NavItems.Add(new NavEntry
             {
-                Key = "download", Label = "下载",
+                Key = "download", Label = "下载", Glyph = "\uE896",
                 Subs =
                 {
                     new SubItem { Key = "vanilla", Label = "原版" },
@@ -169,16 +180,16 @@ public sealed class ShellViewModel : INotifyPropertyChanged
         {
             NavItems.Add(new NavEntry
             {
-                Key = "accounts", Label = "账户",
+                Key = "accounts", Label = "账户", Glyph = "\uE77B",
             });
         }
         NavItems.Add(new NavEntry
         {
-            Key = "join", Label = "联机",
+            Key = "join", Label = "联机", Glyph = "\uE774",
         });
         NavItems.Add(new NavEntry
         {
-            Key = "settings", Label = "设置",
+            Key = "settings", Label = "设置", Glyph = "\uE713",
             Subs =
             {
                 new SubItem { Key = "launch", Label = "启动" },
@@ -186,11 +197,13 @@ public sealed class ShellViewModel : INotifyPropertyChanged
                 new SubItem { Key = "download", Label = "下载" },
                     // 之前漏了入口，导致该分区永远无法打开、CurseForge 也就无法配置。
                     new SubItem { Key = "appearance", Label = "外观" },
-                new SubItem { Key = "account", Label = "账户" },
-                new SubItem { Key = "join", Label = "联机" },
-                new SubItem { Key = "tools", Label = "游戏日志", PageOverride = "tools" },
+                // 账户 / 联机 / 游戏日志 / 清理：不再放在设置侧栏顶层（HiddenInNav），
+                // 分别从「帮助」页的账户 / 联机入口与「数据」页的日志 / 清理按钮进入。
+                new SubItem { Key = "account", Label = "账户", HiddenInNav = true },
+                new SubItem { Key = "join", Label = "联机", HiddenInNav = true },
+                new SubItem { Key = "tools", Label = "游戏日志", PageOverride = "tools", HiddenInNav = true },
                 new SubItem { Key = "data", Label = "数据" },
-                new SubItem { Key = "cleanup", Label = "清理", PageOverride = "tools" },
+                new SubItem { Key = "cleanup", Label = "清理", PageOverride = "tools", HiddenInNav = true },
                 new SubItem { Key = "help", Label = "帮助" },
                 new SubItem { Key = "about", Label = "关于" },
             },
@@ -216,10 +229,31 @@ public sealed class ShellViewModel : INotifyPropertyChanged
         Navigate(settings, target);
     }
 
-    /// <summary>打开独立的「下载任务」页面（不在顶部导航里；LCL_START_PAGE=download-tasks 打开）。</summary>
+    /// <summary>打开独立的「下载任务」页面（不在侧栏导航里；LCL_START_PAGE=download-tasks 打开）。</summary>
     public void OpenDownloadTasks() => Navigate(_downloadTasksEntry);
 
-    /// <summary>该游戏页面是否在设置里被隐藏（主页入口与左侧子菜单都据此过滤）。</summary>
+    /// <summary>
+    /// 打开已从设置侧栏移除的设置分区（账户 / 联机 / 游戏日志 / 清理）。
+    /// 这些子页仍保留在 settings.Subs 里（只是 HiddenInNav），因此页内入口与旧路由共用同一条导航路径；
+    /// 「游戏日志」「清理」的 PageOverride 是 tools，会照旧打开嵌入式工具页。
+    /// </summary>
+    public void OpenSettingsSection(string key)
+    {
+        var settings = NavItems.FirstOrDefault(entry => entry.Key == "settings");
+        if (settings is null) return;
+        var sub = settings.Subs.FirstOrDefault(item => string.Equals(item.Key, key, StringComparison.Ordinal));
+        if (sub is null) return;
+        Navigate(settings, sub);
+    }
+
+    /// <summary>侧栏账户卡：打开账户页。</summary>
+    public void OpenAccounts()
+    {
+        var entry = NavItems.FirstOrDefault(item => item.Key == "accounts");
+        if (entry is not null) Navigate(entry);
+    }
+
+    /// <summary>该游戏页面是否在设置里被隐藏（主页入口与侧栏子菜单都据此过滤）。</summary>
     public bool IsGamePageVisible(string sub) => sub switch
     {
         "saves" => _store.Settings.ShowHomeSaves,
@@ -258,6 +292,7 @@ public sealed class ShellViewModel : INotifyPropertyChanged
             _currentSub = value;
             OnPropertyChanged();
             OnPropertyChanged(nameof(Crumb));
+            OnPropertyChanged(nameof(CrumbSuffix));
             OnPropertyChanged(nameof(PageTitle));
         OnPropertyChanged(nameof(IsDownloadPage));
         }
@@ -271,10 +306,20 @@ public sealed class ShellViewModel : INotifyPropertyChanged
     public bool IsDownloadPage => string.Equals(Current?.Key, "download", StringComparison.OrdinalIgnoreCase);
 
     public string Crumb => CurrentSub?.Label ?? "";
+    public string CrumbSuffix => string.IsNullOrWhiteSpace(Crumb) ? "" : " / " + Crumb;
 
     public string InstanceName => _store.ActiveInstance?.Name ?? "未选择版本";
     public string InstanceMeta => _store.ActiveInstance is { } inst ? $"{inst.Version} · {inst.Loader}" : "去创建一个版本";
     public string AccountName => _store.ActiveAccount?.Name ?? "未添加账户";
+    /// <summary>侧栏账户卡的头像占位字母。</summary>
+    public string AccountInitial
+    {
+        get
+        {
+            var name = (_store.ActiveAccount?.Name ?? "").Trim();
+            return name.Length > 0 ? name[..1].ToUpperInvariant() : "?";
+        }
+    }
     public string AccountType => _store.ActiveAccount?.Type switch
     {
         "microsoft" => "微软账户",
@@ -303,7 +348,8 @@ public sealed class ShellViewModel : INotifyPropertyChanged
         Current = entry;
         foreach (var item in NavItems) item.IsSelected = ReferenceEquals(item, entry);
         SubItems.Clear();
-        foreach (var item in visibleSubs) SubItems.Add(item);
+        // 隐藏的子页（账户 / 联机 / 游戏日志 / 清理）不进入侧栏子菜单，但仍可被选为导航目标。
+        foreach (var item in visibleSubs.Where(item => !item.HiddenInNav)) SubItems.Add(item);
         foreach (var item in visibleSubs) item.IsSelected = ReferenceEquals(item, target);
         CurrentSub = target;
         _currentPageKey = pageIdentity;
@@ -379,6 +425,7 @@ public sealed class ShellViewModel : INotifyPropertyChanged
         OnPropertyChanged(nameof(InstanceName));
         OnPropertyChanged(nameof(InstanceMeta));
         OnPropertyChanged(nameof(AccountName));
+        OnPropertyChanged(nameof(AccountInitial));
         OnPropertyChanged(nameof(AccountType));
     }
 

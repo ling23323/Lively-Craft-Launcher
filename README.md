@@ -14,7 +14,7 @@
 wpf/
   LivelyCraft.csproj      net10.0-windows，UseWPF，版本号在 <Version> 中维护
   App.xaml(.cs)           应用入口、主题初始化、无界面自检（LCL_SELFTEST）
-  MainWindow.xaml(.cs)    无边框窗口、顶部导航、子菜单、动态状态栏、拖拽导入
+  MainWindow.xaml(.cs)    无边框窗口、左侧导航、页面子菜单、命令面板、动态状态栏、拖拽导入
   Themes/                 Light / Dark 调色板 + Styles.xaml（卡片、按钮、输入框、下拉框）
   Controls/               SkinPreview（2D 皮肤预览）
   Models/                 Settings / Instance / Account / ServerEntry / CrashReport / VersionSummary …
@@ -89,8 +89,10 @@ powershell -ExecutionPolicy Bypass -File scripts\run-checks.ps1
 - 状态栏动态显示检测到的 Java 与真实版本号。
 
 ### 游戏与联机
-- 顶部导航：主页 / 实例 / 下载 / 账户 / 设置；主页提供 单人存档 / 服务器列表 / 联机 / 多开 入口（可在 设置 → 外观 → 主页入口 隐藏），右下角「启动游戏」卡片可直接选择要启动的实例 / 版本，
-  点击「最近实例」会直接启动对应游戏。
+- 主布局：左侧竖向导航（主页 / 游戏 / 下载 / 账户 / 联机 / 设置）+ 内容区；当前页面的子菜单在侧栏内展开。
+- 主页：Hero 卡片显示当前版本、Java / 游戏目录、启动与版本设置；下方统计条（总时长 / 本周 / 启动次数 / 版本数）和最近存档 / 服务器 / 版本三列卡片。主页模块可在 设置 → 外观 → 主页与动效 隐藏。
+- 版本页：按「可安装 Mod / 常规版本 / 错误的版本」分组的卡片网格，支持启动、收藏、目录、修复、删除、右键菜单、批量多选与详情面板；窄窗口自动收起详情列。
+- 命令面板：`Ctrl+K`（或标题栏「⌕ 搜索」）快速跳转页面、设置分区或刷新当前页；`↑ ↓` 选择、`Enter` 打开、`Esc` 关闭。
 - 单人存档：**扫描所有版本 / 实例的存档**（含游戏根目录），显示所属实例，支持进入 / 隐藏 / 取消隐藏 /
   **备份 zip / 导入 zip / 删除 / 打开目录 / 大小统计**。
 - 局域网世界扫描（SLP 广播）并一键加入；联机地址直连。
@@ -231,4 +233,3 @@ powershell -ExecutionPolicy Bypass -File scripts\run-checks.ps1
 - 0.94.0 起服务端托管相关代码已从仓库彻底移除（仅保留服务器列表 / 联机 / 服务器状态查询）。
 - 本启动器是独立第三方程序，**非 Minecraft 官方产品**，与 Mojang / Microsoft 无隶属或背书关系；
   请使用合法的 Minecraft: Java Edition 副本。
-

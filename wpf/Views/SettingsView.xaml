@@ -787,10 +787,21 @@
                             <TextBlock Style="{StaticResource CardDesc}"
                                        Text="一键更换整套配色：内置预设会一起切换主题、强调色与面板色调；也可以把当前外观存成自定义预设。" />
                             <TextBlock Style="{StaticResource RowHint}"
-                                       Text="原野偏清透青绿，暮色偏暖橙，夜幕是深色蓝调；手动改主题 / 强调色 / 面板色后会回到「自定义」。" />
+                                       Text="默认是浅色 + 粉色，贴合启动器图标；原野偏清透青绿，暮色偏暖橙，夜幕是深色蓝调。手动改主题 / 强调色 / 面板色后会回到「自定义」。" />
 
                             <WrapPanel Margin="0,12,0,0">
 
+                                <RadioButton Style="{StaticResource PresetCard}" GroupName="AppearancePreset"
+                                             Content="默认" ToolTip="浅色主题 + 粉色强调 + 清透粉白面板（跟随启动器图标）"
+                                             IsChecked="{Binding PresetFresh, Mode=TwoWay}" Margin="0,0,10,10">
+                                    <RadioButton.Tag>
+                                        <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
+                                            <GradientStop Color="#FFF3F6" Offset="0" />
+                                            <GradientStop Color="#F6B3C6" Offset="0.55" />
+                                            <GradientStop Color="#EF5F86" Offset="1" />
+                                        </LinearGradientBrush>
+                                    </RadioButton.Tag>
+                                </RadioButton>
                                 <RadioButton Style="{StaticResource PresetCard}" GroupName="AppearancePreset"
                                              Content="原野" ToolTip="浅色主题 + 绿色强调 + 青绿面板"
                                              IsChecked="{Binding PresetField, Mode=TwoWay}" Margin="0,0,10,10">
@@ -1165,7 +1176,7 @@
                                 <StackPanel>
                                     <TextBlock Text="主页与动效" Style="{StaticResource CardTitle}" />
                                     <TextBlock Style="{StaticResource CardDesc}"
-                                               Text="主页问候语、入口与模块、顶部导航和界面动画；导航入口隐藏后需重启启动器生效。" />
+                                               Text="主页问候语、入口与模块、侧栏导航和界面动画；导航入口隐藏后需重启启动器生效。" />
                                 </StackPanel>
                                 <Button x:Name="AppearanceAdvancedToggle" Grid.Column="1" Content="展开"
                                         Style="{StaticResource MoreToggleButton}" VerticalAlignment="Top"
@@ -1194,8 +1205,8 @@
                                     </StackPanel>
                                 </Grid>
 
-                                <TextBlock Text="主页入口" Style="{StaticResource CardSubTitle}" />
-                                <TextBlock Style="{StaticResource RowHint}" Text="关掉的入口不会出现在主页入口区。" />
+                                <TextBlock Text="游戏页入口" Style="{StaticResource CardSubTitle}" />
+                                <TextBlock Style="{StaticResource RowHint}" Text="关掉的入口不会出现在侧栏「游戏」子菜单与主页相关卡片中。" />
 
                                 <Grid Margin="0,12,0,0">
                                     <Grid.ColumnDefinitions>
@@ -1247,20 +1258,6 @@
                                         <ColumnDefinition Width="*" />
                                     </Grid.ColumnDefinitions>
                                     <StackPanel>
-                                        <TextBlock Text="游戏快捷入口" Style="{StaticResource BodyText}" Foreground="{DynamicResource TextBrush}" />
-                                        <TextBlock Text="当前版本卡片里的单人存档 / 服务器列表等快捷入口"
-                                                   Style="{StaticResource RowHint}" />
-                                    </StackPanel>
-                                    <ToggleButton Grid.Column="1" Style="{StaticResource Switch}" HorizontalAlignment="Left"
-                                                  IsChecked="{Binding HomeShowGameEntries, Mode=TwoWay}" />
-                                </Grid>
-
-                                <Grid Margin="0,12,0,0">
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="200" />
-                                        <ColumnDefinition Width="*" />
-                                    </Grid.ColumnDefinitions>
-                                    <StackPanel>
                                         <TextBlock Text="最近单人游戏" Style="{StaticResource BodyText}" Foreground="{DynamicResource TextBrush}" />
                                         <TextBlock Text="「最近打开的单人游戏」卡片" Style="{StaticResource RowHint}" />
                                     </StackPanel>
@@ -1288,7 +1285,7 @@
                                     </Grid.ColumnDefinitions>
                                     <StackPanel>
                                         <TextBlock Text="启动游戏" Style="{StaticResource BodyText}" Foreground="{DynamicResource TextBrush}" />
-                                        <TextBlock Text="启动卡片；紧凑布局下会移到左栏底部" Style="{StaticResource RowHint}" />
+                                        <TextBlock Text="主页 Hero 卡片里的启动按钮" Style="{StaticResource RowHint}" />
                                     </StackPanel>
                                     <ToggleButton Grid.Column="1" Style="{StaticResource Switch}" HorizontalAlignment="Left"
                                                   IsChecked="{Binding HomeShowLaunchCard, Mode=TwoWay}" />
@@ -1307,9 +1304,9 @@
                                                   IsChecked="{Binding HomeShowRecentInstances, Mode=TwoWay}" />
                                 </Grid>
 
-                                <TextBlock Text="顶部导航" Style="{StaticResource CardSubTitle}" />
+                                <TextBlock Text="侧栏导航" Style="{StaticResource CardSubTitle}" />
                                 <TextBlock Style="{StaticResource RowHint}"
-                                           Text="不需要的功能可以隐藏顶部导航入口，让界面更清爽；「主页」与「设置」始终保留。隐藏后需重启启动器生效（或重新打开页面）。" />
+                                           Text="不需要的功能可以隐藏侧栏导航入口，让界面更清爽；「主页」与「设置」始终保留。隐藏后需重启启动器生效（或重新打开页面）。" />
 
                                 <Grid Margin="0,12,0,0">
                                     <Grid.ColumnDefinitions>
@@ -1334,7 +1331,7 @@
                                     </Grid.ColumnDefinitions>
                                     <StackPanel>
                                         <TextBlock Text="隐藏「游戏」入口" Style="{StaticResource BodyText}" Foreground="{DynamicResource TextBrush}" />
-                                        <TextBlock Text="顶部导航不再显示游戏页" Style="{StaticResource RowHint}" />
+                                        <TextBlock Text="侧栏导航不再显示游戏页" Style="{StaticResource RowHint}" />
                                     </StackPanel>
                                     <ToggleButton Grid.Column="1" Style="{StaticResource Switch}" HorizontalAlignment="Left"
                                                   IsChecked="{Binding HideNavInstances, Mode=TwoWay}" />
@@ -1346,7 +1343,7 @@
                                     </Grid.ColumnDefinitions>
                                     <StackPanel>
                                         <TextBlock Text="隐藏「下载」入口" Style="{StaticResource BodyText}" Foreground="{DynamicResource TextBrush}" />
-                                        <TextBlock Text="顶部导航不再显示下载页" Style="{StaticResource RowHint}" />
+                                        <TextBlock Text="侧栏导航不再显示下载页" Style="{StaticResource RowHint}" />
                                     </StackPanel>
                                     <ToggleButton Grid.Column="1" Style="{StaticResource Switch}" HorizontalAlignment="Left"
                                                   IsChecked="{Binding HideNavDownload, Mode=TwoWay}" />
@@ -1358,7 +1355,7 @@
                                     </Grid.ColumnDefinitions>
                                     <StackPanel>
                                         <TextBlock Text="隐藏「账户」入口" Style="{StaticResource BodyText}" Foreground="{DynamicResource TextBrush}" />
-                                        <TextBlock Text="顶部导航不再显示账户页" Style="{StaticResource RowHint}" />
+                                        <TextBlock Text="侧栏导航不再显示账户页" Style="{StaticResource RowHint}" />
                                     </StackPanel>
                                     <ToggleButton Grid.Column="1" Style="{StaticResource Switch}" HorizontalAlignment="Left"
                                                   IsChecked="{Binding HideNavAccounts, Mode=TwoWay}" />
@@ -1487,6 +1484,25 @@
                                        Text="备份包含 launcher.json 与 auth.json；令牌仅在同一 Windows 用户下可用。导入会覆盖当前配置并重启启动器。" />
                         </StackPanel>
                     </Border>
+
+                    <!-- 游戏日志 / 清理：从设置侧栏移到数据页，功能仍由嵌入的工具页提供 -->
+                    <Border Style="{StaticResource Card}" Padding="20" Margin="0,14,0,0">
+                        <StackPanel>
+                            <TextBlock Text="游戏日志与清理" Style="{StaticResource CardTitle}" />
+                            <TextBlock Style="{StaticResource CardDesc}"
+                                       Text="查看日志分析 / 日志分享，或清理启动器缓存、旧日志与下载残片。" />
+                            <StackPanel Orientation="Horizontal" Margin="0,14,0,0">
+                                <Button Content="打开游戏日志" Style="{StaticResource SecondaryButton}" Height="34" Width="124"
+                                        Click="OpenGameLogsSection_Click"
+                                        ToolTip="打开日志分析与日志分享分区" />
+                                <Button Content="清理缓存" Style="{StaticResource SecondaryButton}" Height="34" Width="104"
+                                        Margin="8,0,0,0" Click="OpenCleanupSection_Click"
+                                        ToolTip="只清理启动器缓存、日志与下载残片，不碰存档 / 模组 / 备份" />
+                            </StackPanel>
+                            <TextBlock Style="{StaticResource RowHint}" Margin="0,8,0,0" TextWrapping="Wrap"
+                                       Text="清理不会删除存档、模组、资源包、光影和备份，也不进回收站。" />
+                        </StackPanel>
+                    </Border>
                 </StackPanel>
 
                 <!-- ===== 帮助 ===== -->
@@ -1507,6 +1523,19 @@
                             </StackPanel>
                             <TextBlock Text="启动、安装、账户、崩溃排查、联机与数据备份的常见问题都在这里；输入关键词可以过滤下面的帮助卡片，需要更详细的资料可以打开卡片里的官方 / 社区文档。"
                                        Style="{StaticResource MutedText}" Margin="0,10,0,0" TextWrapping="Wrap" />
+
+                            <!-- 设置入口：账户 / 联机已从设置侧栏移到帮助页，这里保留两个直达入口 -->
+                            <TextBlock Text="设置入口" Style="{StaticResource EyebrowText}" Margin="0,16,0,0" />
+                            <TextBlock Style="{StaticResource RowHint}" TextWrapping="Wrap"
+                                       Text="「账户」「联机」设置不再占用设置侧栏，从这里直接打开原来的分区。" />
+                            <WrapPanel Margin="0,8,0,0">
+                                <Button Content="账户设置" Style="{StaticResource HelpQuickButton}"
+                                        Click="OpenAccountSettings_Click"
+                                        ToolTip="打开设置 → 账户分区" />
+                                <Button Content="联机设置" Style="{StaticResource HelpQuickButton}"
+                                        Click="OpenJoinSettings_Click"
+                                        ToolTip="打开设置 → 联机分区" />
+                            </WrapPanel>
 
                             <!-- 搜索框：标题 / 正文 / 链接文字都参与过滤 -->
                             <Grid Margin="0,14,0,0">

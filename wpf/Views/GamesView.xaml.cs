@@ -9,6 +9,7 @@ using System.Net.Sockets;
 using System.Text.RegularExpressions;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Data;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
@@ -23,6 +24,8 @@ public partial class GamesView : UserControl
     private readonly Store _store;
     private readonly string _sub;
     private readonly ObservableCollection<SaveItem> _saves = new();
+    /// <summary>存档列表的默认视图：挂一条「所属版本」分组描述，界面按版本分组显示（组标题见 GroupStyle.HeaderTemplate）。</summary>
+    private readonly ICollectionView _savesView;
     private readonly ObservableCollection<BackupItem> _backups = new();
     private readonly ObservableCollection<AccountItem> _accountItems = new();
     private readonly ObservableCollection<ScreenshotItem> _screenshots = new();
@@ -142,7 +145,10 @@ public partial class GamesView : UserControl
             };
         }
 
-        SavesList.ItemsSource = _saves;
+        // 存档按「所属版本」分组：视图只建一次，重新扫描（_saves 清空重填）后会自动重新分组
+        _savesView = CollectionViewSource.GetDefaultView(_saves);
+        _savesView.GroupDescriptions.Add(new PropertyGroupDescription(nameof(SaveItem.Group)));
+        SavesList.ItemsSource = _savesView;
         BackupsList.ItemsSource = _backups;
         ScreenshotsList.ItemsSource = _screenshots;
         LoadSaves();
@@ -195,7 +201,8 @@ public partial class GamesView : UserControl
 
     /// <summary>
     /// 扫描所有版本（以及游戏根目录）的 saves 文件夹：有效存档 = 含 level.dat 的目录，
-    /// 同一完整路径只显示一次；勾选「显示已隐藏」时才会加入被隐藏的存档。
+    /// 同一完整路径只显示一次（同一存档目录同时属于多个版本时只出现在第一个分组里）；
+    /// 每个存档带所属版本的分组键，界面按「版本」分组显示；勾选「显示已隐藏」时才会加入被隐藏的存档。
     /// </summary>
     private void LoadSaves()
     {
@@ -207,17 +214,29 @@ public partial class GamesView : UserControl
         var total = 0;
         var hidden = 0;
 
-        // 未开启版本隔离的版本会把存档写进游戏根目录，先扫这里
-        ScanSavesDir(Path.Combine(rootDir, "saves"), "游戏根目录", null, showHidden, seen, ref total, ref hidden);
+        // 未开启版本隔离的版本会把存档写进游戏根目录，先扫这里（单独一个「游戏根目录」分组）
+        ScanSavesDir(Path.Combine(rootDir, "saves"), new SaveGroup("", "游戏根目录"), null, showHidden, seen, ref total, ref hidden);
 
         foreach (var instance in _store.Instances)
         {
             var instanceDir = PageUi.InstanceDir(_store, instance);
             if (SameDirectory(instanceDir, rootDir)) continue;
             var name = string.IsNullOrWhiteSpace(instance.Name) ? "未命名版本" : instance.Name;
-            var version = string.IsNullOrWhiteSpace(instance.Version) ? "" : $" · {instance.Version}";
-            var label = $"{name}{version} · {PageUi.LoaderLabel(instance.Loader)}";
-            ScanSavesDir(Path.Combine(instanceDir, "saves"), label, instance, showHidden, seen, ref total, ref hidden);
+            // 分组标题尽量简洁：名称已带版本 / 加载器时不再重复拼接。
+            var label = name;
+            if (!string.IsNullOrWhiteSpace(instance.Version)
+                && !name.Contains(instance.Version, StringComparison.OrdinalIgnoreCase))
+            {
+                label += " · " + instance.Version;
+            }
+            var loaderLabel = PageUi.LoaderLabel(instance.Loader);
+            if (!string.IsNullOrWhiteSpace(loaderLabel)
+                && !name.Contains(loaderLabel, StringComparison.OrdinalIgnoreCase))
+            {
+                label += " · " + loaderLabel;
+            }
+            // 每个版本（saves 目录）一个分组键，分组标题就是版本名
+            ScanSavesDir(Path.Combine(instanceDir, "saves"), new SaveGroup(instance.Id, label), instance, showHidden, seen, ref total, ref hidden);
         }
 
         SavesSummary.Text = _savesScanError is not null
@@ -237,7 +256,7 @@ public partial class GamesView : UserControl
     }
 
     /// <summary>扫描单个 saves 目录并把存档加入列表；读不了时记录错误后继续扫描其它版本。</summary>
-    private void ScanSavesDir(string savesDir, string label, Instance? instance, bool showHidden,
+    private void ScanSavesDir(string savesDir, SaveGroup group, Instance? instance, bool showHidden,
         HashSet<string> seen, ref int total, ref int hidden)
     {
         try
@@ -264,7 +283,8 @@ public partial class GamesView : UserControl
                     Name = name,
                     Path = fullPath,
                     Instance = instance,
-                    InstanceName = label,
+                    Group = group,
+                    InstanceName = group.Title,
                     IsHidden = isHidden,
                     IsFavorite = isFavorite,
                     Time = info.LastWriteTime,
@@ -1916,6 +1936,25 @@ private async void MultiLaunch_Click(object sender, RoutedEventArgs e)
         public DateTime Time { get; init; }
     }
 
+    /// <summary>
+    /// 存档分组键：按「存档所属版本（实例）」分组，同一个版本的 saves 目录共用一个键对象，
+    /// 分组标题就是 <see cref="Title"/>（版本名，例如「26.3-Fabric · 0.20.1 · Fabric」）。
+    /// </summary>
+    public sealed class SaveGroup
+    {
+        public SaveGroup(string instanceId, string title)
+        {
+            InstanceId = instanceId;
+            Title = title;
+        }
+
+        /// <summary>所属版本的 Id；游戏根目录为空字符串。</summary>
+        public string InstanceId { get; }
+
+        /// <summary>分组标题（版本名）。</summary>
+        public string Title { get; }
+    }
+
     public sealed class SaveItem : INotifyPropertyChanged
     {
         private string _sizeText = "";
@@ -1931,6 +1970,9 @@ private async void MultiLaunch_Click(object sender, RoutedEventArgs e)
 
         /// <summary>归属版本；游戏根目录存档为 null。</summary>
         public Instance? Instance { get; init; }
+
+        /// <summary>分组键：同一版本 saves 目录下的存档共用同一个键对象，界面按它分组。</summary>
+        public SaveGroup Group { get; init; } = new("", "游戏根目录");
 
         /// <summary>是否已被隐藏。切换后整表重载，因此用只读计算属性提供按钮文案即可。</summary>
         private bool _isFavorite;

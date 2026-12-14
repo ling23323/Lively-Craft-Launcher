@@ -8,7 +8,7 @@
         <vm:NotBoolToVisibilityConverter x:Key="NotBoolToVisibility" />
         <Style TargetType="ScrollBar" BasedOn="{StaticResource ThinScrollBar}" />
 
-        <!-- 页内分段按钮（账户 / 皮肤）：只切换页面内显示区域，不参与顶部导航分组 -->
+        <!-- 页内分段按钮（账户 / 皮肤）：只切换页面内显示区域，不参与侧栏导航分组 -->
         <Style x:Key="PageTabButton" TargetType="RadioButton" BasedOn="{StaticResource SegmentButton}">
             <Setter Property="Height" Value="30" />
             <Setter Property="Padding" Value="16,0" />

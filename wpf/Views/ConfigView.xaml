@@ -90,7 +90,7 @@
         <Grid>
             <StackPanel VerticalAlignment="Center">
                 <TextBlock Text="游戏配置" Style="{StaticResource H1Text}" />
-                <TextBlock Text="选择要编辑的版本或游戏根目录，调整视场角、灵敏度、渲染距离与按键绑定，写入 options.txt。"
+                <TextBlock Text="选择要编辑的版本或游戏根目录，调整视场角、灵敏度、渲染距离与按键绑定，写入 options.txt；编辑某个版本时可以一键同步到全局默认。"
                            Style="{StaticResource BodyText}" Margin="0,6,0,0" />
             </StackPanel>
             <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
@@ -156,19 +156,22 @@
                                            Margin="0,4,0,0" TextTrimming="CharacterEllipsis" ToolTip="{Binding OptionsPath}" />
                             </StackPanel>
                         </Grid>
+                        <!-- 编辑某个具体版本时：把当前版本的值写回游戏根目录的全局默认（不碰该版本自己的文件） -->
                         <Grid Margin="0,12,0,0"
-                              Visibility="{Binding IsGlobalTarget, Converter={StaticResource BoolToVisibility}}">
+                              Visibility="{Binding IsGlobalTarget, Converter={StaticResource NotBoolToVisibility}}">
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="200" />
                                 <ColumnDefinition Width="*" />
                             </Grid.ColumnDefinitions>
                             <StackPanel>
-                                <TextBlock Text="同步到所有版本" Style="{StaticResource BodyText}" Foreground="{DynamicResource TextBrush}" />
-                                <TextBlock Text="默认关闭：只改全局默认配置；开启后保存时同时写入各版本 options.txt"
+                                <TextBlock Text="同步到全局默认" Style="{StaticResource BodyText}" Foreground="{DynamicResource TextBrush}" />
+                                <TextBlock Text="把当前版本正在编辑的值写回游戏根目录的 options.txt；不会修改该版本自己的文件"
                                            Style="{StaticResource CaptionText}" Margin="0,3,0,0" TextWrapping="Wrap" />
                             </StackPanel>
-                            <ToggleButton Grid.Column="1" Style="{StaticResource Switch}" HorizontalAlignment="Left"
-                                          VerticalAlignment="Center" IsChecked="{Binding SyncToVersions, Mode=TwoWay}" />
+                            <Button Grid.Column="1" Content="同步到全局默认" Style="{StaticResource SecondaryButton}"
+                                    Height="34" Width="132" HorizontalAlignment="Left" VerticalAlignment="Center"
+                                    Click="SyncToGlobal_Click"
+                                    ToolTip="把当前编辑的目标写回游戏根目录（全局默认）的 options.txt" />
                         </Grid>
                     </StackPanel>
                 </Border>
@@ -328,7 +331,7 @@
                         <Grid>
                             <StackPanel>
                                 <TextBlock Text="按键绑定" Style="{StaticResource H2Text}" />
-                                <TextBlock Text="点击按键格后按下要绑定的键（Esc 取消），鼠标左右键也可绑定。"
+                                <TextBlock Text="点击按键格后按下要绑定的键（Esc 取消），鼠标键也可绑定；输入框显示友好的按键名（如 W、Shift、鼠标左键）。"
                                            Style="{StaticResource MutedText}" Margin="0,4,0,0" TextWrapping="Wrap" />
                                 <TextBlock x:Name="KeyCaptureHint" Visibility="Collapsed" FontSize="12"
                                            Foreground="{DynamicResource AccentTextBrush}" Margin="0,6,0,0"
@@ -355,8 +358,8 @@
                                         <TextBlock Text="{Binding Label}" Style="{StaticResource BodyText}"
                                                    Foreground="{DynamicResource TextBrush}" VerticalAlignment="Center" />
                                         <TextBox Grid.Column="1" Style="{StaticResource GlassTextBox}" Height="30"
-                                                 Text="{Binding Value, Mode=TwoWay, UpdateSourceTrigger=LostFocus}"
-                                                 ToolTip="点击后按下要绑定的键；Esc 取消。鼠标左 / 右 / 中键也可绑定。"
+                                                 Text="{Binding DisplayValue, Mode=TwoWay, UpdateSourceTrigger=LostFocus}"
+                                                 ToolTip="点击后按下要绑定的键；Esc 取消。鼠标左 / 右 / 中键也可绑定，也可以直接输入按键名。"
                                                  PreviewKeyDown="KeyBinding_PreviewKeyDown"
                                                  PreviewMouseDown="KeyBinding_PreviewMouseDown"
                                                  GotKeyboardFocus="KeyBinding_GotKeyboardFocus"

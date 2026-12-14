@@ -77,38 +77,73 @@
             </Style.Triggers>
         </Style>
 
+        <!-- ===== 实例卡片网格 ===== -->
+        <!--
+            卡片容器：圆角 14 的玻璃卡（Panel 底 + GlassBorder 描边，悬停提亮到 PanelStrong + LineStrong 描边），
+            选中用 AccentSoft 底 + Accent 描边。固定 275×196，由 WrapPanel 自动换行；
+            右侧详情面板占 310，窗口约 1600 宽时一行 3 张卡，窄窗口自动减列。
+        -->
+        <Style x:Key="InstanceCardItem" TargetType="ListBoxItem">
+            <Setter Property="Width" Value="275" />
+            <Setter Property="Height" Value="196" />
+            <Setter Property="Margin" Value="0,0,8,12" />
+            <Setter Property="Padding" Value="0" />
+            <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+            <Setter Property="VerticalContentAlignment" Value="Stretch" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+            <Setter Property="SnapsToDevicePixels" Value="True" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ListBoxItem">
+                        <Border x:Name="bd" CornerRadius="14" BorderThickness="1" Padding="14,12"
+                                Background="{DynamicResource PanelBrush}"
+                                BorderBrush="{DynamicResource GlassBorderBrush}">
+                            <ContentPresenter />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="bd" Property="Background" Value="{DynamicResource PanelStrongBrush}" />
+                                <Setter TargetName="bd" Property="BorderBrush" Value="{DynamicResource LineStrongBrush}" />
+                            </Trigger>
+                            <Trigger Property="IsSelected" Value="True">
+                                <Setter TargetName="bd" Property="Background" Value="{DynamicResource AccentSoftBrush}" />
+                                <Setter TargetName="bd" Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- 卡片右上角的收藏星标：已收藏用强调色，未收藏用淡色 -->
+        <Style x:Key="CardStarButton" TargetType="Button" BasedOn="{StaticResource GhostButton}">
+            <Setter Property="Width" Value="28" />
+            <Setter Property="Height" Value="28" />
+            <Setter Property="Padding" Value="0" />
+            <Setter Property="FontSize" Value="15" />
+            <Setter Property="Foreground" Value="{DynamicResource FaintBrush}" />
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding Favorite}" Value="True">
+                    <Setter Property="Foreground" Value="{DynamicResource AccentTextBrush}" />
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
+
+        <!-- 卡片底部的小操作按钮（打开目录 / 修复 / 删除） -->
+        <Style x:Key="CardActionGhost" TargetType="Button" BasedOn="{StaticResource GhostButton}">
+            <Setter Property="Height" Value="28" />
+            <Setter Property="Padding" Value="8,0" />
+            <Setter Property="FontSize" Value="11.5" />
+            <Setter Property="Margin" Value="4,0,0,0" />
+        </Style>
+
         <Style x:Key="InstanceList" TargetType="ListBox">
             <Setter Property="Background" Value="Transparent" />
             <Setter Property="BorderThickness" Value="0" />
+            <Setter Property="Padding" Value="0" />
             <Setter Property="ScrollViewer.HorizontalScrollBarVisibility" Value="Disabled" />
-            <Setter Property="ItemContainerStyle">
-                <Setter.Value>
-                    <Style TargetType="ListBoxItem">
-                        <Setter Property="Margin" Value="0,0,0,6" />
-                        <Setter Property="Padding" Value="0" />
-                        <Setter Property="HorizontalContentAlignment" Value="Stretch" />
-                        <Setter Property="Template">
-                            <Setter.Value>
-                                <ControlTemplate TargetType="ListBoxItem">
-                                    <Border x:Name="bd" CornerRadius="13" Background="Transparent"
-                                            BorderBrush="Transparent" BorderThickness="1" Padding="12,10">
-                                        <ContentPresenter />
-                                    </Border>
-                                    <ControlTemplate.Triggers>
-                                        <Trigger Property="IsMouseOver" Value="True">
-                                            <Setter TargetName="bd" Property="Background" Value="{DynamicResource HoverBrush}" />
-                                        </Trigger>
-                                        <Trigger Property="IsSelected" Value="True">
-                                            <Setter TargetName="bd" Property="Background" Value="{DynamicResource AccentSoftBrush}" />
-                                            <Setter TargetName="bd" Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
-                                        </Trigger>
-                                    </ControlTemplate.Triggers>
-                                </ControlTemplate>
-                            </Setter.Value>
-                        </Setter>
-                    </Style>
-                </Setter.Value>
-            </Setter>
+            <Setter Property="ItemContainerStyle" Value="{StaticResource InstanceCardItem}" />
         </Style>
 
         <Style x:Key="GlassProgressBar" TargetType="ProgressBar">
@@ -346,7 +381,9 @@
         <Grid Grid.Row="3" Margin="0,16,0,0">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="*" />
-                <ColumnDefinition Width="Auto" />
+                <!-- 右侧详情面板固定 310：1600 宽窗口时左侧正好放 3 张 300 宽卡片；
+                     窗口更窄时由 InstancesView.xaml.cs 的响应式逻辑把这一列收为 0，卡片改为整行换行。 -->
+                <ColumnDefinition x:Name="DetailColumn" Width="310" />
             </Grid.ColumnDefinitions>
 
             <!-- 版本列表 -->
@@ -391,7 +428,8 @@
                     <!-- 多选批量操作条：列表里选中版本后出现（Ctrl / Shift 扩展选择） -->
                     <Border Grid.Row="1" Margin="0,10,0,0" Padding="10,6" CornerRadius="11"
                             Background="{DynamicResource AccentSoftBrush}"
-                            BorderBrush="{DynamicResource AccentBrush}" BorderThickness="1" Visibility="Collapsed">
+                            BorderBrush="{DynamicResource AccentBrush}" BorderThickness="1"
+                    Visibility="{Binding HasMultipleSelection, Converter={StaticResource BoolToVisibility}}">
                         <Grid>
                             <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                                 <TextBlock Text="{Binding MultiSelectionText}" FontSize="11.5" FontWeight="SemiBold"
@@ -417,19 +455,29 @@
                         </Grid>
                     </Border>
 
-                    <!-- 分组列表开启虚拟化：只创建可见项容器，版本多时滚动不卡（分组样式保持不变） -->
-                    <ListBox x:Name="InstanceList" Grid.Row="2" Style="{StaticResource InstanceList}" Margin="0,10,0,0"
-                             VirtualizingPanel.IsVirtualizing="True"
-                             VirtualizingPanel.IsVirtualizingWhenGrouping="True"
-                             VirtualizingPanel.VirtualizationMode="Recycling"
-                             ScrollViewer.CanContentScroll="True"
+                    <!--
+                        卡片网格：分组仍保留（可安装 Mod / 常规版本 / 错误的版本），但「分组 + 虚拟化」在 WPF 里会冲突
+                        （虚拟化时分组容器被回收，组内 WrapPanel 无法按可视宽度换行），因此按需求关闭虚拟化：
+                        分组容器按默认方式纵向排列；ListBox.ItemsPanel 指定 WrapPanel，作用在每个分组内部，
+                        卡片按可视宽度自动换行（配合 InstanceList 样式里的 HorizontalScrollBarVisibility=Disabled，
+                        否则 WrapPanel 会被无限宽度测量、永不换行）。版本量级（几十个）下性能足够。
+                    -->
+                    <ListBox x:Name="InstanceList" Grid.Row="2" Style="{StaticResource InstanceList}" Margin="0,12,0,0"
+                             ScrollViewer.CanContentScroll="False"
+                             VirtualizingPanel.IsVirtualizing="False"
                              SelectionMode="Extended" SelectionChanged="InstanceList_SelectionChanged"
-                         PreviewMouseLeftButtonUp="InstanceList_PreviewMouseLeftButtonUp"
-                         MouseDoubleClick="InstanceList_MouseDoubleClick"
-                              ContextMenuOpening="InstanceList_ContextMenuOpening"
-                              PreviewKeyDown="InstanceList_PreviewKeyDown"
-                              ItemsSource="{Binding Instances}" SelectedItem="{Binding Selected, Mode=TwoWay}"
-                              Visibility="{Binding ShowEmpty, Converter={StaticResource NotBoolToVisibility}}">
+                             PreviewMouseLeftButtonUp="InstanceList_PreviewMouseLeftButtonUp"
+                             MouseDoubleClick="InstanceList_MouseDoubleClick"
+                             ContextMenuOpening="InstanceList_ContextMenuOpening"
+                             PreviewKeyDown="InstanceList_PreviewKeyDown"
+                             ItemsSource="{Binding Instances}" SelectedItem="{Binding Selected, Mode=TwoWay}"
+                             Visibility="{Binding ShowEmpty, Converter={StaticResource NotBoolToVisibility}}">
+                        <ListBox.ItemsPanel>
+                            <ItemsPanelTemplate>
+                                <!-- 分组内部的卡片面板：横向 WrapPanel 自动换行 -->
+                                <WrapPanel Orientation="Horizontal" />
+                            </ItemsPanelTemplate>
+                        </ListBox.ItemsPanel>
                         <ListBox.GroupStyle>
                             <GroupStyle>
                                 <GroupStyle.HeaderTemplate>
@@ -463,10 +511,9 @@
                         </ListBox.GroupStyle>
                         <ListBox.ItemTemplate>
                             <DataTemplate>
-                                <Grid ToolTip="右键：启动 / 目录 / 备份 / 克隆 / 导出">
-                                    <!-- 版本行右键菜单：每个菜单项用 Tag 携带当前行；列表开启虚拟化 + 容器回收后
-                                         DataTemplate 里的 ContextMenu 可能继承到旧行数据，由
-                                         InstanceList_ContextMenuOpening 显式对齐（与下载页的做法一致）。 -->
+                                <Grid ToolTip="右键：启动 / 设为当前 / 目录 / 备份 / 克隆 / 导出">
+                                    <!-- 卡片右键菜单：每个菜单项用 Tag 携带当前卡片；DataTemplate 里的 ContextMenu
+                                         可能继承到旧数据，由 InstanceList_ContextMenuOpening 显式对齐（与下载页的做法一致）。 -->
                                     <Grid.ContextMenu>
                                         <ContextMenu>
                                             <MenuItem Header="启动游戏" Tag="{Binding}" Click="RowLaunch_Click" />
@@ -488,55 +535,80 @@
                                                       Foreground="{DynamicResource RedBrush}" />
                                         </ContextMenu>
                                     </Grid.ContextMenu>
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="Auto" />
-                                        <ColumnDefinition Width="*" />
-                                        <ColumnDefinition Width="Auto" />
-                                        <ColumnDefinition Width="Auto" />
-                                    </Grid.ColumnDefinitions>
+                                    <Grid.RowDefinitions>
+                                        <RowDefinition Height="Auto" />
+                                        <RowDefinition Height="Auto" />
+                                        <RowDefinition Height="*" />
+                                        <RowDefinition Height="Auto" />
+                                    </Grid.RowDefinitions>
 
-                                    <!-- 这里传 InstanceRow（而不是 Instance）：模板要用 row.Icon 显示内置加载器 / 错误图标 -->
-                                    <ContentControl Width="40" Height="40" VerticalAlignment="Center"
-                                                    HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch"
-                                                    Content="{Binding}"
-                                                    ContentTemplate="{StaticResource InstanceLoaderIcon}"
-                                                    ToolTip="{Binding VersionText}" />
-
-                                    <StackPanel Grid.Column="1" Margin="12,0,0,0" VerticalAlignment="Center">
-                                        <StackPanel Orientation="Horizontal">
-                                            <TextBlock Text="{Binding Name}" FontSize="14" FontWeight="SemiBold"
+                                    <!-- 第一行：大图标 + 版本名 / 状态徽标 + 收藏星标 -->
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="Auto" />
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+                                        <!-- 这里传 InstanceRow（而不是 Instance）：模板要用 row.Icon 显示内置加载器 / 错误图标 -->
+                                        <ContentControl Width="48" Height="48" VerticalAlignment="Top"
+                                                        HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch"
+                                                        Content="{Binding}"
+                                                        ContentTemplate="{StaticResource InstanceLoaderIcon}"
+                                                        ToolTip="{Binding VersionText}" />
+                                        <StackPanel Grid.Column="1" Margin="11,0,4,0" VerticalAlignment="Center">
+                                            <TextBlock Text="{Binding Name}" FontSize="14.5" FontWeight="SemiBold"
                                                        Foreground="{DynamicResource TextBrush}"
-                                                       TextTrimming="CharacterEllipsis" MaxWidth="230" />
-                                            <Border Style="{StaticResource StatusBadge}" Margin="8,0,0,0"
+                                                       TextTrimming="CharacterEllipsis" ToolTip="{Binding Name}" />
+                                            <Border Style="{StaticResource StatusBadge}" Margin="0,4,0,0"
+                                                    HorizontalAlignment="Left"
                                                     Visibility="{Binding ShowStatus, Converter={StaticResource BoolToVisibility}}">
                                                 <TextBlock Text="{Binding StatusLabel}" />
                                             </Border>
                                         </StackPanel>
-                                        <TextBlock Text="{Binding MetaText}" Style="{StaticResource CaptionText}" Margin="0,3,0,0" />
+                                        <Button Grid.Column="2" Content="{Binding FavoriteGlyph}" VerticalAlignment="Top"
+                                                Style="{StaticResource CardStarButton}" Tag="{Binding}"
+                                                Click="RowFavorite_Click" ToolTip="{Binding FavoriteActionText}" />
+                                    </Grid>
+
+                                    <!-- 第二行：版本 / 加载器 · 模组数量 -->
+                                    <StackPanel Grid.Row="1" Margin="0,9,0,0">
+                                        <TextBlock Text="{Binding VersionText}" FontSize="12.5"
+                                                   Foreground="{DynamicResource TextSecondaryBrush}"
+                                                   TextTrimming="CharacterEllipsis" ToolTip="{Binding VersionText}" />
+                                        <TextBlock Text="{Binding MetaText}" Style="{StaticResource CaptionText}"
+                                                   Margin="0,3,0,0" TextTrimming="CharacterEllipsis" />
                                     </StackPanel>
 
-                                    <TextBlock Grid.Column="2" Text="{Binding LastPlayedText}" Style="{StaticResource CaptionText}"
-                                               VerticalAlignment="Center" HorizontalAlignment="Right" Margin="0,0,14,0" />
+                                    <!-- 第三行（弹性行）：最近游玩；操作行固定贴在卡片底部 -->
+                                    <StackPanel Grid.Row="2" Orientation="Horizontal" VerticalAlignment="Bottom" Margin="0,8,0,0">
+                                        <TextBlock Text="最近游玩" Style="{StaticResource CaptionText}" VerticalAlignment="Center" />
+                                        <TextBlock Text="{Binding LastPlayedText}" FontSize="11.5" Margin="6,0,0,0"
+                                                   Foreground="{DynamicResource MutedBrush}" VerticalAlignment="Center"
+                                                   TextTrimming="CharacterEllipsis" />
+                                    </StackPanel>
 
-                                    <!-- 行内操作：横向排布，单行即可完成「启动 / 收藏 / 删除 / 修复」，行高从 ~150px 降到 ~64px -->
-                                    <StackPanel Grid.Column="3" Orientation="Horizontal" VerticalAlignment="Center">
-                                        <Button Content="开始游戏" Style="{StaticResource PrimaryButton}" Height="26" Padding="12,0"
-                                                FontSize="11.5"
+                                    <!-- 第四行：启动 + 打开目录 / 修复 / 删除 -->
+                                    <Grid Grid.Row="3" Margin="0,8,0,0">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="Auto" />
+                                            <ColumnDefinition Width="Auto" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+                                        <Button Content="启动" Style="{StaticResource PrimaryButton}" Height="28" Padding="12,0"
+                                                FontSize="11.5" HorizontalAlignment="Stretch"
                                                 Tag="{Binding}" Click="RowLaunch_Click" ToolTip="启动这个版本" />
-                                        <Button Content="{Binding FavoriteActionText}" Style="{StaticResource GhostButton}" Height="26" Padding="8,0"
-                                                Margin="4,0,0,0" FontSize="11"
-                                                Tag="{Binding}" Click="RowFavorite_Click" ToolTip="收藏 / 取消收藏" />
-                                        <Button Content="修复" Style="{StaticResource GhostButton}" Height="26" Padding="8,0"
-                                                Margin="4,0,0,0" FontSize="11"
-                                                Foreground="{DynamicResource RedBrush}"
-                                                ToolTip="重新安装缺失的版本文件"
+                                        <Button Grid.Column="1" Content="目录" Style="{StaticResource CardActionGhost}"
+                                                Tag="{Binding}" Click="RowOpenFolder_Click" ToolTip="打开版本目录" />
+                                        <Button Grid.Column="2" Content="修复" Style="{StaticResource CardActionGhost}"
                                                 Tag="{Binding}" Click="RepairInstance_Click"
+                                                ToolTip="重新安装缺失的版本文件"
                                                 Visibility="{Binding ShowRepairAction, Converter={StaticResource BoolToVisibility}}" />
-                                        <Button Content="删除" Style="{StaticResource GhostButton}" Height="26" Padding="8,0"
-                                                Margin="4,0,0,0" FontSize="11"
-                                                Foreground="{DynamicResource RedBrush}" Tag="{Binding}" Click="RowDelete_Click"
-                                                ToolTip="从启动器删除这个版本" />
-                                    </StackPanel>
+                                        <Button Grid.Column="3" Content="删除" Style="{StaticResource CardActionGhost}"
+                                                Tag="{Binding}" Click="RowDelete_Click"
+                                                Foreground="{DynamicResource RedBrush}"
+                                                ToolTip="从启动器删除这个版本（不删文件）" />
+                                    </Grid>
                                 </Grid>
                             </DataTemplate>
                         </ListBox.ItemTemplate>
@@ -563,12 +635,15 @@
                 </Grid>
             </Border>
 
-            <!-- 右侧：详情 / 新建 -->
-            <Grid Grid.Column="1">
+            <!-- 右侧：详情 / 新建（选中卡片时显示详情，选中同步由 Selected 绑定驱动） -->
+            <Grid x:Name="DetailPanel" Grid.Column="1">
                 <!-- 详情 -->
-                <Border Style="{StaticResource Card}" Padding="18" Visibility="Collapsed">
+                <Border Style="{StaticResource Card}" Padding="18"
+                        Visibility="{Binding ShowDetail, Converter={StaticResource BoolToVisibility}}">
                     <Grid>
-                        <StackPanel>
+                        <!-- 窗口高度不足时详情内容可滚动，避免底部的启动 / 备份按钮被裁掉 -->
+                        <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                            <StackPanel>
                             <Grid>
                                 <StackPanel Orientation="Horizontal">
                                     <!-- 详情面板同样传 InstanceRow（Selected 是行对象），与列表行的图标来源保持一致 -->
@@ -580,7 +655,7 @@
                                     <StackPanel Margin="12,0,0,0" VerticalAlignment="Center">
                                         <TextBlock Text="{Binding Selected.Name}" FontSize="18" FontWeight="Bold"
                                                    Foreground="{DynamicResource TextBrush}" TextTrimming="CharacterEllipsis"
-                                                   MaxWidth="150" />
+                                                   MaxWidth="118" ToolTip="{Binding Selected.Name}" />
                                         <TextBlock Text="{Binding Selected.VersionText}" Style="{StaticResource MutedText}"
                                                    Margin="0,4,0,0" />
                                     </StackPanel>
@@ -669,12 +744,13 @@
                                        Style="{StaticResource CaptionText}" TextWrapping="Wrap"
                                        Foreground="{DynamicResource FaintBrush}" Margin="0,12,0,0" />
 
-                        </StackPanel>
+                            </StackPanel>
+                        </ScrollViewer>
                     </Grid>
                 </Border>
 
                 <!-- 新建 -->
-                <Border Style="{StaticResource Card}" Padding="18" Width="360"
+                <Border Style="{StaticResource Card}" Padding="18" Width="310"
                         Visibility="{Binding IsCreating, Converter={StaticResource BoolToVisibility}}">
                     <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
                         <StackPanel>
@@ -805,8 +881,9 @@
                     </ScrollViewer>
                 </Border>
 
-                <!-- 未选择 -->
-                <Border Style="{StaticResource Card}" Padding="24" Visibility="Collapsed">
+                <!-- 未选择：没有选中卡片时显示引导（选中卡片后换成上面的详情面板） -->
+                <Border Style="{StaticResource Card}" Padding="24"
+                        Visibility="{Binding ShowEmptyDetail, Converter={StaticResource BoolToVisibility}}">
                     <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center">
                         <Border Width="46" Height="46" CornerRadius="14" HorizontalAlignment="Center"
                                 Background="{DynamicResource SurfaceAltBrush}">
@@ -815,7 +892,7 @@
                         </Border>
                         <TextBlock Text="选择一个版本" Style="{StaticResource H2Text}" HorizontalAlignment="Center"
                                    Margin="0,12,0,0" />
-                        <TextBlock Text="左侧列表里点击版本即可查看详情。" Style="{StaticResource MutedText}"
+                        <TextBlock Text="在左侧卡片上点击即可查看详情。" Style="{StaticResource MutedText}"
                                    HorizontalAlignment="Center" Margin="0,6,0,0" TextAlignment="Center" MaxWidth="240" />
                     </StackPanel>
                 </Border>

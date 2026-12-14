@@ -24,15 +24,23 @@
             <Button Content="×" Style="{StaticResource GhostButton}" Height="32" Padding="10,0"
                     VerticalAlignment="Center" ToolTip="回到版本列表" Click="Back_Click" />
 
-            <!-- 加载器配色方块图标（有自定义图标文件时把图片盖在方块上） -->
+            <!-- 加载器配色底 + 与「版本」页同一套的 Assets/version-icons 图标（自定义图标优先） -->
             <Grid Grid.Column="1" Width="52" Height="52" Margin="14,0,0,0">
                 <Border x:Name="HeaderIconShell" CornerRadius="15" Background="{DynamicResource AccentSoftBrush}" />
                 <Viewbox Stretch="Uniform">
                     <Grid Width="40" Height="40">
-                        <Path x:Name="HeaderIconCube" Fill="{DynamicResource AccentBrush}" Opacity="0.92"
-                              Data="M 20,5 L 34,13 L 34,27 L 20,35 L 6,27 L 6,13 Z" />
-                        <Path Fill="White" Opacity="0.26" Data="M 20,5 L 34,13 L 20,21 L 6,13 Z" />
-                        <Path Fill="Black" Opacity="0.12" Data="M 20,21 L 34,13 L 34,27 L 20,35 Z" />
+                        <!-- 兜底绘制的方块图标：只在版本图标资源缺失 / 解码失败时露出 -->
+                        <Grid x:Name="HeaderIconCubeGroup">
+                            <Path x:Name="HeaderIconCube" Fill="{DynamicResource AccentBrush}" Opacity="0.92"
+                                  Data="M 20,5 L 34,13 L 34,27 L 20,35 L 6,27 L 6,13 Z" />
+                            <Path Fill="White" Opacity="0.26" Data="M 20,5 L 34,13 L 20,21 L 6,13 Z" />
+                            <Path Fill="Black" Opacity="0.12" Data="M 20,21 L 34,13 L 34,27 L 20,35 Z" />
+                        </Grid>
+                        <!-- 加载器 / 错误状态图标：与「版本」页共用 Assets/version-icons，最近邻缩放保持像素贴图的硬边 -->
+                        <Image x:Name="HeaderIconVersion" Width="32" Height="32" Stretch="Uniform"
+                               HorizontalAlignment="Center" VerticalAlignment="Center"
+                               RenderOptions.BitmapScalingMode="NearestNeighbor" />
+                        <!-- 自定义图标：铺满 40×40 的圆角底，盖住上面的加载器图标 -->
                         <Image x:Name="HeaderIconImage" Width="40" Height="40" Stretch="UniformToFill"
                                Visibility="Collapsed">
                             <Image.Clip>
@@ -89,6 +97,9 @@
                                      Style="{StaticResource SubNavButton}" Margin="0,1" Click="Section_Click" />
                         <RadioButton x:Name="NavMods" Content="Mod 管理" Tag="mods" GroupName="InstancePageNav"
                                      Style="{StaticResource SubNavButton}" Margin="0,1" Click="Section_Click" />
+                        <RadioButton x:Name="NavResourcePacks" Content="资源包" Tag="resourcepacks"
+                                     GroupName="InstancePageNav" Style="{StaticResource SubNavButton}"
+                                     Margin="0,1" Click="Section_Click" />
                         <RadioButton x:Name="NavScreenshots" Content="截图" Tag="screenshots" GroupName="InstancePageNav"
                                      Style="{StaticResource SubNavButton}" Margin="0,1" Click="Section_Click" />
                         <RadioButton x:Name="NavSchematics" Content="投影" Tag="schematics" GroupName="InstancePageNav"
@@ -273,7 +284,8 @@
                                                ToolTip="{Binding DetectedJavaHint}" />
                                     <TextBlock Text="加载器" Style="{StaticResource CaptionText}"
                                                Margin="0,12,0,0" />
-                                    <ItemsControl ItemsSource="{Binding InstanceLoaderOptions}" Margin="0,5,0,0">
+                                    <!-- 与「下载 → 原版」一致的横向加载器 chips：选中项高亮，切换后离开本分区会自动保存 -->
+                                    <ItemsControl x:Name="InstanceLoaderChips" Margin="0,6,0,0">
                                         <ItemsControl.ItemsPanel>
                                             <ItemsPanelTemplate>
                                                 <WrapPanel />
@@ -281,21 +293,54 @@
                                         </ItemsControl.ItemsPanel>
                                         <ItemsControl.ItemTemplate>
                                             <DataTemplate>
-                                                <Button Style="{StaticResource GhostButton}" Height="28" Margin="0,0,6,6"
-                                                        Padding="10,0" Tag="{Binding Key}"
-                                                        Click="SelectInstanceLoader_Click" ToolTip="{Binding Label}">
-                                                    <TextBlock Text="{Binding Label}" VerticalAlignment="Center" />
+                                                <Button Height="30" Margin="0,0,8,6" Padding="12,0"
+                                                        HorizontalContentAlignment="Center"
+                                                        Tag="{Binding}" Click="SelectInstanceLoader_Click"
+                                                        ToolTip="{Binding Label}">
+                                                    <Button.Style>
+                                                        <Style TargetType="Button"
+                                                               BasedOn="{StaticResource GhostButton}">
+                                                            <Style.Triggers>
+                                                                <DataTrigger Binding="{Binding IsSelected}" Value="True">
+                                                                    <Setter Property="Background"
+                                                                            Value="{DynamicResource AccentSoftBrush}" />
+                                                                    <Setter Property="Foreground"
+                                                                            Value="{DynamicResource AccentTextBrush}" />
+                                                                </DataTrigger>
+                                                            </Style.Triggers>
+                                                        </Style>
+                                                    </Button.Style>
+                                                    <TextBlock Text="{Binding Label}" FontWeight="SemiBold"
+                                                               VerticalAlignment="Center" />
                                                 </Button>
                                             </DataTemplate>
                                         </ItemsControl.ItemTemplate>
                                     </ItemsControl>
-                                    <TextBlock Text="加载器版本（留空自动选择；原版忽略）" Style="{StaticResource CaptionText}"
-                                               Margin="0,6,0,0" />
-                                    <TextBox Style="{StaticResource GlassTextBox}" Height="30" Margin="0,5,0,0"
-                                             Text="{Binding InstanceLoaderVersion, UpdateSourceTrigger=PropertyChanged}"
-                                             ToolTip="留空自动选择最新版本；原版忽略此项" />
-                                    <TextBlock Text="修改加载器只保存设置；如需真正切换，请到下载页重新安装对应加载器的版本。"
-                                               Style="{StaticResource CaptionText}" Margin="0,4,0,0" TextWrapping="Wrap" />
+
+                                    <!-- 选中 Fabric / Forge / NeoForge / Quilt 后显示可下载的加载器版本（原版 / OptiFine 不需要） -->
+                                    <StackPanel x:Name="InstanceLoaderVersionPanel" Visibility="Collapsed">
+                                        <TextBlock Text="加载器版本（可下载旧版本）" Style="{StaticResource CaptionText}" />
+                                        <ComboBox x:Name="InstanceLoaderVersionCombo" Style="{StaticResource GlassComboBox}"
+                                                  Height="32" Margin="0,5,0,0"
+                                                  SelectionChanged="InstanceLoaderVersion_SelectionChanged"
+                                                  ToolTip="默认使用最新稳定版；需要兼容旧整合包时可以选择旧版本" />
+                                        <TextBlock x:Name="InstanceLoaderVersionHint" Style="{StaticResource CaptionText}"
+                                                   Margin="0,4,0,0" TextWrapping="Wrap" />
+                                    </StackPanel>
+
+                                    <Grid Margin="0,8,0,0">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="Auto" />
+                                            <ColumnDefinition Width="*" />
+                                        </Grid.ColumnDefinitions>
+                                        <Button x:Name="ApplyLoaderChangeButton" Content="应用并补全版本文件"
+                                                Style="{StaticResource SecondaryButton}" Height="30" Padding="12,0"
+                                                ToolTip="保存加载器设置，并按新加载器补全版本文件（等同于重新执行一次安装）"
+                                                Click="ApplyLoaderChange_Click" />
+                                        <TextBlock Grid.Column="1" Margin="10,0,0,0" VerticalAlignment="Center"
+                                                   Style="{StaticResource CaptionText}" TextWrapping="Wrap"
+                                                   Text="切换加载器后会按新加载器补全版本文件，失败原因显示在页面顶部。" />
+                                    </Grid>
 
                                     <TextBlock Text="JVM 参数（留空跟随全局）" Style="{StaticResource CaptionText}"
                                                Margin="0,12,0,0" />
@@ -349,13 +394,21 @@
                                                     Background="{DynamicResource AccentSoftBrush}" />
                                             <Viewbox Stretch="Uniform">
                                                 <Grid Width="40" Height="40">
-                                                    <Path x:Name="ModifyIconCube" Fill="{DynamicResource AccentBrush}"
-                                                          Opacity="0.92"
-                                                          Data="M 20,5 L 34,13 L 34,27 L 20,35 L 6,27 L 6,13 Z" />
-                                                    <Path Fill="White" Opacity="0.26"
-                                                          Data="M 20,5 L 34,13 L 20,21 L 6,13 Z" />
-                                                    <Path Fill="Black" Opacity="0.12"
-                                                          Data="M 20,21 L 34,13 L 34,27 L 20,35 Z" />
+                                                    <!-- 兜底绘制的方块图标：只在版本图标资源缺失 / 解码失败时露出 -->
+                                                    <Grid x:Name="ModifyIconCubeGroup">
+                                                        <Path x:Name="ModifyIconCube" Fill="{DynamicResource AccentBrush}"
+                                                              Opacity="0.92"
+                                                              Data="M 20,5 L 34,13 L 34,27 L 20,35 L 6,27 L 6,13 Z" />
+                                                        <Path Fill="White" Opacity="0.26"
+                                                              Data="M 20,5 L 34,13 L 20,21 L 6,13 Z" />
+                                                        <Path Fill="Black" Opacity="0.12"
+                                                              Data="M 20,21 L 34,13 L 34,27 L 20,35 Z" />
+                                                    </Grid>
+                                                    <!-- 加载器 / 错误状态图标：与「版本」页共用 Assets/version-icons -->
+                                                    <Image x:Name="ModifyIconVersion" Width="32" Height="32"
+                                                           Stretch="Uniform"
+                                                           HorizontalAlignment="Center" VerticalAlignment="Center"
+                                                           RenderOptions.BitmapScalingMode="NearestNeighbor" />
                                                     <Image x:Name="ModifyIconImage" Width="40" Height="40"
                                                            Stretch="UniformToFill" Visibility="Collapsed">
                                                         <Image.Clip>
@@ -388,7 +441,7 @@
                                                 Padding="12,0" Click="PickIcon_Click" />
                                         <Button Grid.Column="1" Content="使用自动图标" Style="{StaticResource GhostButton}"
                                                 Height="30" Padding="12,0" Margin="8,0,0,0"
-                                                ToolTip="恢复为按加载器配色的方块图标" Click="UseAutoIcon_Click" />
+                                                ToolTip="恢复为与「版本」页相同的加载器 / 错误状态图标" Click="UseAutoIcon_Click" />
                                     </Grid>
                                     <TextBlock x:Name="IconPathHint" Style="{StaticResource CaptionText}"
                                                Margin="0,6,0,0" TextTrimming="CharacterEllipsis"
@@ -488,15 +541,32 @@
                                                       Visibility="{Binding Visible, Converter={StaticResource BoolToVisibility}}">
                                                     <Grid.ColumnDefinitions>
                                                         <ColumnDefinition Width="Auto" />
+                                                        <ColumnDefinition Width="Auto" />
                                                         <ColumnDefinition Width="*" />
                                                         <ColumnDefinition Width="Auto" />
                                                         <ColumnDefinition Width="Auto" />
                                                     </Grid.ColumnDefinitions>
-                                                    <CheckBox IsChecked="{Binding IsSelected, Mode=TwoWay}"
+                                                    <!-- 32×32 模组图标：优先读 jar 内的 icon.png / pack.png / assets/<modid>/icon.png，
+                                                         没有图标时露出下面绘制的通用占位图 -->
+                                                    <Border Width="32" Height="32" CornerRadius="8" Margin="0,0,8,0"
+                                                            VerticalAlignment="Center"
+                                                            Background="{DynamicResource SurfaceAltBrush}">
+                                                        <Grid>
+                                                            <TextBlock Text="◈" FontSize="14"
+                                                                       HorizontalAlignment="Center"
+                                                                       VerticalAlignment="Center"
+                                                                       Foreground="{DynamicResource FaintBrush}" />
+                                                            <Image Width="28" Height="28" Stretch="Uniform"
+                                                                   RenderOptions.BitmapScalingMode="NearestNeighbor"
+                                                                   Loaded="ModIcon_Loaded" Tag="{Binding FullPath}" />
+                                                        </Grid>
+                                                    </Border>
+                                                    <CheckBox Grid.Column="1"
+                                                              IsChecked="{Binding IsSelected, Mode=TwoWay}"
                                                               VerticalAlignment="Center" Margin="0,0,8,0"
                                                               Foreground="{DynamicResource TextSecondaryBrush}"
                                                               ToolTip="勾选后可用上方「批量启用 / 批量禁用 / 批量删除」" />
-                                                    <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                                                    <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
                                                         <TextBlock Text="{Binding FileName}" FontSize="12"
                                                                    Foreground="{DynamicResource TextBrush}"
                                                                    VerticalAlignment="Center"
@@ -520,10 +590,10 @@
                                                             </TextBlock>
                                                         </Border>
                                                     </StackPanel>
-                                                    <Button Grid.Column="2" Content="{Binding ToggleLabel}"
+                                                    <Button Grid.Column="3" Content="{Binding ToggleLabel}"
                                                             Style="{StaticResource GhostButton}" Height="24"
                                                             Padding="8,0" Tag="{Binding}" Click="ToggleMod_Click" />
-                                                    <Button Grid.Column="3" Content="删除"
+                                                    <Button Grid.Column="4" Content="删除"
                                                             Style="{StaticResource GhostButton}" Height="24"
                                                             Padding="8,0" Margin="6,0,0,0"
                                                             Foreground="{DynamicResource RedBrush}"
@@ -676,6 +746,84 @@
                                     <TextBlock Text="来源：CFPAOrg/Minecraft-Mod-Language-Package（GitHub）。安装后若游戏内提示不兼容，请在「选项 → 资源包」里允许使用。"
                                                Style="{StaticResource CaptionText}" TextWrapping="Wrap"
                                                Margin="2,4,0,0" />
+                                </StackPanel>
+                            </Border>
+                        </StackPanel>
+
+                        <!-- ==================== 资源包（只做本地管理，不改 options.txt 的启用列表） ==================== -->
+                        <StackPanel x:Name="ResourcePacksPanel" Visibility="Collapsed">
+                            <Border Style="{StaticResource CardTight}">
+                                <StackPanel>
+                                    <Grid>
+                                        <StackPanel>
+                                            <TextBlock Text="资源包" Style="{StaticResource H2Text}" FontSize="13" />
+                                            <TextBlock Text="只管理版本目录 resourcepacks 下的 .zip 与解压后的文件夹；不会修改 options.txt 里的资源包启用列表。"
+                                                       Style="{StaticResource CaptionText}" Margin="0,4,0,0"
+                                                       TextWrapping="Wrap" />
+                                        </StackPanel>
+                                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right"
+                                                    VerticalAlignment="Top">
+                                            <Button Content="打开目录" Style="{StaticResource GhostButton}" Height="30"
+                                                    Padding="10,0" Click="OpenResourcePacksFolder_Click" />
+                                            <Button Content="刷新" Style="{StaticResource SecondaryButton}" Height="30"
+                                                    Padding="12,0" Margin="6,0,0,0"
+                                                    Click="RefreshResourcePacks_Click" />
+                                        </StackPanel>
+                                    </Grid>
+
+                                    <TextBlock x:Name="ResourcePackStatus" Style="{StaticResource MutedText}"
+                                               Margin="2,10,0,0" TextWrapping="Wrap" />
+
+                                    <ItemsControl x:Name="ResourcePackList" Margin="0,10,0,0">
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate>
+                                                <Border Style="{StaticResource CardTight}" Margin="0,0,0,8">
+                                                    <Grid>
+                                                        <Grid.ColumnDefinitions>
+                                                            <ColumnDefinition Width="Auto" />
+                                                            <ColumnDefinition Width="*" />
+                                                            <ColumnDefinition Width="Auto" />
+                                                        </Grid.ColumnDefinitions>
+                                                        <Border Width="38" Height="38" CornerRadius="10"
+                                                                Background="{DynamicResource AccentSoftBrush}">
+                                                            <TextBlock Text="{Binding Glyph}" FontSize="16"
+                                                                       Foreground="{DynamicResource AccentTextBrush}"
+                                                                       HorizontalAlignment="Center"
+                                                                       VerticalAlignment="Center" />
+                                                        </Border>
+                                                        <StackPanel Grid.Column="1" Margin="12,0,10,0"
+                                                                    VerticalAlignment="Center">
+                                                            <TextBlock Text="{Binding FileName}" FontSize="13"
+                                                                       FontWeight="SemiBold"
+                                                                       Foreground="{DynamicResource TextBrush}"
+                                                                       TextTrimming="CharacterEllipsis" />
+                                                            <TextBlock Text="{Binding MetaText}"
+                                                                       Style="{StaticResource CaptionText}"
+                                                                       TextTrimming="CharacterEllipsis" Margin="0,3,0,0" />
+                                                            <TextBlock Text="{Binding FullPath}"
+                                                                       Style="{StaticResource CaptionText}"
+                                                                       TextTrimming="CharacterEllipsis" Margin="0,2,0,0"
+                                                                       ToolTip="{Binding FullPath}" />
+                                                        </StackPanel>
+                                                        <StackPanel Grid.Column="2" Orientation="Horizontal"
+                                                                    VerticalAlignment="Center">
+                                                            <Button Content="打开文件夹" Style="{StaticResource GhostButton}"
+                                                                    Height="28" Padding="10,0" Tag="{Binding}"
+                                                                    Click="OpenResourcePackFolder_Click" />
+                                                            <Button Content="删除" Style="{StaticResource GhostButton}"
+                                                                    Height="28" Padding="10,0" Margin="6,0,0,0"
+                                                                    Foreground="{DynamicResource RedBrush}"
+                                                                    Tag="{Binding}" Click="DeleteResourcePack_Click" />
+                                                        </StackPanel>
+                                                    </Grid>
+                                                </Border>
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+
+                                    <TextBlock x:Name="ResourcePackEmpty" Style="{StaticResource MutedText}"
+                                               TextWrapping="Wrap" Margin="2,6,0,0" Visibility="Collapsed"
+                                               Text="还没有资源包：点「打开目录」把 .zip 资源包或解压后的资源包文件夹放进去，再点「刷新」。" />
                                 </StackPanel>
                             </Border>
                         </StackPanel>

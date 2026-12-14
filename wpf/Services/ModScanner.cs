@@ -440,3 +440,119 @@ public static class ModScanner
             ? value.GetString() ?? ""
             : "";
 }
+
+/// <summary>
+/// 模组 / 资源包图标读取：从 .jar / .zip 内找 icon.png、logo.png、pack.png 或 assets/&lt;modid&gt;/icon.png，
+/// 解码成列表里 32×32 显示用的位图并缓存（以「路径 + 修改时间 + 大小」为键，文件更新后自动重新读取）。
+/// 找不到图标或读取失败时返回 null，由界面显示通用的占位图，不影响其它行。
+/// </summary>
+public static class ModIconLoader
+{
+    /// <summary>根目录下的图标候选（按优先级）：模组常见 icon.png / logo.png，资源包常见 pack.png。</summary>
+    private static readonly string[] RootCandidates = { "icon.png", "logo.png", "pack.png" };
+
+    /// <summary>缓存：路径 → 文件签名与已冻结的图标（null 表示这个文件确实没有可用图标）。</summary>
+    private static readonly Dictionary<string, CacheEntry> Cache = new(StringComparer.OrdinalIgnoreCase);
+    private static readonly object CacheLock = new();
+
+    /// <summary>缓存上限：超出后整体清空，避免长期运行时持有几百张位图。</summary>
+    private const int CacheLimit = 512;
+
+    private sealed record CacheEntry(long Ticks, long Length, byte[]? Bytes);
+
+    /// <summary>读取指定 jar / zip 的图标原始字节；没有可识别图标或读取失败时返回 null。
+    /// 不在这里解码 WPF 位图：调用方在 UI 线程用 BitmapImage 解码，避免后台线程 Freeze 失败。</summary>
+    public static byte[]? LoadIconBytes(string? archivePath)
+    {
+        if (string.IsNullOrWhiteSpace(archivePath)) return null;
+
+        string fullPath;
+        long ticks;
+        long length;
+        try
+        {
+            fullPath = Path.GetFullPath(archivePath);
+            var info = new FileInfo(fullPath);
+            if (!info.Exists || info.Length == 0) return null;
+            ticks = info.LastWriteTimeUtc.Ticks;
+            length = info.Length;
+        }
+        catch
+        {
+            return null;
+        }
+
+        lock (CacheLock)
+        {
+            if (Cache.TryGetValue(fullPath, out var cached) && cached.Ticks == ticks && cached.Length == length)
+            {
+                return cached.Bytes;
+            }
+        }
+
+        byte[]? icon = null;
+        try
+        {
+            icon = ReadIconBytes(fullPath);
+        }
+        catch (Exception ex)
+        {
+            // 文件损坏 / 编码不支持：记一条日志后按「没有图标」处理，不打扰模组列表。
+            AppServices.Log($"读取模组图标失败：{Path.GetFileName(fullPath)}（{ex.GetType().Name}: {ex.Message}）");
+        }
+
+        lock (CacheLock)
+        {
+            if (Cache.Count >= CacheLimit) Cache.Clear();
+            Cache[fullPath] = new CacheEntry(ticks, length, icon);
+        }
+        return icon;
+    }
+
+    /// <summary>打开压缩包选出图标条目并读出原始 PNG 字节。</summary>
+    private static byte[]? ReadIconBytes(string archivePath)
+    {
+        using var archive = ZipFile.OpenRead(archivePath);
+        var entry = FindIconEntry(archive);
+        if (entry is null) return null;
+
+        using var stream = entry.Open();
+        using var buffer = new MemoryStream();
+        stream.CopyTo(buffer);
+        return buffer.ToArray();
+    }
+
+    /// <summary>
+    /// 图标条目优先级：根目录 icon.png / logo.png / pack.png，其次 assets/&lt;modid&gt;/icon.png
+    /// （Fabric / Forge 模组的常见位置）。其它更深层的贴图不当图标用。
+    /// </summary>
+    private static ZipArchiveEntry? FindIconEntry(ZipArchive archive)
+    {
+        var entries = archive.Entries;
+        foreach (var name in RootCandidates)
+        {
+            var root = entries.FirstOrDefault(entry =>
+                IsUsable(entry) && string.Equals(NormalizeEntryName(entry), name, StringComparison.OrdinalIgnoreCase));
+            if (root is not null) return root;
+        }
+
+        foreach (var entry in entries)
+        {
+            if (!IsUsable(entry)) continue;
+            var name = NormalizeEntryName(entry);
+            if (!name.StartsWith("assets/", StringComparison.OrdinalIgnoreCase)) continue;
+            if (!name.EndsWith("/icon.png", StringComparison.OrdinalIgnoreCase)) continue;
+            // 只接受 assets/<modid>/icon.png（两层斜杠）：更深的目录多半是贴图集，不当图标用。
+            if (name.Count(ch => ch == '/') != 2) continue;
+            return entry;
+        }
+        return null;
+    }
+
+    /// <summary>可用的图标条目：非空、不是超大文件（避免把整合包里的巨图整张解码）。</summary>
+    private static bool IsUsable(ZipArchiveEntry entry)
+        => entry.Length is > 0 and <= 4 * 1024 * 1024;
+
+    private static string NormalizeEntryName(ZipArchiveEntry entry)
+        => entry.FullName.Replace('\\', '/').TrimStart('/');
+}

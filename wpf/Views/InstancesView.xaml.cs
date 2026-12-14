@@ -15,6 +15,17 @@ public partial class InstancesView : UserControl
     /// <summary>页面顶部内联提示的停留时长（秒）。</summary>
     private const int NoticeDurationSeconds = 5;
 
+    /// <summary>右侧详情面板宽度（与 InstancesView.xaml 里 DetailColumn 的初始宽度保持一致）。</summary>
+    private const double DetailPanelWidth = 310;
+
+    /// <summary>
+    /// 内容区宽度低于该值时收起右侧详情面板，让卡片网格占满整行。
+    /// 阈值按「左侧卡片区要同时放得下工具栏」估算：页面留白 48 + 左栏右边距 18 + 详情列 310 + 左栏内边距 18
+    /// 之外还要给分组方式 / 仅看收藏 / 搜索 / 排序这一排控件留出约 600 宽，所以约 1020。
+    /// 窗口 1600 宽（内容区约 1364）时详情面板正常显示，左侧正好一行 3 张 300 宽的卡片。
+    /// </summary>
+    private const double DetailPanelCollapseWidth = 1020;
+
     private readonly InstancesViewModel _vm;
     private readonly DispatcherTimer _noticeTimer;
 
@@ -25,6 +36,10 @@ public partial class InstancesView : UserControl
         DataContext = _vm;
         JavaCombo.SelectionChanged += JavaCombo_SelectionChanged;
         Loaded += (_, _) => SyncJavaCombo();
+
+        // 窄窗口自适应：内容区变窄时收起右侧详情面板，避免固定 300 宽的卡片被横向裁掉。
+        SizeChanged += (_, e) => UpdateDetailPanel(e.NewSize.Width);
+        Loaded += (_, _) => UpdateDetailPanel(ActualWidth);
 
         // 顶部提示出现后 5 秒自动收起；新的提示会重新计时。
         _noticeTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(NoticeDurationSeconds) };
@@ -44,6 +59,20 @@ public partial class InstancesView : UserControl
         }
 
         ApplyListFilter();
+    }
+
+    /// <summary>
+    /// 右侧详情面板的响应式显隐：宽窗口（内容区 ≥ 1020）固定显示 310 宽的详情列，
+    /// 1600 宽窗口时左侧正好一行 3 张卡片；窄窗口把详情列宽度收为 0 并隐藏面板，
+    /// 让卡片网格占满整行、正常换行（否则左侧工具栏和固定 300 宽的卡片会被横向裁掉）。
+    /// </summary>
+    private void UpdateDetailPanel(double width)
+    {
+        if (DetailColumn is null || DetailPanel is null) return;
+        // 只有确实选中卡片时才为详情列留空间，避免未选中时右侧出现一块空白。
+        var show = width >= DetailPanelCollapseWidth && _vm.ShowDetail;
+        DetailPanel.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
+        DetailColumn.Width = new GridLength(show ? DetailPanelWidth : 0);
     }
 
     /// <summary>
@@ -176,21 +205,34 @@ public partial class InstancesView : UserControl
         if (sender is not ListBox list) return;
         var rows = list.SelectedItems.Cast<InstanceRow>().ToList();
         _vm.SyncSelection(rows);
-        if (rows.Count == 1) _vm.Selected = rows[0];
+        _vm.Selected = rows.Count == 1 ? rows[0] : null;
+        UpdateDetailPanel(ActualWidth);
     }
 
-    /// <summary>Ctrl+A 全选列表里的版本（WPF ListBox 默认不支持，这里补上）。</summary>
+    /// <summary>
+    /// 卡片网格的键盘操作：Ctrl+A 全选（WPF ListBox 默认不支持，这里补上）；
+    /// Delete 删除选中的版本（与批量操作条上的「删除」共用确认框，只删记录不删文件）。
+    /// </summary>
     private void InstanceList_PreviewKeyDown(object sender, KeyEventArgs e)
     {
         if (sender is not ListBox list) return;
-        if (e.Key != Key.A || Keyboard.Modifiers != ModifierKeys.Control) return;
-        list.SelectAll();
-        e.Handled = true;
+        if (e.Key == Key.A && Keyboard.Modifiers == ModifierKeys.Control)
+        {
+            list.SelectAll();
+            e.Handled = true;
+            return;
+        }
+
+        if (e.Key == Key.Delete)
+        {
+            e.Handled = true;
+            _vm.DeleteSelected();
+        }
     }
 
     /// <summary>
     /// 右键菜单打开时把菜单的 DataContext 对齐到当前版本行：
-    /// 列表开启了虚拟化 + 容器回收，DataTemplate 里的 ContextMenu 不一定能继承到最新行，
+    /// DataTemplate 里的 ContextMenu 不一定能继承到最新行，
     /// 这里与下载页的做法一致显式修正，保证菜单项的 Tag / IsEnabled 绑定拿到当前版本。
     /// </summary>
     private void InstanceList_ContextMenuOpening(object sender, ContextMenuEventArgs e)
@@ -423,9 +465,19 @@ public partial class InstancesView : UserControl
         return null;
     }
 
-        private void InstanceList_MouseDoubleClick(object sender, System.Windows.Input.MouseButtonEventArgs e)
+    /// <summary>
+    /// 双击卡片进入版本设置页（原有交互）。卡片之间的空隙 / 分组标题不算，避免双击空白处
+    /// 误打开上一次选中的版本。
+    /// </summary>
+    private void InstanceList_MouseDoubleClick(object sender, System.Windows.Input.MouseButtonEventArgs e)
     {
-        if (_vm.Selected is not null) OpenDetailPage();
+        if (ItemsControl.ContainerFromElement(InstanceList, (DependencyObject)e.OriginalSource)
+            is not ListBoxItem { DataContext: InstanceRow row })
+        {
+            return;
+        }
+        _vm.Selected = row;
+        OpenDetailPage();
     }
 
 
@@ -436,22 +488,24 @@ public partial class InstancesView : UserControl
         ApplyListFilter();
     }
 
-        private void OpenDetailPage()
-        => (Window.GetWindow(this) as MainWindow)?.NavigateTo("instance-settings");
-
-        private void OpenFolder_Click(object sender, RoutedEventArgs e) => _vm.OpenFolder();
-
-    private void Favorite_Click(object sender, RoutedEventArgs e) => _vm.ToggleFavorite();
-
-    /// <summary>详情预览里的「⚙ 设置」：打开版本设置弹窗（版本设置 / 内容 / 管理），关闭后刷新主界面。</summary>
-    private void OpenInstanceSettings_Click(object sender, RoutedEventArgs e)
+    /// <summary>
+    /// 打开当前选中版本的独立设置页。版本设置页按 store.ActiveInstance 取实例，
+    /// 所以先把这个版本设为当前版本（与「⚙ 设置」按钮的行为一致），否则会打开别的版本。
+    /// </summary>
+    private void OpenDetailPage()
     {
         if (_vm.Selected is null) return;
-        // 版本设置改为独立页面（参照 HMCL 的版本设置），不再弹窗。
         AppServices.Store.Data.ActiveInstanceId = _vm.Selected.Instance.Id;
         AppServices.Store.Save();
         (Window.GetWindow(this) as MainWindow)?.NavigateTo("instance-settings");
     }
+
+    private void OpenFolder_Click(object sender, RoutedEventArgs e) => _vm.OpenFolder();
+
+    private void Favorite_Click(object sender, RoutedEventArgs e) => _vm.ToggleFavorite();
+
+    /// <summary>详情预览里的「⚙ 设置」：打开版本设置页（版本设置 / 内容 / 管理），关闭后刷新主界面。</summary>
+    private void OpenInstanceSettings_Click(object sender, RoutedEventArgs e) => OpenDetailPage();
 
     private void Backup_Click(object sender, RoutedEventArgs e) => BackupInstance(_vm.Selected?.Instance);
 

@@ -15,7 +15,8 @@ Themes                          Light.xaml / Dark.xaml 调色板 + Styles.xaml�
 ```
 
 页面之间不直接互相引用；需要跨页跳转时通过 `MainWindow.NavigateTo(key)` 或 ShellViewModel 导航。
-游戏页同时支持顶部导航内嵌与实例页弹出的独立窗口（`GamesWindow`）。
+主窗口采用「左侧竖向导航 + 页面内容区」布局；导航树由 `ShellViewModel` 生成，页面内跳转统一走
+`MainWindow.NavigateTo(key)` / `ShellViewModel.Navigate`。命令面板（Ctrl+K）复用同一套导航入口。
 
 ## 数据
 

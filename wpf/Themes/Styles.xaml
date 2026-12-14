@@ -217,7 +217,7 @@
         </Style.Triggers>
     </Style>
 
-    <!-- 顶部导航按钮：悬停时轻微放大（140ms），选中背景 / 圆角仍是原来的硬切换 -->
+    <!-- 侧栏导航按钮：悬停时轻微放大（140ms），选中背景 / 圆角仍是原来的硬切换 -->
     <Style x:Key="TopNavButton" TargetType="RadioButton">
         <Setter Property="Foreground" Value="{DynamicResource MutedBrush}" />
         <Setter Property="FontSize" Value="12.5" />
@@ -292,7 +292,7 @@
         </Setter>
     </Style>
 
-    <!-- 内容区小分段按钮（模组 / 资源包 / 光影）：只做视觉切换，不参与顶部导航分组 -->
+    <!-- 内容区小分段按钮（模组 / 资源包 / 光影）：只做视觉切换，不参与侧栏导航分组 -->
     <!-- 分段控件外框：登录页 / 设置页共用（设置页有同名局部样式，优先局部） -->
     <!-- 模态卡片右上角圆形关闭按钮 -->
     <Style x:Key="ModalCloseButton" TargetType="Button">
@@ -571,6 +571,42 @@
                                     </Storyboard>
                                 </BeginStoryboard>
                             </Trigger.EnterActions>
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <!-- ======== 新侧栏主导航（垂直）：图标 + 文字，选中时柔和底色 + 左侧强调条 ======== -->
+    <Style x:Key="SideNavButton" TargetType="RadioButton">
+        <Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}" />
+        <Setter Property="FontSize" Value="13" />
+        <Setter Property="FontWeight" Value="SemiBold" />
+        <Setter Property="Height" Value="42" />
+        <Setter Property="Margin" Value="0,2" />
+        <Setter Property="Cursor" Value="Hand" />
+        <Setter Property="GroupName" Value="SideNav" />
+        <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="RadioButton">
+                    <Grid Background="Transparent">
+                        <Border x:Name="bd" CornerRadius="11" Background="Transparent" />
+                        <Border x:Name="bar" Width="3" Margin="0,9" HorizontalAlignment="Left"
+                                CornerRadius="0,2,2,0" Background="Transparent" Opacity="0" />
+                        <ContentPresenter Margin="13,0,10,0" VerticalAlignment="Center" />
+                    </Grid>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter TargetName="bd" Property="Background" Value="{DynamicResource HoverBrush}" />
+                            <Setter Property="Foreground" Value="{DynamicResource TextBrush}" />
+                        </Trigger>
+                        <Trigger Property="IsChecked" Value="True">
+                            <Setter TargetName="bd" Property="Background" Value="{DynamicResource AccentSoftBrush}" />
+                            <Setter TargetName="bar" Property="Background" Value="{DynamicResource AccentBrush}" />
+                            <Setter TargetName="bar" Property="Opacity" Value="1" />
+                            <Setter Property="Foreground" Value="{DynamicResource AccentTextBrush}" />
                         </Trigger>
                     </ControlTemplate.Triggers>
                 </ControlTemplate>

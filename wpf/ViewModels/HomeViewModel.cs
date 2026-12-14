@@ -16,6 +16,7 @@ public sealed class RecentInstanceVm
     public string Meta { get; init; } = "";
     public string Initial { get; init; } = "";
     public ImageSource? Icon { get; init; }
+    public bool HasIcon => Icon is not null;
 }
 
 /// <summary>主页「最近打开的单人游戏」中的一行（一次扫描 saves 得到，点击按存档目录名 quickPlay）。</summary>
@@ -328,10 +329,18 @@ public sealed class HomeViewModel : INotifyPropertyChanged
 
     private static string InstanceLabel(Instance instance)
     {
-        var name = string.IsNullOrWhiteSpace(instance.Name) ? "未命名版本" : instance.Name;
-        var version = string.IsNullOrWhiteSpace(instance.Version) ? "" : " · " + instance.Version;
-        var loader = string.IsNullOrWhiteSpace(instance.Loader) ? "" : " · " + PageUi.LoaderLabel(instance.Loader);
-        return name + version + loader;
+        var label = string.IsNullOrWhiteSpace(instance.Name) ? "未命名版本" : instance.Name;
+        if (!string.IsNullOrWhiteSpace(instance.Version)
+            && !label.Contains(instance.Version, StringComparison.OrdinalIgnoreCase))
+        {
+            label += " · " + instance.Version;
+        }
+        var loader = string.IsNullOrWhiteSpace(instance.Loader) ? "" : PageUi.LoaderLabel(instance.Loader);
+        if (loader.Length > 0 && !label.Contains(loader, StringComparison.OrdinalIgnoreCase))
+        {
+            label += " · " + loader;
+        }
+        return label;
     }
 
     private static string SafeFullPath(string path)
@@ -363,6 +372,13 @@ public sealed class HomeViewModel : INotifyPropertyChanged
         OnPropertyChanged(nameof(HasRecent));
         OnPropertyChanged(nameof(InstanceName));
         OnPropertyChanged(nameof(InstanceMeta));
+        OnPropertyChanged(nameof(InstanceInitial));
+        OnPropertyChanged(nameof(ActiveInstanceIcon));
+        OnPropertyChanged(nameof(HasActiveInstanceIcon));
+        OnPropertyChanged(nameof(TotalPlayText));
+        OnPropertyChanged(nameof(WeekPlayText));
+        OnPropertyChanged(nameof(LaunchCountText));
+        OnPropertyChanged(nameof(VersionCountText));
         OnPropertyChanged(nameof(LaunchSub));
         OnPropertyChanged(nameof(AccountName));
         OnPropertyChanged(nameof(AccountAvatar));
@@ -386,33 +402,21 @@ public sealed class HomeViewModel : INotifyPropertyChanged
         OnPropertyChanged(nameof(HasRecentServers));
         OnPropertyChanged(nameof(HasNoRecentServers));
         OnPropertyChanged(nameof(RecentServersEmpty));
-        OnPropertyChanged(nameof(ShowSavesEntry));
-        OnPropertyChanged(nameof(ShowServersEntry));
-        OnPropertyChanged(nameof(ShowJoinEntry));
-        OnPropertyChanged(nameof(HasAnyGameEntry));
         NotifyHomeLayout();
     }
 
     /// <summary>主页布局 / 模块开关 / 问候语一次性通知：Refresh 时统一刷新，切页回来即可看到新布局。</summary>
     private void NotifyHomeLayout()
     {
-        OnPropertyChanged(nameof(IsCompactLayout));
-        OnPropertyChanged(nameof(HomeContentMaxWidth));
-        OnPropertyChanged(nameof(HomeContentAlignment));
         OnPropertyChanged(nameof(GreetingText));
         OnPropertyChanged(nameof(HasGreeting));
         OnPropertyChanged(nameof(HasNoGreeting));
         OnPropertyChanged(nameof(ShowCurrentInstance));
-        OnPropertyChanged(nameof(ShowGameEntries));
         OnPropertyChanged(nameof(ShowRecentSaves));
         OnPropertyChanged(nameof(ShowRecentServers));
         OnPropertyChanged(nameof(ShowLaunchCard));
         OnPropertyChanged(nameof(ShowRecentInstances));
-        OnPropertyChanged(nameof(ShowGameEntryPanel));
-        OnPropertyChanged(nameof(ShowRecentRow));
-        OnPropertyChanged(nameof(ShowRightPanel));
-        OnPropertyChanged(nameof(ShowRightLaunchCard));
-        OnPropertyChanged(nameof(ShowInlineLaunchCard));
+        OnPropertyChanged(nameof(ShowHero));
         OnPropertyChanged(nameof(ShowEmptyState));
     }
 
@@ -452,7 +456,7 @@ public sealed class HomeViewModel : INotifyPropertyChanged
     public string AccountName => _store.ActiveAccount?.Name ?? "未添加账户";
 
     /// <summary>
-    /// 右上角账户头像：本地皮肤 / 已缓存的远程皮肤统一交给 PageImages 裁剪头部
+    /// 侧栏账户头像：本地皮肤 / 已缓存的远程皮肤统一交给 PageImages 裁剪头部
     /// （PageImages 内部按「路径 + 写入时间」缓存并返回已冻结的 ImageSource，反复求值不会重复解码）。
     /// 回退优先级：账户自己的皮肤 → 离线账户借用微软账户头像（ResolveHeadSource）→
     /// 按账户名选默认头颅（名字含 alex → Alex，否则 Steve）。
@@ -522,13 +526,30 @@ public sealed class HomeViewModel : INotifyPropertyChanged
         _ => "离线账户",
     };
 
-    /// <summary>是否已有账户（右上角账户卡片据此决定点击行为）。</summary>
+    /// <summary>当前版本占位字母（新主页 Hero 用）。</summary>
+    public string InstanceInitial => string.IsNullOrWhiteSpace(InstanceName) ? "?" : InstanceName.Trim()[..1].ToUpperInvariant();
+    public ImageSource? ActiveInstanceIcon => _store.ActiveInstance is { } inst ? LoadRecentIcon(inst.Loader) : null;
+    public bool HasActiveInstanceIcon => ActiveInstanceIcon is not null;
+
+    // 新主页统计条：总时长 / 本周 / 启动次数 / 版本数。
+    public string TotalPlayText => FormatPlayMinutes(_store.Stats.TotalMinutes);
+    public string WeekPlayText => FormatPlayMinutes(_store.Stats.WeekMinutes);
+    public string LaunchCountText => _store.Stats.Launches > 0 ? $"{_store.Stats.Launches} 次" : "0 次";
+    public string VersionCountText => $"{_store.Instances.Count} 个";
+
+    private static string FormatPlayMinutes(int minutes)
+    {
+        if (minutes <= 0) return "0 分钟";
+        return minutes >= 60 ? $"{minutes / 60} 小时 {minutes % 60} 分" : $"{minutes} 分钟";
+    }
+
+    /// <summary>是否已有账户（侧栏账户卡片据此决定点击行为）。</summary>
     public bool HasAccount => _store.ActiveAccount is not null;
-    /// <summary>没有账户时右上角账户卡片显示「+」角标（悬停出现）。</summary>
+    /// <summary>没有账户时侧栏账户卡片显示「+」角标（悬停出现）。</summary>
     public bool HasNoAccount => !HasAccount;
     /// <summary>没有账户时不显示账户类型副标题（不再提醒「启动时会提示添加」）。</summary>
     public bool ShowAccountType => HasAccount;
-    /// <summary>右上角账户卡片悬停提示：有账户 → 打开账户页；没有 → 添加账户。</summary>
+    /// <summary>侧栏账户卡片悬停提示：有账户 → 打开账户页；没有 → 添加账户。</summary>
     public string AccountToolTip => HasAccount ? "打开账户页面" : "添加账户";
     public string JavaText
     {
@@ -560,32 +581,6 @@ public sealed class HomeViewModel : INotifyPropertyChanged
         : "读取存档目录失败：" + _recentSavesError;
     public string RecentServersEmpty => "还没有服务器。在「服务器列表」添加后会出现在这里。";
 
-    // ---------- 主页游戏入口（可在 设置 → 外观 → 主页入口 隐藏） ----------
-    public bool ShowSavesEntry => _store.Settings.ShowHomeSaves;
-    public bool ShowServersEntry => _store.Settings.ShowHomeServers;
-    public bool ShowJoinEntry => _store.Settings.ShowHomeJoin;
-    public bool HasAnyGameEntry => ShowSavesEntry || ShowServersEntry || ShowJoinEntry;
-
-    // ---------- 主页布局（设置 → 外观 → 主页布局） ----------
-    /// <summary>紧凑单栏布局：隐藏右侧「最近版本 / 启动游戏」，左栏加宽，启动卡片移到左栏底部。</summary>
-    public bool IsCompactLayout => string.Equals(_store.Settings.HomeLayout, "compact", StringComparison.OrdinalIgnoreCase);
-
-    public IReadOnlyList<string> HomeModuleOrder => _store.Settings.HomeModuleOrder;
-
-    public void SaveHomeModuleOrder(IEnumerable<string> keys)
-    {
-        _store.Settings.HomeModuleOrder = keys.Where(k => !string.IsNullOrWhiteSpace(k)).ToList();
-        _store.Save();
-    }
-
-    
-
-    /// <summary>左栏最大宽度：标准 640 / 紧凑 960（改布局后由 Refresh 通知）。</summary>
-    public double HomeContentMaxWidth => IsCompactLayout ? 960 : 640;
-
-    /// <summary>紧凑布局下拉伸左栏以利用宽度；标准布局保持原来的左对齐窄栏。</summary>
-    public HorizontalAlignment HomeContentAlignment => IsCompactLayout ? HorizontalAlignment.Stretch : HorizontalAlignment.Left;
-
     /// <summary>主页问候语：「问候语，账户名」；留空表示不显示问候（标题回退为「主页」）。</summary>
     public string GreetingText
     {
@@ -603,23 +598,12 @@ public sealed class HomeViewModel : INotifyPropertyChanged
 
     // ---------- 主页模块开关（设置 → 外观 → 主页布局） ----------
     public bool ShowCurrentInstance => _store.Settings.HomeShowCurrentInstance;
-    public bool ShowGameEntries => _store.Settings.HomeShowGameEntries;
     public bool ShowRecentSaves => _store.Settings.HomeShowRecentSaves;
     public bool ShowRecentServers => _store.Settings.HomeShowRecentServers;
     public bool ShowLaunchCard => _store.Settings.HomeShowLaunchCard;
     public bool ShowRecentInstances => _store.Settings.HomeShowRecentInstances;
-
-    /// <summary>当前版本卡片里的游戏快捷入口：模块开关 + 至少一个「主页入口」开着才显示。</summary>
-    public bool ShowGameEntryPanel => ShowCurrentInstance && ShowGameEntries && HasAnyGameEntry;
-
-    /// <summary>「最近存档 / 最近服务器」整行：至少显示一张卡片。</summary>
-    public bool ShowRecentRow => ShowRecentSaves || ShowRecentServers;
-
-    /// <summary>右下角面板（最近版本 + 启动卡片）：标准布局且至少一张卡片显示。</summary>
-    public bool ShowRightPanel => !IsCompactLayout && (ShowRecentInstances || ShowLaunchCard);
-    public bool ShowRightLaunchCard => ShowLaunchCard && !IsCompactLayout;
-    /// <summary>紧凑布局的启动卡片：从右下角移到左栏底部，保证紧凑布局下仍能启动游戏。</summary>
-    public bool ShowInlineLaunchCard => ShowLaunchCard && IsCompactLayout;
+    /// <summary>Hero 同时承载版本信息与启动按钮：任一模块开启就显示。</summary>
+    public bool ShowHero => ShowCurrentInstance || ShowLaunchCard;
 
     /// <summary>所有主页模块都被隐藏时显示一张提示卡片（账户卡片与问候语不受影响）。</summary>
     public bool ShowEmptyState => !ShowCurrentInstance && !ShowRecentSaves && !ShowRecentServers && !ShowLaunchCard && !ShowRecentInstances;
@@ -804,7 +788,7 @@ public sealed class HomeViewModel : INotifyPropertyChanged
         }
     }
 
-    /// <summary>没有账户时弹出「添加账户」选择器；添加成功后立即刷新右上角账户卡片。</summary>
+    /// <summary>没有账户时弹出「添加账户」选择器；添加成功后立即刷新侧栏账户卡片。</summary>
     private async Task<Account?> EnsureAccountAsync()
     {
         var account = _store.ActiveAccount;
