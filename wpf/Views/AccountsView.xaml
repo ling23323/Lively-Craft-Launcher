@@ -186,34 +186,37 @@
                                 <ColumnDefinition Width="Auto" />
                             </Grid.ColumnDefinitions>
 
-                            <!-- 大头像 + 登录状态点 -->
-                            <Grid Width="56" Height="56" VerticalAlignment="Center">
-                                <Border CornerRadius="18" Background="{DynamicResource AccentSoftBrush}">
-                                    <TextBlock Text="{Binding ActiveAccount.Initial, FallbackValue='?'}" FontSize="20"
-                                               FontWeight="Bold" HorizontalAlignment="Center" VerticalAlignment="Center"
-                                               Foreground="{DynamicResource AccentTextBrush}" />
-                                </Border>
-                                <Border CornerRadius="18" ClipToBounds="True">
-                                    <Image Source="{Binding ActiveAccount.Avatar}" Stretch="UniformToFill" RenderOptions.BitmapScalingMode="NearestNeighbor" />
-                                </Border>
-                                <Border Width="13" Height="13" CornerRadius="7" Margin="0,0,-2,-2"
-                                        HorizontalAlignment="Right" VerticalAlignment="Bottom" BorderThickness="2"
-                                        BorderBrush="{DynamicResource PanelStrongBrush}" ToolTip="{Binding ActiveAccountStatusText}">
-                                    <Border.Style>
-                                        <Style TargetType="Border">
-                                            <Setter Property="Background" Value="{DynamicResource MutedBrush}" />
-                                            <Style.Triggers>
-                                                <DataTrigger Binding="{Binding ActiveAccountLoginValid}" Value="True">
-                                                    <Setter Property="Background" Value="{DynamicResource GreenBrush}" />
-                                                </DataTrigger>
-                                                <DataTrigger Binding="{Binding ActiveAccountNeedsLogin}" Value="True">
-                                                    <Setter Property="Background" Value="{DynamicResource RedBrush}" />
-                                                </DataTrigger>
-                                            </Style.Triggers>
-                                        </Style>
-                                    </Border.Style>
-                                </Border>
-                            </Grid>
+                            <!-- 大头像 + 登录状态点 + 当前皮肤 2D 预览（导入本地皮肤后这里会立即刷新） -->
+                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                <Grid Width="56" Height="56" VerticalAlignment="Center">
+                                    <Border CornerRadius="18" Background="{DynamicResource AccentSoftBrush}">
+                                        <TextBlock Text="{Binding ActiveAccount.Initial, FallbackValue='?'}" FontSize="20"
+                                                   FontWeight="Bold" HorizontalAlignment="Center" VerticalAlignment="Center"
+                                                   Foreground="{DynamicResource AccentTextBrush}" />
+                                    </Border>
+                                    <Border CornerRadius="18" ClipToBounds="True">
+                                        <Image Source="{Binding ActiveAccount.Avatar}" Stretch="UniformToFill" RenderOptions.BitmapScalingMode="NearestNeighbor" />
+                                    </Border>
+                                    <Border Width="13" Height="13" CornerRadius="7" Margin="0,0,-2,-2"
+                                            HorizontalAlignment="Right" VerticalAlignment="Bottom" BorderThickness="2"
+                                            BorderBrush="{DynamicResource PanelStrongBrush}" ToolTip="{Binding ActiveAccountStatusText}">
+                                        <Border.Style>
+                                            <Style TargetType="Border">
+                                                <Setter Property="Background" Value="{DynamicResource MutedBrush}" />
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding ActiveAccountLoginValid}" Value="True">
+                                                        <Setter Property="Background" Value="{DynamicResource GreenBrush}" />
+                                                    </DataTrigger>
+                                                    <DataTrigger Binding="{Binding ActiveAccountNeedsLogin}" Value="True">
+                                                        <Setter Property="Background" Value="{DynamicResource RedBrush}" />
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </Border.Style>
+                                    </Border>
+                                </Grid>
+
+                            </StackPanel>
 
                             <!-- 名称 / 类型 / 登录状态 / 最近使用 -->
                             <StackPanel Grid.Column="1" Margin="14,0,16,0" VerticalAlignment="Center">
@@ -255,6 +258,19 @@
                                            FontFamily="Consolas, Cascadia Mono, Microsoft YaHei UI"
                                            Margin="0,6,0,0" TextTrimming="CharacterEllipsis" MaxWidth="360"
                                            ToolTip="{Binding ActiveAccount.Uuid}" />
+                                <!-- 皮肤 / 披风信息：只读展示本地皮肤与登录令牌里已有的披风数据，不发起联网请求 -->
+                                <WrapPanel Margin="0,8,0,0" VerticalAlignment="Center">
+                                    <TextBlock Text="{Binding ActiveAccountSkinText}" Style="{StaticResource CaptionText}"
+                                               VerticalAlignment="Center" />
+                                    <TextBlock Text=" · " Style="{StaticResource CaptionText}" VerticalAlignment="Center" />
+                                    <TextBlock Text="{Binding ActiveAccountCapeText}" Style="{StaticResource CaptionText}"
+                                               VerticalAlignment="Center"
+                                               ToolTip="{Binding ActiveAccountCapeToolTip}" />
+                                </WrapPanel>
+                                <TextBlock Text="{Binding ActiveAccountCapeAddress}" Style="{StaticResource CaptionText}"
+                                           Margin="0,3,0,0" MaxWidth="360" TextTrimming="CharacterEllipsis"
+                                           ToolTip="{Binding ActiveAccountCapeAddress}"
+                                           Visibility="{Binding HasActiveAccountCapeAddress, Converter={StaticResource BoolToVisibility}}" />
                             </StackPanel>
 
                             <!-- 快捷操作 -->
@@ -273,6 +289,9 @@
                                     <Button Content="皮肤与披风" Style="{StaticResource GhostButton}" Height="32" Padding="12,0"
                                             Margin="8,0,0,0" Click="OpenSkinPage_Click"
                                             ToolTip="更换并保存当前账户的皮肤与披风" />
+                                    <Button Content="导入本地皮肤" Style="{StaticResource GhostButton}" Height="32"
+                                            Padding="12,0" Margin="6,0,0,0" Click="ImportSkin_Click"
+                                            ToolTip="选择一张 64×64 或 64×32 的皮肤 PNG，保存到当前账户并在启动器里作为头像 / 皮肤预览（不改变游戏内皮肤）" />
                                     <Button Content="＋ 添加账户" Style="{StaticResource PrimaryButton}" Height="32"
                                             Padding="14,0" Margin="8,0,0,0"
                                             ToolTip="添加离线账户、微软正版账户或第三方账户"
@@ -502,6 +521,16 @@
                                        Margin="0,3,0,0" HorizontalAlignment="Center"
                                        TextTrimming="CharacterEllipsis" ToolTip="{Binding SelectedSkin.FileName}" />
                             <Border Height="1" Background="{DynamicResource LineBrush}" Margin="0,12,0,10" />
+                            <!-- 当前账户的皮肤 / 披风信息：披风地址只展示登录令牌已有的数据，不联网请求 -->
+                            <TextBlock Text="{Binding ActiveAccountSkinText}" Style="{StaticResource CaptionText}"
+                                       HorizontalAlignment="Center" />
+                            <TextBlock Text="{Binding ActiveAccountCapeText}" Style="{StaticResource CaptionText}"
+                                       HorizontalAlignment="Center" Margin="0,3,0,0"
+                                       ToolTip="{Binding ActiveAccountCapeToolTip}" />
+                            <TextBlock Text="{Binding ActiveAccountCapeAddress}" Style="{StaticResource CaptionText}"
+                                       Margin="0,3,0,0" TextWrapping="Wrap" TextAlignment="Center"
+                                       ToolTip="{Binding ActiveAccountCapeAddress}"
+                                       Visibility="{Binding HasActiveAccountCapeAddress, Converter={StaticResource BoolToVisibility}}" />
                         </StackPanel>
                     </Border>
 

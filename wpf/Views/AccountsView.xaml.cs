@@ -172,6 +172,22 @@ public partial class AccountsView : UserControl
 
     private void Rescan_Click(object sender, RoutedEventArgs e) => _vm.ReloadSkins();
 
+    /// <summary>
+    /// 「导入本地皮肤」：选择一张 PNG 后交给 ViewModel 校验（必须是 PNG，尺寸 64×64 或 64×32），
+    /// 校验通过会复制到当前账户皮肤目录并写回账户，头像 / 皮肤预览 / 披风信息一起刷新。
+    /// </summary>
+    private void ImportSkin_Click(object sender, RoutedEventArgs e)
+    {
+        var dialog = new Microsoft.Win32.OpenFileDialog
+        {
+            Title = "导入本地皮肤",
+            Filter = "皮肤图片 (*.png)|*.png",
+            CheckFileExists = true,
+        };
+        if (dialog.ShowDialog(Window.GetWindow(this)) != true) return;
+        _vm.ImportLocalSkin(dialog.FileName);
+    }
+
     /// <summary>「＋ 添加皮肤」：选择一个或多个 PNG 复制进本地皮肤目录，再重新扫描。</summary>
     private void AddSkin_Click(object sender, RoutedEventArgs e)
     {

@@ -4,18 +4,18 @@ D:\ling\Documents\GitHub\Lively-Craft-Launcher\tests\LivelyCraft.Checks\obj\Rele
 D:\ling\Documents\GitHub\Lively-Craft-Launcher\tests\LivelyCraft.Checks\obj\Release\net10.0-windows\LivelyCraft.Checks.AssemblyInfo.cs
 D:\ling\Documents\GitHub\Lively-Craft-Launcher\tests\LivelyCraft.Checks\obj\Release\net10.0-windows\LivelyCraft.Checks.csproj.CoreCompileInputs.cache
 D:\ling\Documents\GitHub\Lively-Craft-Launcher\tests\LivelyCraft.Checks\obj\Release\net10.0-windows\LivelyCraft.Checks.sourcelink.json
-D:\ling\Documents\GitHub\Lively-Craft-Launcher\tests\LivelyCraft.Checks\bin\Release\net10.0-windows\LivelyCraftLauncher.deps.json
-D:\ling\Documents\GitHub\Lively-Craft-Launcher\tests\LivelyCraft.Checks\bin\Release\net10.0-windows\LivelyCraftLauncher.runtimeconfig.json
-D:\ling\Documents\GitHub\Lively-Craft-Launcher\tests\LivelyCraft.Checks\bin\Release\net10.0-windows\LivelyCraftLauncher.exe
 D:\ling\Documents\GitHub\Lively-Craft-Launcher\tests\LivelyCraft.Checks\bin\Release\net10.0-windows\LivelyCraft.Checks.exe
 D:\ling\Documents\GitHub\Lively-Craft-Launcher\tests\LivelyCraft.Checks\bin\Release\net10.0-windows\LivelyCraft.Checks.deps.json
 D:\ling\Documents\GitHub\Lively-Craft-Launcher\tests\LivelyCraft.Checks\bin\Release\net10.0-windows\LivelyCraft.Checks.runtimeconfig.json
 D:\ling\Documents\GitHub\Lively-Craft-Launcher\tests\LivelyCraft.Checks\bin\Release\net10.0-windows\LivelyCraft.Checks.dll
 D:\ling\Documents\GitHub\Lively-Craft-Launcher\tests\LivelyCraft.Checks\bin\Release\net10.0-windows\LivelyCraft.Checks.pdb
-D:\ling\Documents\GitHub\Lively-Craft-Launcher\tests\LivelyCraft.Checks\bin\Release\net10.0-windows\LivelyCraftLauncher.dll
 D:\ling\Documents\GitHub\Lively-Craft-Launcher\tests\LivelyCraft.Checks\obj\Release\net10.0-windows\LivelyCr.10FFF296.Up2Date
 D:\ling\Documents\GitHub\Lively-Craft-Launcher\tests\LivelyCraft.Checks\obj\Release\net10.0-windows\LivelyCraft.Checks.dll
 D:\ling\Documents\GitHub\Lively-Craft-Launcher\tests\LivelyCraft.Checks\obj\Release\net10.0-windows\refint\LivelyCraft.Checks.dll
 D:\ling\Documents\GitHub\Lively-Craft-Launcher\tests\LivelyCraft.Checks\obj\Release\net10.0-windows\LivelyCraft.Checks.pdb
 D:\ling\Documents\GitHub\Lively-Craft-Launcher\tests\LivelyCraft.Checks\obj\Release\net10.0-windows\LivelyCraft.Checks.genruntimeconfig.cache
 D:\ling\Documents\GitHub\Lively-Craft-Launcher\tests\LivelyCraft.Checks\obj\Release\net10.0-windows\ref\LivelyCraft.Checks.dll
+D:\ling\Documents\GitHub\Lively-Craft-Launcher\tests\LivelyCraft.Checks\bin\Release\net10.0-windows\Lively Craft Launcher.deps.json
+D:\ling\Documents\GitHub\Lively-Craft-Launcher\tests\LivelyCraft.Checks\bin\Release\net10.0-windows\Lively Craft Launcher.runtimeconfig.json
+D:\ling\Documents\GitHub\Lively-Craft-Launcher\tests\LivelyCraft.Checks\bin\Release\net10.0-windows\Lively Craft Launcher.exe
+D:\ling\Documents\GitHub\Lively-Craft-Launcher\tests\LivelyCraft.Checks\bin\Release\net10.0-windows\Lively Craft Launcher.dll

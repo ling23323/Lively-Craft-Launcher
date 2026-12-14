@@ -11,11 +11,13 @@ public partial class ServersView : UserControl
     private readonly ServersViewModel _vm;
     private bool _loaded;
 
-    public ServersView(Store store, string sub)
+    public ServersView(Store store, string sub, bool embedded = false)
     {
         InitializeComponent();
         _vm = new ServersViewModel(store, sub);
         DataContext = _vm;
+        // 作为「游戏 → 服务器列表」子页嵌入时，外边距由 GamesView 提供，页头只保留一份。
+        if (embedded) Root.Margin = new Thickness(0);
         Loaded += OnLoaded;
     }
 
@@ -39,19 +41,24 @@ public partial class ServersView : UserControl
 
     private void ServerVersion_Changed(object sender, System.Windows.Controls.SelectionChangedEventArgs e)
     {
-        if (sender is FrameworkElement { DataContext: ServerRow row }) _vm.SaveServerVersion(row);
+        if (sender is ComboBox { DataContext: ServerRow row } box && box.SelectedItem is ServerVersionOption option)
+        {
+            // 直接从选择框读值：TwoWay 绑定更新 Entry 的时机在不同 WPF 版本下可能晚于 SelectionChanged，
+            // 旧实现读 row.Entry.InstanceId 会读到旧值，导致选了版本但没有写盘、下次打开又变回去。
+            row.CommitOption(option);
+            _vm.SaveServerVersion(row);
+        }
     }
 
     private void OpenAddServer_Click(object sender, RoutedEventArgs e)
     {
         if (MainWindow.Current is not { } host) return;
-        var view = new AddServerView(_vm.InstancesForServer, (name, address, instanceId) =>
+        var view = new AddServerView((name, address, instanceId) =>
         {
             try
             {
                 _vm.NewName = name;
                 _vm.NewAddress = address;
-                _vm.NewInstanceId = instanceId;
                 _vm.Add();
                 return _vm.AddError ?? "";
             }

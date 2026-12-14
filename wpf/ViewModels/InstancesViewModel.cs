@@ -383,6 +383,38 @@ public sealed class InstancesViewModel : PageVmBase
         }
     }
 
+    /// <summary>Java 下拉框用索引绑定：选项列表异步刷新后也能稳定选中（SelectedItem/SelectedValue 在空字符串项上不可靠）。</summary>
+    public int SelectedJavaIndex
+    {
+        get
+        {
+            var list = JavaOptions;
+            var path = _store.Settings.JavaPath ?? "";
+            for (var i = 0; i < list.Count; i++)
+            {
+                if (string.Equals(list[i].Path, path, StringComparison.OrdinalIgnoreCase)) return i;
+            }
+            return list.Count > 0 ? 0 : -1;
+        }
+        set
+        {
+            // ItemsSource 刚填充时 ComboBox 会先把 SelectedIndex 推成 -1：这里忽略并让绑定重新读取当前索引。
+            if (value < 0)
+            {
+                OnPropertyChanged();
+                return;
+            }
+            if (value >= JavaOptions.Count) return;
+            var path = JavaOptions[value].Path ?? "";
+            if (string.Equals(_store.Settings.JavaPath, path, StringComparison.OrdinalIgnoreCase)) return;
+            _store.Settings.JavaPath = path;
+            _store.Save();
+            OnPropertyChanged(nameof(SelectedJavaChoice));
+            OnPropertyChanged(nameof(JavaText));
+            OnPropertyChanged();
+        }
+    }
+
         public string JavaText => string.IsNullOrWhiteSpace(_store.Settings.JavaPath)
         ? _javaText
         : "手动 · " + PageUi.ShortPath(_store.Settings.JavaPath, 32);
@@ -400,6 +432,7 @@ public sealed class InstancesViewModel : PageVmBase
             : "已检测到：" + string.Join("；", list.Take(3).Select(j => $"Java {j.Major}（{j.Path}）"));
         OnPropertyChanged(nameof(JavaOptions));
         OnPropertyChanged(nameof(SelectedJavaChoice));
+        OnPropertyChanged(nameof(SelectedJavaIndex));
         OnPropertyChanged(nameof(JavaText));
         OnPropertyChanged(nameof(DetectedJavaHint));
     }
@@ -931,7 +964,7 @@ public sealed class InstancesViewModel : PageVmBase
     public string EmptyHint => _sub switch
     {
         "favorite" => "在版本详情里点「收藏」，就会出现在这里。",
-        _ => "点右上角「新建版本」下载第一个版本，或用上方「添加游戏目录…」扫描现成的 .minecraft。",
+        _ => "点右上角「新建版本」下载第一个版本；已有 .minecraft 的话用「导入版本…」或「添加游戏目录…」扫描。",
     };
 
     public bool ShowCreateButton => !IsCreating;
@@ -1635,11 +1668,13 @@ public sealed class InstancesViewModel : PageVmBase
         ProgressStage = "准备安装";
         ProgressDetail = instance.Version;
 
+        var lastDetail = "";
         var progress = new Progress<InstallProgress>(p =>
         {
-            ProgressPercent = p.Percent;
+            ProgressPercent = Math.Max(ProgressPercent, p.Percent);
             ProgressStage = PageUi.StageLabel(p.Stage);
             ProgressDetail = p.Detail ?? "";
+            if (!string.IsNullOrWhiteSpace(p.Detail)) lastDetail = p.Detail.Trim();
         });
 
         try
@@ -1647,28 +1682,42 @@ public sealed class InstancesViewModel : PageVmBase
             var ok = await AppServices.Launcher.InstallVersionAsync(instance, progress);
             if (ok)
             {
-                instance.Status = "ready";
-                ProgressPercent = 100;
-                ProgressStage = "安装完成";
-
-                if (InstanceRow.IsOptiFineLoader(instance.Loader))
+                // 安装器返回成功后仍做一次本地文件校验：只改状态而不校验会出现「提示已修复、启动仍然缺文件」的假修复。
+                var missing = LauncherService.VerifyInstanceFiles(instance, OwnerDirFor(instance));
+                if (missing.Count > 0)
                 {
-                    // OptiFine 走「先按原版安装 + 手动安装 OptiFine」的方案，这里给出明确提示。
-                    var detected = GameInstaller.FindOptiFineVersion(
-                        OwnerDirFor(instance), instance.Version);
-                    StatusText = string.IsNullOrEmpty(detected)
-                        ? $"「{instance.Name}」已按原版安装 {instance.Version}。OptiFine 需要手动安装：在详情右上角「⚙ 设置」弹窗里点「选择 OptiFine 安装器…」，安装完成后点「检查并修复」重新检测。"
-                        : $"「{instance.Name}」已就绪，将使用 OptiFine：{detected}。";
+                    instance.Status = "error";
+                    ProgressStage = "需要修复";
+                    ErrorText = $"修复未完成：仍缺少{string.Join("、", missing)}。"
+                                + (lastDetail.Length > 0 ? "（" + lastDetail + "）" : "请检查网络 / 下载源后重试。");
                 }
                 else
                 {
-                    StatusText = $"「{instance.Name}」已就绪，可以启动。";
+                    instance.Status = "ready";
+                    ProgressPercent = 100;
+                    ProgressStage = "安装完成";
+
+                    if (InstanceRow.IsOptiFineLoader(instance.Loader))
+                    {
+                        // OptiFine 走「先按原版安装 + 手动安装 OptiFine」的方案，这里给出明确提示。
+                        var detected = GameInstaller.FindOptiFineVersion(
+                            OwnerDirFor(instance), instance.Version);
+                        StatusText = string.IsNullOrEmpty(detected)
+                            ? $"「{instance.Name}」已按原版安装 {instance.Version}。OptiFine 需要手动安装：在详情右上角「⚙ 设置」弹窗里点「选择 OptiFine 安装器…」，安装完成后点「检查并修复」重新检测。"
+                            : $"「{instance.Name}」已就绪，将使用 OptiFine：{detected}。";
+                    }
+                    else
+                    {
+                        StatusText = $"「{instance.Name}」已就绪，可以启动。";
+                    }
                 }
             }
             else
             {
                 instance.Status = "error";
-                ErrorText = "安装没有完成，可稍后点「检查并修复」重试。";
+                ErrorText = lastDetail.Length > 0
+                    ? $"修复没有完成：{lastDetail}"
+                    : "修复没有完成，可稍后点「检查并修复」重试。";
             }
         }
         catch (Exception ex)
@@ -1751,7 +1800,7 @@ public sealed class InstancesViewModel : PageVmBase
 
         var progress = new Progress<LaunchProgress>(p =>
         {
-            ProgressPercent = p.Percent;
+            ProgressPercent = Math.Max(ProgressPercent, p.Percent);
             ProgressStage = PageUi.StageLabel(p.Stage);
             ProgressDetail = p.Detail ?? "";
         });
@@ -2419,6 +2468,413 @@ public sealed class InstancesViewModel : PageVmBase
         StatusText = $"已移除游戏目录记录：{optionPath}（文件未删除）";
         ShowNotice($"已移除游戏目录：{PageUi.ShortPath(optionPath, 60)}（文件未删除）");
         Reload();
+    }
+
+    /* ---------------- 导入已有版本（.minecraft / versions 目录） ---------------- */
+
+    /// <summary>导入来源：versions 目录 + 它所属的游戏根目录（.minecraft）。</summary>
+    private readonly record struct ImportSource(string VersionsDir, string GameRoot);
+
+    /// <summary>
+    /// 「导入版本…」：选择已有的 .minecraft 目录（或其中的 versions 目录），
+    /// 把里面每个带 &lt;目录名&gt;.json 的版本目录登记成一个版本（不复制文件）。
+    /// 成功 / 部分失败都用页面顶部内联提示反馈，不弹阻塞对话框。
+    /// </summary>
+    public void ImportVersions(string folder)
+    {
+        ErrorText = "";
+        StatusText = "";
+        try
+        {
+            var resolved = ResolveImportSource(folder);
+            if (resolved is null)
+            {
+                ErrorText = "所选文件夹里没有找到 versions 目录，请选择 .minecraft 目录或其中的 versions 目录。";
+                ShowNotice(ErrorText, warning: true);
+                return;
+            }
+
+            var source = resolved.Value;
+            var versionsDir = source.VersionsDir;
+            var gameRoot = source.GameRoot;
+            // 导入期间收起新建面板，避免右侧同时开着两个面板。
+            IsCreating = false;
+            var addedInstances = new List<Instance>();
+            var addedNames = new List<string>();
+            var skippedNames = new List<string>();
+            var failedDetails = new List<string>();
+            var unrecognized = 0;
+            var needsRepair = 0;
+
+            foreach (var dir in Directory.EnumerateDirectories(versionsDir)
+                         .OrderBy(path => path, StringComparer.OrdinalIgnoreCase))
+            {
+                var dirName = Path.GetFileName(dir.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar));
+                if (string.IsNullOrWhiteSpace(dirName)) continue;
+
+                // 只认「版本目录/版本目录.json」：版本 ID 与目录名一致，启动器才能按 versions/<id> 找到文件。
+                var jsonPath = Path.Combine(dir, dirName + ".json");
+                if (!File.Exists(jsonPath))
+                {
+                    unrecognized++;
+                    continue;
+                }
+
+                try
+                {
+                    if (!Paths.IsSafeVersionId(dirName))
+                    {
+                        failedDetails.Add($"{dirName}（版本 ID 含不支持字符）");
+                        continue;
+                    }
+
+                    var json = MojangClient.ReadJson<VersionJson>(jsonPath);
+                    if (json is null)
+                    {
+                        failedDetails.Add($"{dirName}（版本 JSON 解析失败）");
+                        continue;
+                    }
+
+                    var raw = File.ReadAllText(jsonPath);
+                    var jsonId = (json.Id ?? "").Trim();
+                    var inheritsFrom = (json.InheritsFrom ?? "").Trim();
+                    var loader = DetectImportLoader(raw, dirName, inheritsFrom);
+                    var displayName = jsonId.Length > 0 ? jsonId : dirName;
+
+                    // 排除已存在的同路径 / 同名版本（同路径用实例目录比较，兼容 Path 为空的老记录）。
+                    var target = SafeFullPath(dir);
+                    var samePath = _store.Instances.FirstOrDefault(existing =>
+                        string.Equals(SafeFullPath(PageUi.InstanceDir(_store, existing)), target,
+                            StringComparison.OrdinalIgnoreCase));
+                    var sameName = _store.Instances.FirstOrDefault(existing =>
+                        string.Equals((existing.Name ?? "").Trim(), displayName, StringComparison.OrdinalIgnoreCase)
+                        || string.Equals((existing.Name ?? "").Trim(), dirName, StringComparison.OrdinalIgnoreCase));
+                    if (samePath is not null || sameName is not null)
+                    {
+                        skippedNames.Add(displayName);
+                        continue;
+                    }
+
+                    // 加载器版本的 Version 必须是基础 MC 版本（启动准备会拿它查加载器元数据），
+                    // 加载器自身版本存进 LoaderVersion，这样导入后可以离线直接启动。
+                    var (gameVersion, loaderVersion) =
+                        ParseImportedVersionInfo(dirName, jsonId, inheritsFrom, loader);
+                    var ready = IsVersionReady(
+                        new ScannedVersion(dirName, "", loader, dir, inheritsFrom), versionsDir);
+                    var instance = new Instance
+                    {
+                        Name = displayName,
+                        Version = gameVersion,
+                        Loader = loader,
+                        LoaderVersion = loaderVersion,
+                        Path = Path.Combine(versionsDir, dirName),
+                        VersionIsolation = true,
+                        Status = ready ? "ready" : "error",
+                        ModCount = CountModFiles(dir),
+                        CreatedAt = DateTimeOffset.Now.ToUnixTimeMilliseconds(),
+                    };
+                    if (!ready)
+                    {
+                        needsRepair++;
+                        instance.Description = "导入时未找到客户端 jar，可点「修复」补全版本文件。";
+                    }
+
+                    _store.Instances.Add(instance);
+                    addedInstances.Add(instance);
+                    addedNames.Add(displayName);
+                }
+                catch (Exception ex)
+                {
+                    AppServices.Log($"导入版本失败 {dir}：{ex.Message}");
+                    failedDetails.Add($"{dirName}（{ex.Message}）");
+                }
+            }
+
+            if (addedInstances.Count == 0)
+            {
+                var reasons = new List<string>();
+                if (skippedNames.Count > 0)
+                {
+                    reasons.Add($"{skippedNames.Count} 个版本已经在列表中（同名或同路径）");
+                }
+                if (failedDetails.Count > 0)
+                {
+                    reasons.Add($"{failedDetails.Count} 个版本目录无法导入（{NoticeNameList(failedDetails)}）");
+                }
+                if (reasons.Count == 0 && unrecognized > 0)
+                {
+                    reasons.Add($"{unrecognized} 个文件夹里没有「目录名/目录名.json」形式的版本配置");
+                }
+                var message = reasons.Count > 0
+                    ? "没有导入新版本：" + string.Join("；", reasons) + "。"
+                    : "所选 versions 目录里没有版本。";
+                ErrorText = skippedNames.Count == 0 && failedDetails.Count > 0 ? message : "";
+                StatusText = message;
+                ShowNotice(message, warning: true);
+                AppServices.Log("导入版本：" + message);
+                return;
+            }
+
+            // 导入的版本属于所选 .minecraft：把它加入游戏目录列表并设为当前，
+            // 启动时 versions / assets / libraries 都从同一目录读取，导入的版本才能真正直接启动。
+            var root = CanonicalGameDir(gameRoot);
+            var switched = !string.Equals(CanonicalGameDir(_store.Settings.GameDir), root,
+                StringComparison.OrdinalIgnoreCase);
+            if (switched) ApplyGameDir(root);
+            if (string.IsNullOrWhiteSpace(_store.Data.ActiveInstanceId))
+            {
+                _store.Data.ActiveInstanceId = addedInstances[0].Id;
+            }
+            _store.Save();
+            Reload();
+            Selected = Instances.FirstOrDefault(row => row.Id == addedInstances[0].Id) ?? Selected;
+
+            var summary = $"已导入 {addedInstances.Count} 个版本：{NoticeNameList(addedNames)}";
+            if (skippedNames.Count > 0) summary += $"；{skippedNames.Count} 个已有版本已跳过";
+            if (failedDetails.Count > 0) summary += $"；{failedDetails.Count} 个版本目录无法导入（{NoticeNameList(failedDetails)}）";
+            if (needsRepair > 0) summary += $"；其中 {needsRepair} 个缺少客户端 jar，已标记为需要修复";
+            if (switched) summary += $"。已把游戏目录切换为：{PageUi.ShortPath(root, 60)}，导入的版本可以直接启动";
+            summary += "。";
+
+            ErrorText = "";
+            StatusText = summary;
+            ShowNotice(summary, warning: failedDetails.Count > 0);
+            AppServices.Log($"导入版本：{summary}");
+        }
+        catch (Exception ex)
+        {
+            ErrorText = "导入版本失败：" + ex.Message;
+            ShowNotice(ErrorText, warning: true);
+            AppServices.Log(ErrorText);
+        }
+    }
+
+    /// <summary>
+    /// 把用户选择的目录解析成「versions 目录 + 游戏根目录」：
+    /// 支持 .minecraft 目录、其中的 versions 目录，以及直接装着版本目录的文件夹。
+    /// </summary>
+    private static ImportSource? ResolveImportSource(string folder)
+    {
+        if (string.IsNullOrWhiteSpace(folder) || !Directory.Exists(folder)) return null;
+        var full = Path.TrimEndingDirectorySeparator(Path.GetFullPath(folder));
+
+        // 1. 直接选了 versions 目录（用户进到 .minecraft/versions 里再选的情况）。
+        if (!Directory.Exists(Path.Combine(full, "versions"))
+            && string.Equals(Path.GetFileName(full), "versions", StringComparison.OrdinalIgnoreCase)
+            && Directory.EnumerateDirectories(full).Any())
+        {
+            var parent = Path.GetDirectoryName(full);
+            return string.IsNullOrWhiteSpace(parent) ? null : new ImportSource(full, parent);
+        }
+
+        // 2. 选了 .minecraft：最多向下钻 4 层找它（兼容启动器把 .minecraft 放在子目录里）。
+        var current = full;
+        for (var depth = 0; depth < 4; depth++)
+        {
+            var candidate = Path.Combine(current, "versions");
+            if (Directory.Exists(candidate)) return new ImportSource(candidate, current);
+
+            var nested = Path.Combine(current, ".minecraft");
+            if (!Directory.Exists(nested)) break;
+            current = nested;
+        }
+
+        // 3. 选了一个「直接装着版本目录」的文件夹（没有 versions 这一层）。
+        try
+        {
+            var hasVersionFolder = Directory.EnumerateDirectories(full).Any(dir =>
+            {
+                var name = Path.GetFileName(dir) ?? "";
+                return name.Length > 0 && File.Exists(Path.Combine(dir, name + ".json"));
+            });
+            if (hasVersionFolder)
+            {
+                var parent = Path.GetDirectoryName(full);
+                if (!string.IsNullOrWhiteSpace(parent)) return new ImportSource(full, parent);
+            }
+        }
+        catch
+        {
+            /* 目录无权访问时按没找到处理 */
+        }
+        return null;
+    }
+
+    /// <summary>
+    /// 按版本 ID / inheritsFrom / 版本 JSON 内容识别加载器。
+    /// 先看 ID 与 inheritsFrom（如 fabric-loader-… / 1.20.1-forge-…），
+    /// 再退回整份 JSON 里的库坐标与主类（兼容目录名或 ID 被改过的版本）。
+    /// </summary>
+    private static string DetectImportLoader(string? jsonText, string versionId, string? inheritsFrom)
+    {
+        var probe = $"{versionId} {inheritsFrom}".ToLowerInvariant();
+        if (probe.Contains("fabric")) return "fabric";
+        if (probe.Contains("neoforge")) return "neoforge"; // 必须在 forge 之前判断
+        if (probe.Contains("quilt")) return "quilt";
+        if (probe.Contains("forge")) return "forge";
+        if (probe.Contains("optifine")) return "optifine";
+
+        var text = (jsonText ?? "").ToLowerInvariant();
+        if (text.Contains("fabric-loader") || text.Contains("net.fabricmc")) return "fabric";
+        if (text.Contains("neoforge") || text.Contains("net.neoforged")) return "neoforge";
+        if (text.Contains("quilt")) return "quilt";
+        if (text.Contains("forge")) return "forge";
+        if (text.Contains("optifine")) return "optifine";
+        return "vanilla";
+    }
+
+    /// <summary>
+    /// 推导导入版本的（基础游戏版本, 加载器版本）：
+    /// Instance.Version 必须是基础 MC 版本，加载器自身版本单独存 LoaderVersion。
+    /// </summary>
+    private static (string GameVersion, string? LoaderVersion) ParseImportedVersionInfo(
+        string folderId, string? jsonId, string? inheritsFrom, string loader)
+    {
+        var folder = (folderId ?? "").Trim();
+        var json = (jsonId ?? "").Trim();
+        var parent = (inheritsFrom ?? "").Trim();
+        var ids = new[] { folder, json }
+            .Where(text => text.Length > 0)
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToList();
+
+        // inheritsFrom 是最可靠的基础版本来源（Fabric / Forge / NeoForge / OptiFine 配置都会写）。
+        var gameVersion = IsBaseGameVersion(parent) ? parent : "";
+        if (gameVersion.Length == 0 && ids.FirstOrDefault(IsBaseGameVersion) is { } fromId)
+        {
+            gameVersion = fromId;
+        }
+        if (gameVersion.Length == 0)
+        {
+            // 加载器版本的 ID 常以「基础版本-加载器…」开头（如 1.20.1-forge-47.2.0），先取开头一段。
+            foreach (var id in ids)
+            {
+                var index = id.IndexOf('-');
+                if (index <= 0) continue;
+                var head = id[..index];
+                if (LooksLikeNumberedVersion(head))
+                {
+                    gameVersion = head;
+                    break;
+                }
+            }
+        }
+        if (gameVersion.Length == 0)
+        {
+            // 再退回 ID 末尾一段（如 fabric-loader-0.15.11-1.20.1）。
+            foreach (var id in ids)
+            {
+                var index = id.LastIndexOf('-');
+                if (index <= 0) continue;
+                var tail = id[(index + 1)..];
+                if (LooksLikeNumberedVersion(tail))
+                {
+                    gameVersion = tail;
+                    break;
+                }
+            }
+        }
+        // 实在识别不出来时退回目录名：至少保证版本能显示，启动前的文件检查会给出提示。
+        if (gameVersion.Length == 0) gameVersion = folder;
+
+        return (gameVersion, ExtractImportedLoaderVersion(ids, loader, gameVersion));
+    }
+
+    /// <summary>文本是否像基础游戏版本（安全目录名、不含加载器字样，且以数字开头）。</summary>
+    private static bool IsBaseGameVersion(string? text)
+    {
+        var value = (text ?? "").Trim();
+        return value.Length > 0
+               && char.IsDigit(value[0])
+               && Paths.IsSafeVersionId(value)
+               && !LooksLikeLoaderProfile(value);
+    }
+
+    /// <summary>纯「数字.数字(.数字)」形式的版本号（例如 1.20.1 / 26.4）。</summary>
+    private static bool LooksLikeNumberedVersion(string? text)
+    {
+        var value = (text ?? "").Trim();
+        if (value.Length == 0) return false;
+        var dots = 0;
+        foreach (var ch in value)
+        {
+            if (ch == '.')
+            {
+                dots++;
+                continue;
+            }
+            if (!char.IsDigit(ch)) return false;
+        }
+        return dots > 0;
+    }
+
+    /// <summary>从版本 ID 里取出加载器自身版本号（去掉加载器前缀与基础游戏版本）。</summary>
+    private static string? ExtractImportedLoaderVersion(
+        IReadOnlyList<string> ids, string loader, string gameVersion)
+    {
+        foreach (var id in ids)
+        {
+            var lower = id.ToLowerInvariant();
+            switch (loader)
+            {
+                case "fabric":
+                case "quilt":
+                {
+                    // 标准 ID：<加载器>-loader-<加载器版本>-<游戏版本>
+                    var prefix = loader + "-loader-";
+                    if (!lower.StartsWith(prefix, StringComparison.Ordinal)) break;
+                    var rest = id[prefix.Length..].Trim();
+                    if (rest.EndsWith("-" + gameVersion, StringComparison.OrdinalIgnoreCase))
+                    {
+                        rest = rest[..^(gameVersion.Length + 1)];
+                    }
+                    if (IsLoaderVersionText(rest)) return rest;
+                    break;
+                }
+                case "forge":
+                {
+                    // 标准 ID：<游戏版本>-forge-<加载器版本>
+                    var marker = lower.IndexOf("-forge", StringComparison.Ordinal);
+                    if (marker <= 0) break;
+                    if (!string.Equals(id[..marker].Trim(), gameVersion, StringComparison.OrdinalIgnoreCase)) break;
+                    var rest = id[(marker + "-forge".Length)..].Trim().TrimStart('-', '_', ' ');
+                    // 兼容 1.7.10-Forge10.13.4.1614-1.7.10 这类把游戏版本又拼在末尾的旧 ID。
+                    if (rest.EndsWith("-" + gameVersion, StringComparison.OrdinalIgnoreCase))
+                    {
+                        rest = rest[..^(gameVersion.Length + 1)];
+                    }
+                    // 兼容 1.12.2-forge1.12.2-14.23.5.2847 这类把游戏版本拼在加载器版本前面的旧 ID。
+                    if (rest.StartsWith(gameVersion + "-", StringComparison.OrdinalIgnoreCase))
+                    {
+                        rest = rest[(gameVersion.Length + 1)..];
+                    }
+                    if (IsLoaderVersionText(rest)) return rest;
+                    break;
+                }
+                case "neoforge":
+                {
+                    // 标准 ID：neoforge-<加载器版本>（个别启动器会加游戏版本前缀）
+                    var marker = lower.IndexOf("neoforge", StringComparison.Ordinal);
+                    if (marker < 0) break;
+                    var before = id[..marker].Trim().TrimEnd('-', '_', ' ');
+                    if (before.Length > 0 && !string.Equals(before, gameVersion, StringComparison.OrdinalIgnoreCase))
+                    {
+                        break;
+                    }
+                    var rest = id[(marker + "neoforge".Length)..].Trim().TrimStart('-', '_', ' ');
+                    if (IsLoaderVersionText(rest)) return rest;
+                    break;
+                }
+            }
+        }
+        return null;
+    }
+
+    /// <summary>加载器版本号必须能安全用作目录名片段。</summary>
+    private static bool IsLoaderVersionText(string? text)
+    {
+        var value = (text ?? "").Trim();
+        return value.Length > 0 && Paths.IsSafeVersionId(value);
     }
 
     /* ---------------- 扫描游戏目录里的版本 ---------------- */

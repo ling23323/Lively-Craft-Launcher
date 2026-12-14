@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Text;
+using System.Text.Json;
 using System.Text.RegularExpressions;
 using LivelyCraft.Models;
 
@@ -200,7 +201,7 @@ public sealed class LauncherService
             token.ThrowIfCancellationRequested();
             bridged.Report(new InstallProgress { Stage = "checking", Detail = "准备版本目录", Percent = 1 });
             PrepareInstanceDir(instanceDir);
-            EnsureLanguage(instance, instanceDir, _store.Settings.SyncGameLanguage);
+            EnsureLanguage(instance, gameDir, instanceDir, _store.Settings.SyncGameLanguage);
             bridged.Report(new InstallProgress { Stage = "checking", Detail = "解析版本与加载器", Percent = 2 });
 
             var versionId = await _installer.PrepareLoaderAsync(
@@ -211,7 +212,7 @@ public sealed class LauncherService
 
             await _installer.InstallAsync(versionId, gameDir, bridged, token, LoaderBaseVersionHint(instance.Version)).ConfigureAwait(false);
 
-            WriteOptionsIfMissing(instance, instanceDir);
+            WriteOptionsIfMissing(instance, gameDir, instanceDir);
             instance.Status = "ready";
             instance.ModCount = CountMods(instanceDir);
             _store.Save();
@@ -496,6 +497,9 @@ public sealed class LauncherService
 
         progress?.Report(new LaunchProgress { Stage = "checking", Detail = "检查游戏文件…", Percent = 1 });
         PrepareInstanceDir(instanceDir);
+        // 每次启动都同步游戏语言：只在安装时同步会让已安装版本始终沿用旧的 lang（例如英文）。
+        WriteOptionsIfMissing(instance, gameDir, instanceDir);
+        EnsureLanguage(instance, gameDir, instanceDir, settings.SyncGameLanguage);
 
         var versionId = await _installer.PrepareLoaderAsync(
             instance,
@@ -1416,7 +1420,8 @@ public sealed class LauncherService
             if (!reported)
             {
                 reported = true;
-                progress?.Report(new LaunchProgress { Stage = "running", Detail = "等待游戏窗口出现…", Percent = 90 });
+                // 不要低于「启动 Java 进程」的进度（97%），否则界面进度条会倒退。
+                progress?.Report(new LaunchProgress { Stage = "running", Detail = "等待游戏窗口出现…", Percent = 99 });
             }
 
             try
@@ -1680,11 +1685,11 @@ public sealed class LauncherService
     /// 关键：非版本隔离的实例，游戏实际读取的是游戏根目录的 options.txt，而不是版本目录；
     /// 旧实现只看版本目录，导致「启动游戏后语言没有同步」。
     /// </summary>
-    private void EnsureLanguage(Instance instance, string instanceDir, bool syncSystemLanguage)
+    private void EnsureLanguage(Instance instance, string gameDir, string instanceDir, bool syncSystemLanguage)
     {
         try
         {
-            var target = ResolveOptionsFile(instance, instanceDir, mustExist: true);
+            var target = ResolveOptionsFile(instance, gameDir, instanceDir, mustExist: true);
             if (target is null) return;
             var lines = File.ReadAllLines(target).ToList();
             var desired = "lang:" + LocaleService.MinecraftLanguage();
@@ -1717,14 +1722,14 @@ public sealed class LauncherService
     /// 找到该实例实际生效的 options.txt：版本目录优先；版本不隔离时回退游戏根目录。
     /// <paramref name="mustExist"/> 为 true 时只返回已存在的文件（用于读取 / 原地修改）。
     /// </summary>
-    private string? ResolveOptionsFile(Instance instance, string instanceDir, bool mustExist)
+    private string? ResolveOptionsFile(Instance instance, string gameDir, string instanceDir, bool mustExist)
     {
         var candidates = new List<string> { Path.Combine(instanceDir, "options.txt") };
         if (!instance.VersionIsolation)
         {
             try
             {
-                candidates.Add(Path.Combine(Paths.GameDir(_store.Settings.GameDir), "options.txt"));
+                candidates.Add(Path.Combine(gameDir, "options.txt"));
             }
             catch
             {
@@ -1738,11 +1743,11 @@ public sealed class LauncherService
         return mustExist ? null : candidates[0];
     }
 
-    private void WriteOptionsIfMissing(Instance instance, string instanceDir)
+    private void WriteOptionsIfMissing(Instance instance, string gameDir, string instanceDir)
     {
         try
         {
-            var target = ResolveOptionsFile(instance, instanceDir, mustExist: false);
+            var target = ResolveOptionsFile(instance, gameDir, instanceDir, mustExist: false);
             if (target is null || File.Exists(target)) return;
             var dir = Path.GetDirectoryName(target);
             if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
@@ -1754,6 +1759,66 @@ public sealed class LauncherService
         {
             /* 写配置失败不影响安装 */
         }
+    }
+
+    /// <summary>
+    /// 检查版本安装后真正需要的文件是否齐全（修复按钮 / 安装完成后调用）。
+    /// 只做本地检查，不联网：版本 JSON、原版客户端 jar，以及加载器版本通过 inheritsFrom 指向的基础版本 jar。
+    /// 返回缺失项的中文清单；为空表示基础文件齐全。
+    /// </summary>
+    public static IReadOnlyList<string> VerifyInstanceFiles(Instance instance, string gameDir)
+    {
+        var missing = new List<string>();
+        var version = (instance.Version ?? "").Trim();
+        if (!Paths.IsSafeVersionId(version))
+        {
+            missing.Add("Minecraft 版本号无效");
+            return missing;
+        }
+
+        var versionDir = Path.Combine(gameDir, "versions", version);
+        var jsonPath = Path.Combine(versionDir, version + ".json");
+        if (!File.Exists(jsonPath))
+        {
+            missing.Add("版本 JSON");
+            return missing;
+        }
+
+        string? baseVersion = null;
+        try
+        {
+            using var doc = JsonDocument.Parse(File.ReadAllText(jsonPath));
+            if (doc.RootElement.TryGetProperty("inheritsFrom", out var parent)
+                && parent.ValueKind == JsonValueKind.String
+                && Paths.IsSafeVersionId(parent.GetString()))
+            {
+                baseVersion = parent.GetString()!.Trim();
+            }
+        }
+        catch
+        {
+            // JSON 损坏时 InstallAsync 会重新写入；这里只把 JSON 缺失列为问题。
+        }
+
+        var vanilla = string.IsNullOrWhiteSpace(instance.Loader)
+                      || string.Equals(instance.Loader, "vanilla", StringComparison.OrdinalIgnoreCase)
+                      || string.Equals(instance.Loader, "optifine", StringComparison.OrdinalIgnoreCase);
+        var clientJar = Path.Combine(versionDir, version + ".jar");
+        if (vanilla && !File.Exists(clientJar))
+        {
+            missing.Add("客户端 jar");
+        }
+        else if (!vanilla && baseVersion is not null)
+        {
+            // 加载器版本本身通常没有 jar，客户端文件来自 inheritsFrom 的基础版本。
+            var baseJar = Path.Combine(gameDir, "versions", baseVersion, baseVersion + ".jar");
+            if (!File.Exists(baseJar) && !File.Exists(clientJar))
+            {
+                missing.Add($"基础版本 {baseVersion} 的客户端 jar");
+            }
+        }
+
+        return missing;
     }
 
     private static int CountMods(string instanceDir)

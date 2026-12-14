@@ -153,6 +153,73 @@ public sealed class AccountsViewModel : PageVmBase
     /// <summary>「切换账户」是否可用：至少两个账户才有切换的意义。</summary>
     public bool HasMultipleAccounts => Accounts.Count > 1;
 
+    /* ---------- 当前账户的皮肤 / 披风信息（只读展示，不发起任何联网请求） ---------- */
+
+    /// <summary>
+    /// 当前账户皮肤来源：本地导入 / 本地皮肤（皮肤库或已缓存的远程皮肤）/ 远程待下载 / 未设置。
+    /// 只读账户上已有的字段求值，不会为了刷新显示去下载皮肤。
+    /// </summary>
+    public string ActiveAccountSkinText
+    {
+        get
+        {
+            var path = ActiveSkinLocalPath;
+            if (path is not null)
+            {
+                // 账户皮肤目录（skins/accounts/<Id>）里的是「导入」的本地皮肤，其余（皮肤库 / 远程缓存）笼统算本地皮肤。
+                var importedRoot = Path.Combine(SkinsDirectory, "accounts");
+                return path.StartsWith(importedRoot, StringComparison.OrdinalIgnoreCase)
+                    ? "皮肤：本地导入"
+                    : "皮肤：本地皮肤";
+            }
+            var account = _store.ActiveAccount;
+            return AccountSkins.IsRemotePath(account?.SkinPath) || AccountSkins.IsRemotePath(account?.AvatarPath)
+                ? "皮肤：远程待下载"
+                : "皮肤：未设置";
+        }
+    }
+
+    /// <summary>当前账户可用的本地皮肤文件（本地导入 / 皮肤库 / 已缓存的远程皮肤）；没有时返回 null。</summary>
+    private string? ActiveSkinLocalPath
+    {
+        get
+        {
+            var account = _store.ActiveAccount;
+            if (account is null) return null;
+            if (AccountSkins.IsLocalFile(account.SkinPath)) return account.SkinPath;
+            return AccountSkins.IsLocalFile(account.AvatarPath) ? account.AvatarPath : null;
+        }
+    }
+
+    /// <summary>
+    /// 当前账户披风状态：登录令牌 / 第三方认证服务器已经给了披风地址时显示「披风：有」，否则「披风：未获取」。
+    /// 微软登录本身不返回披风数据，所以微软账户通常显示「未获取」。
+    /// </summary>
+    public string ActiveAccountCapeText
+        => string.IsNullOrWhiteSpace(_store.ActiveAccount?.CapePath) ? "披风：未获取" : "披风：有";
+
+    /// <summary>
+    /// 当前账户披风地址：还是远程 URL 时原样显示，已缓存 / 本地指定的显示本地文件路径；没有披风数据时为空串。
+    /// </summary>
+    public string ActiveAccountCapeAddress
+    {
+        get
+        {
+            var cape = _store.ActiveAccount?.CapePath;
+            if (string.IsNullOrWhiteSpace(cape)) return "";
+            if (AccountSkins.IsRemotePath(cape)) return "披风地址：" + cape;
+            return AccountSkins.IsLocalFile(cape) ? "披风文件：" + cape : "披风文件：" + cape + "（文件不存在）";
+        }
+    }
+
+    /// <summary>有披风地址时才显示地址行（没有数据只显示「披风：未获取」）。</summary>
+    public bool HasActiveAccountCapeAddress => ActiveAccountCapeAddress.Length > 0;
+
+    /// <summary>披风状态的说明气泡：解释「未获取」不代表启动器没联网，并说明可以手动指定披风。</summary>
+    public string ActiveAccountCapeToolTip => HasActiveAccountCapeAddress
+        ? "披风信息来自账户登录令牌 / 第三方认证服务器的 textures；启动器不会为了查询披风额外联网。"
+        : "当前账户的登录数据里没有披风地址（微软登录不返回披风数据），可在「皮肤与披风」里手动指定披风 PNG。";
+
     /// <summary>账户列表小节标题右侧的数量。</summary>
     public string AccountsCountText => $"共 {Accounts.Count} 个账户";
 
@@ -288,7 +355,9 @@ public sealed class AccountsViewModel : PageVmBase
             nameof(HasActiveAccount), nameof(CanApplySkin),
             nameof(ActiveAccount), nameof(ActiveAccountNeedsLogin), nameof(ActiveAccountLoginValid),
             nameof(ActiveAccountStatusText), nameof(HasMultipleAccounts), nameof(AccountsCountText),
-            nameof(AccountsTabText), nameof(SummaryCountText));
+            nameof(AccountsTabText), nameof(SummaryCountText),
+            nameof(ActiveAccountSkinText), nameof(ActiveAccountCapeText),
+            nameof(ActiveAccountCapeAddress), nameof(HasActiveAccountCapeAddress), nameof(ActiveAccountCapeToolTip));
         // 账户行展示后顺带后台预热远程皮肤（内部串行化，重复调用不会重复下载）。
         _ = AccountSkins.WarmAllAsync(_store);
     }
@@ -463,6 +532,30 @@ public sealed class AccountsViewModel : PageVmBase
 
     public void OpenSkinFolder() => PageUi.OpenFolder(SkinsDirectory);
 
+    /// <summary>
+    /// 「导入本地皮肤」：校验 PNG（64×64 或 64×32）→ 复制到当前账户皮肤目录 → 重建账户行刷新头像 / 预览。
+    /// 失败原因写 <see cref="AddError"/>（页脚红色提示），成功写 <see cref="StatusText"/>（页脚普通提示）。
+    /// </summary>
+    public void ImportLocalSkin(string pngPath)
+    {
+        var account = _store.ActiveAccount;
+        if (account is null)
+        {
+            AddError = "导入皮肤失败：还没有账户，请先添加账户。";
+            return;
+        }
+        var result = AccountSkins.ImportLocalSkin(account, _store, pngPath);
+        if (!result.Ok)
+        {
+            AddError = "导入皮肤失败：" + result.Message;
+            return;
+        }
+        AddError = "";
+        StatusText = result.Message;
+        // 重建账户行：头像（皮肤头颅）、皮肤 / 披风信息一起刷新。
+        ReloadAccounts();
+    }
+
     public void Refresh()
     {
         ReloadAccounts();
@@ -496,6 +589,14 @@ internal static class PageImages
             }
             if (full is not null && full.PixelWidth >= 64 && full.PixelHeight >= 16)
             {
+                // 校验这是正常的 64×64 / 64×32 皮肤：头部和身体区域都必须有可见像素。
+                // 有些旧版/测试皮肤只在画布左上角放了一小块头，裁 8,8 会得到半张错位的脸；
+                // 这种情况返回 null，让调用方回退内置默认 Steve/Alex 头颅。
+                if (!HasOpaquePixels(full, new Int32Rect(8, 8, 8, 8))
+                    || (full.PixelHeight >= 32 && !HasOpaquePixels(full, new Int32Rect(20, 20, 8, 12))))
+                {
+                    return null;
+                }
                 var basePixels = new byte[8 * 8 * 4];
                 var hatPixels = new byte[8 * 8 * 4];
                 full.CopyPixels(new Int32Rect(8, 8, 8, 8), basePixels, 8 * 4, 0);
@@ -523,6 +624,25 @@ internal static class PageImages
             // 损坏/尺寸异常的皮肤文件回退为整图。
         }
         return Load(path);
+    }
+
+    private static bool HasOpaquePixels(BitmapSource source, Int32Rect region)
+    {
+        try
+        {
+            var stride = region.Width * 4;
+            var pixels = new byte[stride * region.Height];
+            source.CopyPixels(region, pixels, stride, 0);
+            for (var i = 3; i < pixels.Length; i += 4)
+            {
+                if (pixels[i] > 8) return true;
+            }
+        }
+        catch
+        {
+            /* 裁剪区域异常按空皮肤处理 */
+        }
+        return false;
     }
 
     /// <summary>

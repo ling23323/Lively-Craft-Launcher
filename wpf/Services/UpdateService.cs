@@ -25,7 +25,7 @@ public static class UpdateService
     }
 
     private static string UpdateDir => Path.Combine(Paths.Root, "update");
-    public static string PendingPath => Path.Combine(UpdateDir, "LivelyCraftLauncher.exe.new");
+    public static string PendingPath => Path.Combine(UpdateDir, "Lively Craft Launcher.exe.new");
 
     /// <summary>全局共享 HttpClient：避免每次检查/下载更新都新建连接池；下载大文件最多 120 秒。</summary>
     private static readonly HttpClient Http = CreateHttpClient();

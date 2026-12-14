@@ -186,6 +186,9 @@ public sealed class ProjectRow : PageVmBase
     public bool HasStatus => !string.IsNullOrWhiteSpace(StatusText);
 }
 
+/// <summary>本地资源包 / 光影导入结果：HasProblems 决定 Toast 用警告还是成功样式。</summary>
+public sealed record LocalPackImportResult(bool HasProblems, string ToastText);
+
 /// <summary>资源页（Modrinth / CurseForge 搜索与安装）；来源在各下载页之间同步，类型分类按来源切换。</summary>
 public sealed class ResourcesViewModel : PageVmBase
 {
@@ -467,6 +470,8 @@ public sealed class ResourcesViewModel : PageVmBase
     public void SyncSourceFromSettings()
     {
         NotifySource();
+        // 其它页面可能切换过活动版本：顺带刷新「导入本地资源包 / 光影」的目标目录提示。
+        OnPropertyChanged(nameof(ImportLocalPackToolTip));
         SyncSource(NormalizeSource(_store.Settings.ResourcePlatform));
     }
 
@@ -621,7 +626,8 @@ public sealed class ResourcesViewModel : PageVmBase
             InstanceOptions.Add(instance);
         }
         _selectedInstance = InstanceOptions.FirstOrDefault(i => i.Id == previousId) ?? InstanceOptions.FirstOrDefault();
-        Notify(nameof(SelectedInstance), nameof(TargetText), nameof(CanInstall), nameof(CanImportModPack));
+        Notify(nameof(SelectedInstance), nameof(TargetText), nameof(CanInstall), nameof(CanImportModPack),
+            nameof(ImportLocalPackToolTip));
         RebuildVersionOptions(); // 切换目标版本后版本筛选里要能看到新版本的版本
     }
 
@@ -1246,6 +1252,208 @@ public sealed class ResourcesViewModel : PageVmBase
         {
             IsImportingModPack = false;
         }
+    }
+
+    // ---------- 本地资源包 / 光影导入 ----------
+
+    /// <summary>资源包 / 光影子页显示「导入本地资源包 / 导入本地光影」按钮。</summary>
+    public bool ShowImportLocalPack => Kind is "resourcepack" or "shader";
+
+    /// <summary>本页对应的本地目录名：资源包 resourcepacks / 光影 shaderpacks。</summary>
+    private string LocalPackFolderName => Kind == "shader" ? "shaderpacks" : "resourcepacks";
+
+    /// <summary>本地导入按钮文字：资源包页 / 光影页分别显示对应文案，导入中显示进度文案。</summary>
+    public string ImportLocalPackButtonText => IsImportingLocalPack
+        ? "导入中…"
+        : Kind == "shader" ? "导入本地光影" : "导入本地资源包";
+
+    /// <summary>本地导入按钮提示：说明目标版本与目录规则（目标固定为启动器当前活动版本）。</summary>
+    public string ImportLocalPackToolTip
+    {
+        get
+        {
+            var instance = _store.ActiveInstance;
+            return instance is null
+                ? "还没有可用版本：请先在「版本」页创建版本后再导入。"
+                : $"复制到启动器当前活动版本「{instance.Name}」的 {LocalPackFolderName} 目录；重名会自动加序号，不覆盖已有文件。";
+        }
+    }
+
+    private bool _isImportingLocalPack;
+
+    public bool IsImportingLocalPack
+    {
+        get => _isImportingLocalPack;
+        private set
+        {
+            if (!Set(ref _isImportingLocalPack, value)) return;
+            Notify(nameof(CanImportLocalPack), nameof(ImportLocalPackButtonText));
+        }
+    }
+
+    public bool CanImportLocalPack => ShowImportLocalPack && !IsImportingLocalPack;
+
+    /// <summary>
+    /// 导入本地资源包 / 光影：把选中的 .zip 复制到启动器当前活动版本的 resourcepacks / shaderpacks 目录。
+    /// 路径规则与游戏实际读取位置一致：版本隔离的版本用独立版本目录（PageUi.InstanceDir）；
+    /// 共用游戏根目录的版本写到它所属的游戏根目录（Paths.OwnerGameDir，多游戏目录时不会串目录）。
+    /// 目标目录里已有同名文件时自动加序号，绝不覆盖玩家已有的资源包 / 光影。
+    /// 返回 null 表示当前子页不支持本地导入或已有导入任务在跑（此时按钮已禁用），调用方不必提示。
+    /// </summary>
+    public async Task<LocalPackImportResult?> ImportLocalPacksAsync(IReadOnlyList<string>? files)
+    {
+        if (!ShowImportLocalPack || IsImportingLocalPack) return null;
+
+        var label = Kind == "shader" ? "光影" : "资源包";
+        var picked = (files ?? Array.Empty<string>())
+            .Where(path => !string.IsNullOrWhiteSpace(path))
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToList();
+        if (picked.Count == 0)
+        {
+            StatusText = "";
+            ErrorText = $"没有选择要导入的{label}文件。";
+            return new LocalPackImportResult(true, ErrorText);
+        }
+
+        // 目标版本固定为启动器当前活动版本：页面顶部的「目标版本」只作为在线安装弹窗的默认值。
+        var instance = _store.ActiveInstance;
+        if (instance is null)
+        {
+            const string noInstance = "还没有可用版本：请先在「版本」页创建版本后再导入。";
+            StatusText = "";
+            ErrorText = noInstance;
+            return new LocalPackImportResult(true, noInstance);
+        }
+
+        var contentRoot = instance.VersionIsolation
+            ? PageUi.InstanceDir(_store, instance)
+            : Paths.OwnerGameDir(instance.Path, _store.Settings.GameDir);
+        var targetDir = Path.Combine(contentRoot, LocalPackFolderName);
+
+        IsImportingLocalPack = true;
+        ErrorText = "";
+        StatusText = $"正在导入 {picked.Count} 个{label}文件…";
+        try
+        {
+            // 资源包动辄几十上百 MB：复制放到后台线程，避免导入时界面卡住。
+            var (imported, skipped, problems) = await Task.Run(() => CopyLocalPacks(picked, targetDir));
+            var skippedText = skipped > 0 ? $"，{skipped} 个已在目录中" : "";
+            StatusText = imported > 0
+                ? $"已导入到「{instance.Name}」：{imported} 个{label}（{targetDir}）{skippedText}。"
+                : "";
+
+            if (problems.Count > 0)
+            {
+                ErrorText = $"{problems.Count} 个{label}未导入：" + string.Join("；", problems.Take(4))
+                            + (problems.Count > 4 ? $"；另有 {problems.Count - 4} 条问题，详见启动器日志。" : "");
+                AppServices.Log($"本地{label}导入到 {targetDir} 未完成：{string.Join("；", problems)}");
+                return new LocalPackImportResult(true, imported > 0
+                    ? $"已导入 {imported} 个{label}到「{instance.Name}」，另有 {problems.Count} 个失败。"
+                    : $"{label}导入失败：{problems[0]}");
+            }
+
+            if (imported == 0)
+            {
+                return new LocalPackImportResult(false, skipped > 0
+                    ? $"选中的{label}已经在「{instance.Name}」的目录中，无需重复导入。"
+                    : $"没有可导入的{label}文件。");
+            }
+
+            return new LocalPackImportResult(false,
+                $"已导入 {imported} 个{label}到「{instance.Name}」{skippedText}。");
+        }
+        catch (Exception ex)
+        {
+            // 兜底：单文件复制异常已在 CopyLocalPacks 内收集，这里只处理建目录之外的意外情况。
+            StatusText = "";
+            ErrorText = $"{label}导入失败：" + ex.Message;
+            AppServices.Log($"本地{label}导入异常：{ex}");
+            return new LocalPackImportResult(true, $"{label}导入失败：" + ex.Message);
+        }
+        finally
+        {
+            IsImportingLocalPack = false;
+        }
+    }
+
+    /// <summary>
+    /// 后台线程：把文件复制到目标目录，返回（导入数, 已在目录数, 问题清单）。
+    /// 只接受 .zip（资源包 / 光影在游戏里都是压缩包）；同名时依次尝试「名称 (1).zip」…，不会覆盖已有文件。
+    /// </summary>
+    private static (int Imported, int Skipped, List<string> Problems) CopyLocalPacks(
+        IReadOnlyList<string> files,
+        string targetDir)
+    {
+        var imported = 0;
+        var skipped = 0;
+        var problems = new List<string>();
+        try
+        {
+            Directory.CreateDirectory(targetDir);
+        }
+        catch (Exception ex)
+        {
+            problems.Add($"创建目录「{targetDir}」失败：{ex.Message}");
+            return (0, 0, problems);
+        }
+
+        foreach (var source in files)
+        {
+            var fileName = Path.GetFileName(source);
+            try
+            {
+                if (!File.Exists(source))
+                {
+                    problems.Add($"「{fileName}」不存在或已被移动。");
+                    continue;
+                }
+                // 只认 .zip：其它格式复制过去也不会被游戏识别。
+                if (!string.Equals(Path.GetExtension(source), ".zip", StringComparison.OrdinalIgnoreCase))
+                {
+                    problems.Add($"「{fileName}」不是 .zip 文件，已跳过。");
+                    continue;
+                }
+
+                var samePath = Path.Combine(targetDir, fileName);
+                if (string.Equals(Path.GetFullPath(source), Path.GetFullPath(samePath),
+                        StringComparison.OrdinalIgnoreCase))
+                {
+                    // 选中的文件本来就在目标目录里：不重复复制，也不占用序号。
+                    skipped++;
+                    continue;
+                }
+
+                File.Copy(source, UniqueTargetPath(targetDir, fileName), overwrite: false);
+                imported++;
+            }
+            catch (Exception ex)
+            {
+                problems.Add($"「{fileName}」复制失败：{ex.Message}");
+            }
+        }
+        return (imported, skipped, problems);
+    }
+
+    /// <summary>
+    /// 目标目录内不重复的文件名：重名时依次尝试「名称 (1).zip」「名称 (2).zip」…
+    /// 只判断磁盘上是否已存在，保证导入不会覆盖玩家已有的资源包 / 光影。
+    /// </summary>
+    private static string UniqueTargetPath(string targetDir, string fileName)
+    {
+        var candidate = Path.Combine(targetDir, fileName);
+        if (!File.Exists(candidate) && !Directory.Exists(candidate)) return candidate;
+
+        var stem = Path.GetFileNameWithoutExtension(fileName);
+        if (string.IsNullOrWhiteSpace(stem)) stem = "resource";
+        var extension = Path.GetExtension(fileName);
+        for (var index = 1; index <= 9999; index++)
+        {
+            candidate = Path.Combine(targetDir, $"{stem} ({index}){extension}");
+            if (!File.Exists(candidate) && !Directory.Exists(candidate)) return candidate;
+        }
+        // 极端情况（同名文件过万）退回带时间戳的名字，仍然保证不覆盖。
+        return Path.Combine(targetDir, $"{stem} ({DateTime.Now:yyyyMMddHHmmssfff}){extension}");
     }
 
     public void OpenInstanceFolder()

@@ -28,6 +28,23 @@ public partial class DownloadView : UserControl
         if (_loaded) return;
         _loaded = true;
         await _vm.LoadAsync();
+        // 开发 / 截图辅助：LCL_DOWNLOAD_VERSION=26.4&LCL_DOWNLOAD_LOADER=fabric 直接打开安装面板。
+        var presetVersion = Environment.GetEnvironmentVariable("LCL_DOWNLOAD_VERSION");
+        if (!string.IsNullOrWhiteSpace(presetVersion))
+        {
+            var row = _vm.Versions.FirstOrDefault(v => string.Equals(v.Id, presetVersion.Trim(), StringComparison.OrdinalIgnoreCase));
+            if (row is not null)
+            {
+                _vm.SelectedVersion = row;
+                var presetLoader = Environment.GetEnvironmentVariable("LCL_DOWNLOAD_LOADER");
+                if (!string.IsNullOrWhiteSpace(presetLoader))
+                {
+                    var loader = _vm.LoaderOptions.FirstOrDefault(o =>
+                        string.Equals(o.Key, presetLoader.Trim(), StringComparison.OrdinalIgnoreCase));
+                    if (loader is not null) _vm.SelectedLoader = loader;
+                }
+            }
+        }
     }
 
     /// <summary>Shell 复用页面时刷新已安装标记 / 版本名冲突。</summary>

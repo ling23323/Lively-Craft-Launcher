@@ -1,11 +1,11 @@
-param(
+﻿param(
     [string]$Exe = "",
     [string]$DataDir = ""
 )
 
 $ErrorActionPreference = "Stop"
 $RepoRoot = Split-Path $PSScriptRoot -Parent
-if (-not $Exe) { $Exe = Join-Path $RepoRoot "wpf\bin\Release\net10.0-windows\LivelyCraftLauncher.exe" }
+if (-not $Exe) { $Exe = Join-Path $RepoRoot "wpf\bin\Release\net10.0-windows\Lively Craft Launcher.exe" }
 if (-not $DataDir) { $DataDir = Join-Path $RepoRoot ".verifydata" }
 if (-not (Test-Path $Exe)) { throw "launcher executable not found: $Exe" }
 $pages = @(

@@ -205,8 +205,8 @@
                 <TextBlock Text="{Binding Subtitle}" Style="{StaticResource BodyText}" Margin="0,6,0,0" />
             </StackPanel>
             <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
-                <ComboBox Style="{StaticResource GlassComboBox}" Width="180" Height="30" Margin="0,0,10,0"
-                          ItemsSource="{Binding JavaOptions}" SelectedItem="{Binding SelectedJavaChoice, Mode=TwoWay}"
+                <ComboBox x:Name="JavaCombo" Style="{StaticResource GlassComboBox}" Width="180" Height="30" Margin="0,0,10,0"
+                          ItemsSource="{Binding JavaOptions}"
                           ToolTip="选择 Java；默认自动选择">
                     <ComboBox.ItemTemplate>
                         <DataTemplate>
@@ -214,6 +214,10 @@
                         </DataTemplate>
                     </ComboBox.ItemTemplate>
                 </ComboBox>
+                <!-- 导入已有版本：不复制文件，只把已有 .minecraft / versions 目录里的版本登记进来 -->
+                <Button Content="导入版本…" Style="{StaticResource SecondaryButton}" Height="36" Padding="14,0"
+                        Margin="0,0,10,0" Click="ImportVersions_Click"
+                        ToolTip="从已有的 .minecraft 目录或其中的 versions 目录导入版本（不复制文件）" />
                             <Button Content="新建版本" Style="{StaticResource PrimaryButton}" Height="36" Width="112"
                         Click="New_Click" Visibility="{Binding ShowCreateButton, Converter={StaticResource BoolToVisibility}}" />
             </StackPanel>
@@ -477,6 +481,8 @@
                                                       ToolTip="{Binding CloneHint}"
                                                       ToolTipService.ShowOnDisabled="True" />
                                             <MenuItem Header="导出整合包" Tag="{Binding}" Click="RowExportModpack_Click" />
+                                            <MenuItem Header="导出启动脚本…" Tag="{Binding}" Click="RowExportLaunchScript_Click"
+                                                      ToolTip="导出可直接运行的 .bat 启动脚本（含账户令牌，请勿分享）" />
                                             <Separator />
                                             <MenuItem Header="删除（不删文件）" Tag="{Binding}" Click="RowDelete_Click"
                                                       Foreground="{DynamicResource RedBrush}" />

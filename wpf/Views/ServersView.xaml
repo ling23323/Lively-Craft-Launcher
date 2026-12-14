@@ -133,7 +133,7 @@
         </Style>
     </UserControl.Resources>
 
-    <Grid Margin="24">
+    <Grid x:Name="Root" Margin="24">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
@@ -238,7 +238,6 @@
                         </Grid.RowDefinitions>
 
                         <Grid>
-                            <TextBlock Text="服务器列表" Style="{StaticResource EyebrowText}" VerticalAlignment="Center" />
                             <TextBlock Text="★ 收藏 · ✎ 编辑"
                                        Style="{StaticResource CaptionText}" HorizontalAlignment="Right"
                                        VerticalAlignment="Center" />
@@ -332,10 +331,15 @@
                                             <ComboBox Width="150" Height="30" Style="{StaticResource GlassComboBox}"
                                                       Margin="0,0,6,0" FontSize="11.5"
                                                       ItemsSource="{Binding InstanceOptions}"
-                                                      DisplayMemberPath="Name" SelectedValuePath="Id"
-                                                      SelectedValue="{Binding Entry.InstanceId, Mode=TwoWay}"
+                                                      SelectedItem="{Binding SelectedInstanceOption, Mode=TwoWay}"
                                                       ToolTip="选择进入该服务器时使用的版本"
-                                                      SelectionChanged="ServerVersion_Changed" />
+                                                      SelectionChanged="ServerVersion_Changed">
+                                                <ComboBox.ItemTemplate>
+                                                    <DataTemplate>
+                                                        <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" />
+                                                    </DataTemplate>
+                                                </ComboBox.ItemTemplate>
+                                            </ComboBox>
                                             <Button Content="进入" Style="{StaticResource PrimaryButton}" Height="30" Width="60"
                                                     Padding="0" FontSize="12.5" Click="Join_Click"
                                                     ToolTip="用当前版本与账户直接连接" />

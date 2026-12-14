@@ -79,5 +79,26 @@ public partial class ResourcesView : UserControl
         await _vm.ImportExistingModPackAsync(dialog.FileName);
     }
 
+    /// <summary>
+    /// 导入本地资源包 / 光影：多选 .zip 后复制到启动器当前活动版本的 resourcepacks / shaderpacks 目录
+    /// （版本隔离的版本用独立版本目录，共用游戏根目录的版本写到游戏根目录）。
+    /// 复制在 ViewModel 里交给后台线程，这里只负责选文件与非阻塞 Toast 反馈。
+    /// </summary>
+    private async void ImportLocalPack_Click(object sender, RoutedEventArgs e)
+    {
+        if (!_vm.ShowImportLocalPack) return;
+        var isShader = _vm.Kind == "shader";
+        var dialog = new Microsoft.Win32.OpenFileDialog
+        {
+            Title = isShader ? "选择要导入的光影" : "选择要导入的资源包",
+            Filter = isShader ? "光影 (*.zip)|*.zip" : "资源包 (*.zip)|*.zip",
+            Multiselect = true,
+        };
+        if (dialog.ShowDialog() != true) return;
+        var result = await _vm.ImportLocalPacksAsync(dialog.FileNames);
+        if (result is null) return;
+        MainWindow.ShowToast(result.ToastText, warning: result.HasProblems);
+    }
+
     private void OpenFolder_Click(object sender, RoutedEventArgs e) => _vm.OpenInstanceFolder();
 }

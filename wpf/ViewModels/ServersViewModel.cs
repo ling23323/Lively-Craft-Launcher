@@ -8,13 +8,23 @@ using LivelyCraft.Services;
 
 namespace LivelyCraft.ViewModels;
 
+/// <summary>服务器行内的版本选项：Id 为 null 表示跟随启动器当前版本。</summary>
+public sealed class ServerVersionOption
+{
+    public string? Id { get; init; }
+    public string Name { get; init; } = "";
+}
+
 /// <summary>服务器列表中的一行。</summary>
 public sealed class ServerRow : PageVmBase
 {
-    public ServerRow(ServerEntry entry, IReadOnlyList<Instance>? instances = null)
+    public ServerRow(ServerEntry entry, IReadOnlyList<Instance>? instances = null, string? currentInstanceId = null)
     {
         Entry = entry;
-        InstanceOptions = instances ?? Array.Empty<Instance>();
+        InstanceOptions = BuildOptions(instances);
+        _selectedInstanceOption = InstanceOptions.FirstOrDefault(o => string.Equals(o.Id, entry.InstanceId, StringComparison.Ordinal))
+                                  ?? InstanceOptions.FirstOrDefault(o => string.Equals(o.Id, currentInstanceId, StringComparison.Ordinal))
+                                  ?? InstanceOptions.FirstOrDefault();
         // 记录已保存的版本绑定：视图的 SelectionChanged 在列表填充 / 选项刷新时也会触发，
         // 用它与当前值比较，只有用户真的改了才写盘。
         SyncedInstanceId = entry.InstanceId;
@@ -49,7 +59,39 @@ public sealed class ServerRow : PageVmBase
         }
     }
 
-    public IReadOnlyList<Instance> InstanceOptions { get; }
+    public IReadOnlyList<ServerVersionOption> InstanceOptions { get; }
+
+    private static IReadOnlyList<ServerVersionOption> BuildOptions(IReadOnlyList<Instance>? instances)
+    {
+        var options = new List<ServerVersionOption>();
+        if (instances is not null)
+        {
+            foreach (var instance in instances) options.Add(new ServerVersionOption { Id = instance.Id, Name = instance.Name });
+        }
+        return options;
+    }
+
+    private ServerVersionOption? _selectedInstanceOption;
+
+    /// <summary>下拉框当前显示的版本选项；提交写盘由 <see cref="CommitOption"/> 完成。</summary>
+    public ServerVersionOption? SelectedInstanceOption
+    {
+        get => _selectedInstanceOption;
+        set
+        {
+            if (ReferenceEquals(_selectedInstanceOption, value)) return;
+            _selectedInstanceOption = value;
+            OnPropertyChanged();
+        }
+    }
+
+    /// <summary>用户在选择框里选定版本后调用：写入 Entry.InstanceId（null 表示跟随启动器当前版本）。</summary>
+    public void CommitOption(ServerVersionOption? option)
+    {
+        if (option is null) return;
+        Entry.InstanceId = option?.Id;
+        SelectedInstanceOption = option;
+    }
 
     public string Name => string.IsNullOrWhiteSpace(Entry.Name) ? PageUi.AddressText(Entry) : Entry.Name;
 
@@ -123,11 +165,6 @@ public sealed class ServersViewModel : PageVmBase
     }
 
     public ObservableCollection<ServerRow> Servers { get; } = new();
-
-    /// <summary>添加服务器时选择的版本 ID。</summary>
-    public string? NewInstanceId { get; set; }
-
-    public IReadOnlyList<Instance> InstancesForServer => _store.Instances.Where(i => i is not null).ToList();
 
     /// <summary>按搜索框 / 「仅看收藏」筛选后的服务器（与 Servers 共用同一批 ServerRow 对象）。</summary>
     public ObservableCollection<ServerRow> VisibleServers { get; } = new();
@@ -390,7 +427,10 @@ public sealed class ServersViewModel : PageVmBase
         Servers.Clear();
         foreach (var server in _store.Servers.OrderBy(s => s.Name, StringComparer.OrdinalIgnoreCase))
         {
-            Servers.Add(new ServerRow(server, _store.Instances.Where(i => i is not null).ToList()));
+            Servers.Add(new ServerRow(
+                server,
+                _store.Instances.Where(i => i is not null).ToList(),
+                _store.ActiveInstance?.Id));
         }
         ApplyFilter();
         Notify(nameof(JoinTargetText));
@@ -515,7 +555,8 @@ public sealed class ServersViewModel : PageVmBase
             Address = host,
             Port = port,
             Status = "unknown",
-            InstanceId = string.IsNullOrWhiteSpace(NewInstanceId) ? _store.ActiveInstance?.Id : NewInstanceId,
+            // 添加时不再选版本：先用启动器当前版本，之后可在服务器行内切换。
+            InstanceId = _store.ActiveInstance?.Id,
             AddedAt = DateTimeOffset.Now.ToUnixTimeMilliseconds(),
         };
         try
@@ -686,7 +727,7 @@ public sealed class ServersViewModel : PageVmBase
 
         var progress = new Progress<LaunchProgress>(p =>
         {
-            ProgressPercent = p.Percent;
+            ProgressPercent = Math.Max(ProgressPercent, p.Percent);
             ProgressStage = string.IsNullOrWhiteSpace(p.Stage) ? "启动中" : p.Stage;
             ProgressDetail = p.Detail ?? "";
         });

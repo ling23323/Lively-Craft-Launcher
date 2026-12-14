@@ -23,6 +23,8 @@ public partial class InstancesView : UserControl
         InitializeComponent();
         _vm = new InstancesViewModel(store, sub);
         DataContext = _vm;
+        JavaCombo.SelectionChanged += JavaCombo_SelectionChanged;
+        Loaded += (_, _) => SyncJavaCombo();
 
         // 顶部提示出现后 5 秒自动收起；新的提示会重新计时。
         _noticeTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(NoticeDurationSeconds) };
@@ -112,23 +114,44 @@ public partial class InstancesView : UserControl
             ApplyListFilter();
             return;
         }
-        if (e.PropertyName == nameof(InstancesViewModel.GroupMode))
+          if (e.PropertyName == nameof(InstancesViewModel.GroupMode))
         {
             // 切换分组方式：重建 GroupDescriptions，再按新模式重排（分类模式要补上 ClassGroupOrder 排序键）。
             ApplyGrouping();
             ApplyListFilter();
-            return;
-        }
-        if (e.PropertyName != nameof(InstancesViewModel.NoticeText)) return;
+              return;
+          }
+          if (e.PropertyName is nameof(InstancesViewModel.JavaOptions) or nameof(InstancesViewModel.SelectedJavaIndex))
+          {
+              // Java 选项异步检测完成后强制同步一次下拉框选中项（自定义 ComboBox 模板纯绑定不可靠）。
+              Dispatcher.BeginInvoke(new Action(SyncJavaCombo));
+              return;
+          }
+          if (e.PropertyName != nameof(InstancesViewModel.NoticeText)) return;
         _noticeTimer.Stop();
         if (_vm.HasNotice) _noticeTimer.Start();
     }
 
-    private void NoticeTimer_Tick(object? sender, EventArgs e)
+      private void NoticeTimer_Tick(object? sender, EventArgs e)
     {
         _noticeTimer.Stop();
         _vm.ClearNotice();
-    }
+      }
+
+      private void SyncJavaCombo()
+      {
+          if (JavaCombo is null || _vm.JavaOptions.Count == 0) return;
+          var index = _vm.SelectedJavaIndex;
+          if (index >= 0 && JavaCombo.SelectedIndex != index) JavaCombo.SelectedIndex = index;
+      }
+
+      private void JavaCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
+      {
+          if (JavaCombo?.SelectedIndex is int index && index >= 0)
+          {
+              _vm.SelectedJavaIndex = index;
+          }
+      }
 
     /// <summary>当前在版本页选中的版本（主窗口拖拽导入时使用）。</summary>
     public Instance? SelectedInstance => _vm.Selected?.Instance;
@@ -307,6 +330,64 @@ public partial class InstancesView : UserControl
         }
     }
 
+    /// <summary>
+    /// 右键菜单「导出启动脚本」：与版本设置「导出」分区复用 <see cref="LauncherService.ExportLaunchScriptAsync"/>，
+    /// 脚本里包含账户令牌，导出前必须确认；结果用状态文字 / Toast 反馈，不再弹第二个阻塞对话框。
+    /// </summary>
+    private async void RowExportLaunchScript_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not FrameworkElement { Tag: InstanceRow row }) return;
+        _vm.Selected = row;
+        var instance = row.Instance;
+
+        var account = AppServices.Store.ActiveAccount;
+        if (account is null)
+        {
+            _vm.ShowStatus("请先在账户页添加账户，再导出启动脚本。");
+            MainWindow.ShowToast("请先在账户页添加账户，再导出启动脚本。", warning: true);
+            return;
+        }
+
+        var dialog = new Microsoft.Win32.SaveFileDialog
+        {
+            Title = "导出启动脚本",
+            Filter = "批处理脚本 (*.bat;*.cmd)|*.bat;*.cmd|所有文件 (*.*)|*.*",
+            FileName = Paths.SafeFolderName(instance.Name) + ".bat",
+            DefaultExt = ".bat",
+            AddExtension = true,
+        };
+        if (dialog.ShowDialog() != true) return;
+        if (!MessageDialog.Confirm(Window.GetWindow(this), "导出启动脚本",
+                "脚本包含当前账户的登录令牌，请勿分享给他人。继续？", "导出", "取消"))
+        {
+            return;
+        }
+
+        try
+        {
+            _vm.ShowStatus("正在准备启动脚本…");
+            var progress = new Progress<LaunchProgress>(p => _vm.ShowStatus("准备启动脚本：" + p.Detail));
+            var result = await AppServices.Launcher.ExportLaunchScriptAsync(
+                instance, account, dialog.FileName, progress);
+            if (!result.Ok)
+            {
+                var error = result.Error ?? "导出启动脚本失败。";
+                _vm.ShowStatus(error);
+                MainWindow.ShowToast(error, warning: true);
+                return;
+            }
+
+            _vm.ShowStatus("已导出启动脚本：" + result.Path);
+            MainWindow.ShowToast("已导出启动脚本（包含账户令牌，请勿分享）");
+        }
+        catch (Exception ex)
+        {
+            var error = "导出启动脚本失败：" + ex.Message;
+            _vm.ShowStatus(error);
+            MainWindow.ShowToast(error, warning: true);
+        }
+    }
+
     private void BatchFavorite_Click(object sender, RoutedEventArgs e) => _vm.ToggleFavoriteSelected();
 
     private void BatchDelete_Click(object sender, RoutedEventArgs e) => _vm.DeleteSelected();
@@ -399,6 +480,20 @@ public partial class InstancesView : UserControl
     /* ---------------- 游戏目录 / 导入入口 ---------------- */
 
     private void OpenGameDir_Click(object sender, RoutedEventArgs e) => _vm.OpenGameDir();
+
+    /// <summary>
+    /// 「导入版本…」：选择 .minecraft 目录（或其中的 versions 目录）后，
+    /// 把里面已有的版本登记到版本列表；扫描 / 提示逻辑都在 ViewModel 里，不复制任何文件。
+    /// </summary>
+    private void ImportVersions_Click(object sender, RoutedEventArgs e)
+    {
+        var dialog = new Microsoft.Win32.OpenFolderDialog
+        {
+            Title = "选择已有 .minecraft 目录（或其中的 versions 目录）",
+        };
+        if (dialog.ShowDialog() != true) return;
+        _vm.ImportVersions(dialog.FolderName);
+    }
 
     /// <summary>添加游戏目录：选文件夹后扫描 versions 下的所有版本，结果显示在页面顶部的提示条。</summary>
     private void AddGameDir_Click(object sender, RoutedEventArgs e)

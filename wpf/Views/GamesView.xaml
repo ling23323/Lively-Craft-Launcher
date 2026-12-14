@@ -8,7 +8,7 @@
             <RowDefinition Height="*" />
         </Grid.RowDefinitions>
 
-        <StackPanel>
+        <StackPanel x:Name="HeaderPanel">
             <TextBlock x:Name="TitleText" Text="游戏" Style="{StaticResource H1Text}" />
             <TextBlock x:Name="SubText" Text="单人存档、联机与多开。" Style="{StaticResource BodyText}" Margin="0,6,0,0" />
         </StackPanel>
@@ -190,7 +190,7 @@
                                     <StackPanel>
                                         <TextBlock Text="房间码" Style="{StaticResource CaptionText}" />
                                         <TextBlock x:Name="RoomCode" Text="——————" FontSize="28" FontFamily="Consolas" FontWeight="Bold"
-                                                   Foreground="{DynamicResource AccentTextBrush}" />
+                                                   Foreground="{DynamicResource AccentTextBrush}" TextWrapping="Wrap" />
                                         <TextBlock x:Name="RoomAddress" Text="点击下方按钮生成" Style="{StaticResource CaptionText}" />
                                     </StackPanel>
                                 </Border>

@@ -1,5 +1,25 @@
 # 功能验证记录
 
+## 1.0.0 完整测试与持续完善（2026-12-14）
+
+| 项目 | 结果 |
+| --- | --- |
+| 构建 | 0 警告 0 错误 |
+| 自检 | 112/112 断言通过 |
+| 页面冒烟 | 30/30 |
+| 真实启动游戏 | 26.4 Fabric 启动成功（客户端 / 依赖 / 5404 资源下载、Java 25、Minecraft* 26.4 窗口），语言 zh_cn |
+| 修复按钮 | 删除客户端 jar 后重新下载 42,626,456 字节并通过校验 |
+| 启动等待窗口 | 进度 1→99→100，等待真实窗口出现 |
+| 数据备份 | 导出 / 导入 launcher.json + auth.json，启动前应用并自动备份原数据 |
+| 加载器版本 | Fabric 26.4 255 个、Forge 5 个、NeoForge 1.21.1 经 BMCLAPI 回退 200 个、Quilt 26.4 官方无构建 |
+| 版本导入 / 资源导入 / 皮肤导入 | 临时目录导入、zip 导入、64×64/64×32 皮肤校验均通过 |
+| 左下角合并卡片 | 运行中版本 + 全局进度同卡显示，进度收尾后收缩为一行 |
+| 服务器版本下拉 | 删除「跟随当前版本」，默认显示活动版本，选择可写盘 |
+| 账户皮肤预览 | 已删除摘要卡 2D 预览 |
+| 默认 Steve 头像 | 损坏本地皮肤（只有左上角头块）回退官方 Steve；测试数据已替换为经典 Steve |
+| 程序更名 | 程序集 / exe / 窗口 / 文件描述 / 单实例统一为 Lively Craft Launcher；单实例测试通过 |
+| 发布 | dist-wpf/Lively Craft Launcher.exe，1.0.0 |
+
 ## 0.93.0 验证（2026-12-13，删繁 / 修复 / 重构轮）
 
 | 项目 | 结果 |
@@ -900,10 +920,10 @@ LCML 无许可证，仅黑盒对照）做四路只读审计后逐项修复，并
 
 | 测试 | 结果 |
 | --- | --- |
-| `dist-wpf/LivelyCraftLauncher.exe` 启动 | 窗口正常，标题正确 |
+| `dist-wpf/Lively Craft Launcher.exe` 启动 | 窗口正常，标题正确 |
 | 损坏 `launcher.json` 启动 | 配置备份为 `.bak`，主窗口先渲染、随后弹出「启动器配置」提示；关闭提示后主窗口正常 |
 | 正常配置二次启动 | `launcher.json` 哈希与修改时间均不变（不再每次启动重写配置） |
-| 发布目录内容 | 仅 `LivelyCraftLauncher.exe`，未包含 `1/` 参考实现或第三方组件 |
+| 发布目录内容 | 仅 `Lively Craft Launcher.exe`，未包含 `1/` 参考实现或第三方组件 |
 
 ### 本轮未做端到端实测（受账号 / 网络 / 时间限制）
 
@@ -971,7 +991,7 @@ powershell -ExecutionPolicy Bypass -File scripts\wpf-shot.ps1 -Out wpf-home.png 
 | `dotnet publish -r win-x64 --self-contained false -p:PublishSingleFile=true` | 成功，单文件 **946,457 字节（约 0.90 MB）** |
 | 发布产物版本 | FileVersion 0.4.1.0 / ProductVersion 0.4.1 / LegalCopyright 含 GPL-3.0 与非官方声明 |
 | 发布产物启动冒烟 | 窗口正常，stderr 干净 |
-| 发布目录内容 | 仅 `LivelyCraftLauncher.exe`，未包含参考源码或第三方包 |
+| 发布目录内容 | 仅 `Lively Craft Launcher.exe`，未包含参考源码或第三方包 |
 
 ### 页面与运行时
 
@@ -1148,5 +1168,5 @@ powershell -ExecutionPolicy Bypass -File scripts\wpf-shot.ps1 -Out wpf-home.png 
 powershell -ExecutionPolicy Bypass -File scripts\wpf-shot.ps1 -Out wpf-logs.png -Page settings -Sub about -Dialog logs -WindowTitle 日志查看器
 
 # 日志查看器 / 游戏窗口（开发辅助）
-$env:LCL_DATA_DIR=".wpfdata"; $env:LCL_START_DIALOG="logs"; .\wpf\bin\Release\net10.0-windows\LivelyCraftLauncher.exe
+$env:LCL_DATA_DIR=".wpfdata"; $env:LCL_START_DIALOG="logs"; .\wpf\bin\Release\net10.0-windows\Lively Craft Launcher.exe
 ```

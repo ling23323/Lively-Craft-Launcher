@@ -31,6 +31,8 @@ public partial class GamesView : UserControl
     /// <summary>大图预览当前显示的截图下标；-1 表示预览未打开。</summary>
     private int _previewIndex = -1;
     private Action<string>? _tunnelHandler;
+    private CancellationTokenSource? _terracottaWatchCts;
+    private string? _lastTerracottaRoom;
     private bool _launching;
     /// <summary>当前存档大小统计任务；重新扫描 / 离开页面时取消旧任务。</summary>
     private CancellationTokenSource? _saveSizesCts;
@@ -50,6 +52,8 @@ public partial class GamesView : UserControl
         JoinSection.Visibility = sub == "join" ? Visibility.Visible : Visibility.Collapsed;
         MultiSection.Visibility = sub == "multi" ? Visibility.Visible : Visibility.Collapsed;
         ServerHost.Visibility = sub == "servers" ? Visibility.Visible : Visibility.Collapsed;
+        // 服务器列表复用 ServersView，它自带页头与操作按钮；隐藏本页标题，避免出现两个「服务器列表」。
+        if (sub == "servers") HeaderPanel.Visibility = Visibility.Collapsed;
         ScreenshotsSection.Visibility = sub == "screenshots" ? Visibility.Visible : Visibility.Collapsed;
 
         TitleText.Text = sub switch
@@ -96,9 +100,12 @@ public partial class GamesView : UserControl
         if (sub == "join")
         {
             // 隧道日志同样随页面显示 / 隐藏订阅，避免重复点「启动隧道」时叠加 handler。
-            _tunnelHandler = line => Dispatcher.BeginInvoke(new Action(() => ShowTunnelLine(line)));
-            Loaded += (_, _) => AppServices.Tunnel.LogReceived += _tunnelHandler;
-            Unloaded += (_, _) => AppServices.Tunnel.LogReceived -= _tunnelHandler;
+              _tunnelHandler = line => Dispatcher.BeginInvoke(new Action(() => ShowTunnelLine(line)));
+              Loaded += (_, _) => AppServices.Tunnel.LogReceived += _tunnelHandler;
+              Unloaded += (_, _) => AppServices.Tunnel.LogReceived -= _tunnelHandler;
+              // 监听本机陶瓦 HTTP API：陶瓦建房 / 加入后自动把房间码填进「开房 / 加入」。
+              Loaded += (_, _) => StartTerracottaWatch();
+              Unloaded += (_, _) => StopTerracottaWatch();
 
             // 默认进入「房间」子页；页面被 Shell 缓存后再次显示时同步一次组件 / 日志状态。
             SelectJoinPanel("room");
@@ -121,7 +128,7 @@ public partial class GamesView : UserControl
 
         if (sub == "servers")
         {
-            ServerHost.Content = new ServersView(store, "servers");
+            ServerHost.Content = new ServersView(store, "servers", embedded: true);
         }
 
         if (sub == "multi")
@@ -1290,6 +1297,92 @@ public partial class GamesView : UserControl
     }
 
     private static string PortForTunnel() => "25565";
+
+    /* ---------------- 陶瓦房间码自动读取 ---------------- */
+
+    /// <summary>开始轮询陶瓦本地 API（锁文件存在时才会真正请求 /state）。</summary>
+    private void StartTerracottaWatch()
+    {
+        StopTerracottaWatch();
+        _terracottaWatchCts = new CancellationTokenSource();
+        _ = WatchTerracottaAsync(_terracottaWatchCts.Token);
+    }
+
+    private void StopTerracottaWatch()
+    {
+        try { _terracottaWatchCts?.Cancel(); } catch { /* ignore */ }
+        _terracottaWatchCts?.Dispose();
+        _terracottaWatchCts = null;
+    }
+
+    private async Task WatchTerracottaAsync(CancellationToken ct)
+    {
+        while (!ct.IsCancellationRequested)
+        {
+            try
+            {
+                if (TerracottaBridge.ReadPort() is int port)
+                {
+                    var state = await TerracottaBridge.GetStateAsync(port, ct).ConfigureAwait(false);
+                    if (state is not null && !ct.IsCancellationRequested)
+                    {
+                        _ = Dispatcher.BeginInvoke(new Action(() => ApplyTerracottaState(state)));
+                    }
+                }
+            }
+            catch (OperationCanceledException)
+            {
+                return;
+            }
+            catch
+            {
+                /* 陶瓦未运行 / 接口暂不可用时静默重试 */
+            }
+
+            try
+            {
+                await Task.Delay(1500, ct).ConfigureAwait(false);
+            }
+            catch
+            {
+                return;
+            }
+        }
+    }
+
+    /// <summary>把陶瓦状态里的房间码 / 加入地址同步到界面。</summary>
+    private void ApplyTerracottaState(TerracottaRoomState state)
+    {
+        if (!IsLoaded) return;
+        if (!string.IsNullOrWhiteSpace(state.Room)
+            && !string.Equals(_lastTerracottaRoom, state.Room, StringComparison.Ordinal))
+        {
+            _lastTerracottaRoom = state.Room;
+            RoomCode.Text = state.Room;
+            if (state.State.StartsWith("host", StringComparison.Ordinal))
+            {
+                RoomAddress.Text = $"{LocalAddress()}:{PortForTunnel()}";
+            }
+            JoinStatus.Text = state.State switch
+            {
+                "host-ok" => "已从陶瓦读取房间码，发给朋友即可。",
+                "guest-ok" => "已加入陶瓦房间。",
+                _ => "已从陶瓦读取房间码：" + state.Room,
+            };
+            InteropStatus.Text = "已自动读取陶瓦房间码：" + state.Room;
+        }
+
+        if (state.State == "guest-ok" && !string.IsNullOrWhiteSpace(state.Url))
+        {
+            var url = state.Url.Contains(':') ? state.Url : state.Url + ":25565";
+            if (!string.Equals(JoinAddress.Text, url, StringComparison.Ordinal)) JoinAddress.Text = url;
+            JoinStatus.Text = "陶瓦已连接，可直接点「加入」：" + url;
+        }
+        else if (state.State == "exception")
+        {
+            TunnelStatus.Text = "陶瓦连接异常（房间已关闭 / 网络中断），请查看陶瓦日志。";
+        }
+    }
 
     private async void JoinRoom_Click(object sender, RoutedEventArgs e)
     {

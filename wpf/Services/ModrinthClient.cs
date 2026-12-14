@@ -123,6 +123,12 @@ public sealed class ModrinthClient
             }
             return result;
         }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+        {
+            // HttpClient 超时也会抛 TaskCanceledException：这不是用户取消，按网络失败返回空结果。
+            AppServices.Log($"Modrinth 搜索超时（{kind}/{query}）");
+            return result;
+        }
         catch (OperationCanceledException)
         {
             throw;

@@ -124,7 +124,9 @@ public static class GlobalProgress
         lock (Gate)
         {
             if (!Operations.TryGetValue(id, out var operation)) return;
-            operation.Percent = double.IsFinite(percent) ? Math.Clamp(percent, 0, 100) : 0;
+            // 进度条只前进不后退：并行下载 / 解压阶段上报的百分比可能短暂变小，统一取历史最大值。
+            var next = double.IsFinite(percent) ? Math.Clamp(percent, 0, 100) : 0;
+            operation.Percent = Math.Max(operation.Percent, next);
             if (!string.IsNullOrWhiteSpace(detail)) operation.Detail = detail.Trim();
             // 只刷新当前展示的任务，避免后台旧任务的进度把新任务盖掉。
             if (!ReferenceEquals(NewestActive(), operation)) return;

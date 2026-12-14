@@ -355,8 +355,12 @@
                                 <Border Width="34" Height="34" CornerRadius="10" Margin="0,0,8,0" Cursor="Hand"
                                         Background="{DynamicResource AccentSoftBrush}" ToolTip="{Binding Name, StringFormat=点击直接启动「{0}」}"
                                         Tag="{Binding}" MouseLeftButtonUp="Recent_Click">
-                                    <TextBlock Text="{Binding Initial}" Foreground="{DynamicResource AccentTextBrush}"
-                                               FontWeight="Bold" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                    <Grid>
+                                        <TextBlock Text="{Binding Initial}" Foreground="{DynamicResource AccentTextBrush}"
+                                                   FontWeight="Bold" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                        <Image Source="{Binding Icon}" Stretch="Uniform" Margin="3"
+                                               RenderOptions.BitmapScalingMode="NearestNeighbor" />
+                                    </Grid>
                                 </Border>
                             </DataTemplate>
                         </ItemsControl.ItemTemplate>

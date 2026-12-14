@@ -1,6 +1,7 @@
 using System.IO;
 using LivelyCraft.Models;
 using LivelyCraft.Services;
+using LivelyCraft.ViewModels;
 
 // 极简自检：不依赖测试框架，失败即以非 0 退出码结束。
 // 覆盖那些「一旦回归就会丢数据 / 装错文件」的纯逻辑：NBT、路径安全、镜像映射、servers.dat、强调色映射。
@@ -17,6 +18,50 @@ void Check(string name, bool ok, string detail = "")
 
 void CheckEqual(string name, string expected, string actual)
     => Check(name, string.Equals(expected, actual, StringComparison.Ordinal), $"期望 {expected}，实际 {actual}");
+
+/* ---------------- 版本修复文件校验 ---------------- */
+
+var verifyRoot = Path.Combine(Path.GetTempPath(), "lcl-verify-" + Guid.NewGuid().ToString("N"));
+try
+{
+    var versionDir = Path.Combine(verifyRoot, "versions", "1.20.1");
+    Directory.CreateDirectory(versionDir);
+    var plain = new Instance { Name = "Verify", Version = "1.20.1", Loader = "vanilla" };
+    Check("修复校验：缺版本 JSON", LauncherService.VerifyInstanceFiles(plain, verifyRoot).Contains("版本 JSON"));
+    File.WriteAllText(Path.Combine(versionDir, "1.20.1.json"), "{}");
+    Check("修复校验：缺客户端 jar", LauncherService.VerifyInstanceFiles(plain, verifyRoot).Contains("客户端 jar"));
+    File.WriteAllBytes(Path.Combine(versionDir, "1.20.1.jar"), new byte[] { 0x50, 0x4B });
+    Check("修复校验：原版文件齐全", LauncherService.VerifyInstanceFiles(plain, verifyRoot).Count == 0);
+
+    var loaderDir = Path.Combine(verifyRoot, "versions", "fabric-loader-1.20.1");
+    Directory.CreateDirectory(loaderDir);
+    File.WriteAllText(Path.Combine(loaderDir, "fabric-loader-1.20.1.json"), """{"inheritsFrom":"1.20.1"}""");
+    var loader = new Instance { Name = "VerifyLoader", Version = "fabric-loader-1.20.1", Loader = "fabric" };
+    Check("修复校验：加载器继承基础 jar", LauncherService.VerifyInstanceFiles(loader, verifyRoot).Count == 0);
+
+    var brokenId = new Instance { Name = "Bad", Version = "..", Loader = "vanilla" };
+    Check("修复校验：非法版本号", LauncherService.VerifyInstanceFiles(brokenId, verifyRoot).Contains("Minecraft 版本号无效"));
+}
+finally
+{
+    try { Directory.Delete(verifyRoot, true); } catch { /* 忽略 */ }
+}
+
+/* ---------------- 服务器行版本选择 / 全局进度 ---------------- */
+
+var qaInstance = new Instance { Name = "QA 版本", Version = "1.20.1" };
+var qaEntry = new ServerEntry { Name = "QA 服务器", Address = "example.com" };
+var qaRow = new ServerRow(qaEntry, new[] { qaInstance }, qaInstance.Id);
+Check("服务器行默认选中当前版本", qaRow.SelectedInstanceOption?.Id == qaInstance.Id, qaRow.SelectedInstanceOption?.Name ?? "null");
+Check("服务器行不再提供跟随当前版本选项", qaRow.InstanceOptions.All(o => o.Id is not null), string.Join(",", qaRow.InstanceOptions.Select(o => o.Name)));
+qaRow.CommitOption(qaRow.InstanceOptions[0]);
+Check("服务器行选择版本写入 InstanceId", qaEntry.InstanceId == qaInstance.Id, qaEntry.InstanceId ?? "null");
+
+var gid = GlobalProgress.Begin("QA 进度");
+GlobalProgress.Report(gid, 50, "第一步");
+GlobalProgress.Report(gid, 20, "回退");
+Check("全局进度不后退", Math.Abs(GlobalProgress.Current.Percent - 50) < 0.001, GlobalProgress.Current.Percent.ToString("0"));
+GlobalProgress.End(gid);
 
 /* ---------------- 路径安全 ---------------- */
 
@@ -172,8 +217,10 @@ try
     Check("authlib ftp 地址返回 null", AuthlibServerParser.Extract(null, "ftp://example.com/x") is null);
     Check("authlib file 地址返回 null", AuthlibServerParser.Extract(null, "file:///C:/x.json") is null);
     Check("authlib 缺失文件返回 null", AuthlibServerParser.Extract(new[] { authlibJson + ".missing" }, null) is null);
-    CheckEqual("authlib LittleSkin 根地址补全", "https://littleskin.cn/api/yggdrasil",
-        AuthlibServerParser.Extract(null, "https://littleskin.cn/") ?? "");
+CheckEqual("authlib LittleSkin 根地址补全", "https://littleskin.cn/api/yggdrasil",
+    AuthlibServerParser.Extract(null, "https://littleskin.cn/") ?? "");
+CheckEqual("authlib 裸域名补全协议", "https://littleskin.cn/api/yggdrasil",
+    AuthlibServerParser.Extract(null, "littleskin.cn") ?? "");
     CheckEqual("authlib LittleSkin 去掉末尾斜杠", "https://littleskin.cn/api/yggdrasil",
         AuthlibServerParser.Extract(null, "https://littleskin.cn/api/yggdrasil/") ?? "");
     CheckEqual("authlib 普通站点根地址不补全", "https://example.com",

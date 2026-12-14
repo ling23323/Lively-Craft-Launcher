@@ -83,6 +83,9 @@ public sealed class DownloadViewModel : PageVmBase
     private string _searchText = "";
     private VersionRow? _selectedVersion;
     private LoaderOption _selectedLoader;
+    private string? _selectedLoaderVersion;
+    private CancellationTokenSource? _loaderVersionsCts;
+    private bool _isLoadingLoaderVersions;
     private string _instanceName = "";
     private bool _nameAuto = true;
     private double _progressPercent;
@@ -118,6 +121,9 @@ public sealed class DownloadViewModel : PageVmBase
 
     /// <summary>安装面板可选的加载器（默认第一项「原版」）。</summary>
     public IReadOnlyList<LoaderOption> LoaderOptions { get; }
+
+    /// <summary>当前加载器对所选游戏版本可用的版本列表（新 → 旧）。</summary>
+    public ObservableCollection<string> LoaderVersions { get; } = new();
 
     // ---------- 过滤 / 搜索 ----------
     public bool FilterRelease
@@ -335,6 +341,7 @@ public sealed class DownloadViewModel : PageVmBase
             Notify(nameof(HasSelection), nameof(IsInstalled), nameof(InstallButtonText), nameof(SelectedTitle),
                 nameof(SelectedMeta), nameof(SelectedDate), nameof(InstallHint),
                 nameof(HasNameConflict), nameof(NameHint), nameof(CanInstall));
+            _ = RefreshLoaderVersionsAsync();
         }
     }
 
@@ -356,10 +363,14 @@ public sealed class DownloadViewModel : PageVmBase
         {
             if (value is null || ReferenceEquals(value, _selectedLoader)) return;
             if (!Set(ref _selectedLoader, value)) return;
+            // 加载器按钮的选中态由 ViewModel 统一维护，避免只通过点击设置时高亮与实际选择不一致。
+            foreach (var option in LoaderOptions) option.IsSelected = ReferenceEquals(option, value);
             RefreshAutoName();
             Notify(nameof(LoaderKey), nameof(LoaderLabel), nameof(LoaderHint), nameof(IsInstalled),
                 nameof(InstallButtonText), nameof(InstallHint),
-                nameof(HasNameConflict), nameof(NameHint), nameof(CanInstall));
+                nameof(HasNameConflict), nameof(NameHint), nameof(CanInstall),
+                nameof(HasLoaderVersionPicker), nameof(LoaderVersionHint));
+            _ = RefreshLoaderVersionsAsync();
         }
     }
 
@@ -370,7 +381,82 @@ public sealed class DownloadViewModel : PageVmBase
 
     public string LoaderHint => LoaderKey == "vanilla"
         ? "只安装原版客户端，不附加加载器。"
-        : $"将安装 {LoaderLabel} 加载器，安装时自动匹配该游戏版本的加载器版本。";
+        : $"将安装 {LoaderLabel} 加载器；可在下方选择具体版本，默认使用最新稳定版。";
+
+    /// <summary>Fabric / Quilt / Forge / NeoForge 才显示加载器版本选择；原版与 OptiFine 不需要。</summary>
+    public bool HasLoaderVersionPicker => LoaderKey is not ("vanilla" or "optifine");
+
+    /// <summary>加载器版本是否正在获取。</summary>
+    public bool IsLoadingLoaderVersions
+    {
+        get => _isLoadingLoaderVersions;
+        private set
+        {
+            if (!Set(ref _isLoadingLoaderVersions, value)) return;
+            OnPropertyChanged(nameof(LoaderVersionHint));
+        }
+    }
+
+    /// <summary>选中的加载器版本；null 表示使用最新稳定版。</summary>
+    public string? SelectedLoaderVersion
+    {
+        get => _selectedLoaderVersion;
+        set
+        {
+            if (!Set(ref _selectedLoaderVersion, value)) return;
+            OnPropertyChanged(nameof(LoaderVersionHint));
+        }
+    }
+
+    public string LoaderVersionHint => !HasLoaderVersionPicker
+        ? ""
+        : IsLoadingLoaderVersions
+            ? "正在获取加载器版本…"
+            : LoaderVersions.Count == 0
+                ? "无法获取版本列表；安装时将自动使用最新稳定版。"
+                : $"共 {LoaderVersions.Count} 个版本，默认最新；需要兼容旧整合包时可选择旧版本。";
+
+    /// <summary>按当前游戏版本 + 加载器拉取可选版本；切换版本 / 加载器时自动重新拉取。</summary>
+    private async Task RefreshLoaderVersionsAsync()
+    {
+        _loaderVersionsCts?.Cancel();
+        _loaderVersionsCts?.Dispose();
+        _loaderVersionsCts = null;
+        LoaderVersions.Clear();
+        SelectedLoaderVersion = null;
+        if (!HasLoaderVersionPicker || SelectedVersion is null)
+        {
+            IsLoadingLoaderVersions = false;
+            OnPropertyChanged(nameof(LoaderVersionHint));
+            return;
+        }
+
+        var cts = new CancellationTokenSource();
+        _loaderVersionsCts = cts;
+        var loader = LoaderKey;
+        var gameVersion = SelectedVersion.Id;
+        IsLoadingLoaderVersions = true;
+        try
+        {
+            var versions = await LoaderVersionService.GetVersionsAsync(loader, gameVersion, cts.Token);
+            if (cts.IsCancellationRequested) return;
+            foreach (var version in versions) LoaderVersions.Add(version);
+            SelectedLoaderVersion = LoaderVersions.FirstOrDefault();
+        }
+        catch (OperationCanceledException)
+        {
+            /* 切换版本 / 加载器时取消旧请求 */
+        }
+        catch (Exception ex)
+        {
+            AppServices.Log($"加载器版本列表加载失败：{ex.Message}");
+        }
+        finally
+        {
+            if (!cts.IsCancellationRequested) IsLoadingLoaderVersions = false;
+            OnPropertyChanged(nameof(LoaderVersionHint));
+        }
+    }
 
     private bool IsLoaderInstalled => SelectedVersion is not null
         && FindLoaderInstance(SelectedVersion.Id, LoaderKey) is { } instance
@@ -732,7 +818,7 @@ public sealed class DownloadViewModel : PageVmBase
         {
             // 本批安装已结束 / 已被取消时，丢弃迟到的进度回调，避免覆盖「已取消安装」等收尾文案。
             if (run != _installRun || _installCts is null) return;
-            ProgressPercent = p.Percent;
+            ProgressPercent = Math.Max(ProgressPercent, p.Percent);
             ProgressStage = StageLabel(p.Stage);
             ProgressDetail = p.Detail ?? "";
             ProgressSpeed = PageUi.FormatSpeed(p.Speed);
@@ -873,18 +959,20 @@ public sealed class DownloadViewModel : PageVmBase
             existing.Name = name;
             existing.Path = PageUi.DefaultInstancePath(_store, name);
             existing.MemoryMb = null; // 内存跟随设置 / 版本页，下载页不再单独配置。
-            existing.Status = "installing";
-            existing.Loader = LoaderKey;
-            _store.Save();
-            return existing;
+              existing.Status = "installing";
+              existing.Loader = LoaderKey;
+              existing.LoaderVersion = HasLoaderVersionPicker ? SelectedLoaderVersion : null;
+              _store.Save();
+              return existing;
         }
 
         var instance = new Instance
         {
             Name = name,
-            Version = version.Id,
-            Loader = LoaderKey,
-            Path = PageUi.DefaultInstancePath(_store, name),
+              Version = version.Id,
+              Loader = LoaderKey,
+              LoaderVersion = HasLoaderVersionPicker ? SelectedLoaderVersion : null,
+              Path = PageUi.DefaultInstancePath(_store, name),
             MemoryMb = null,
             Status = "installing",
             CreatedAt = DateTimeOffset.Now.ToUnixTimeMilliseconds(),

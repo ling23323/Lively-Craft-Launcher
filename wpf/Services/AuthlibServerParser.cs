@@ -104,6 +104,19 @@ public static class AuthlibServerParser
     {
         var raw = (text ?? "").Trim();
         if (raw.Length == 0) return null;
+        // 允许直接输入域名（如 littleskin.cn）：没有 scheme 时按 https 补全。
+        if (!raw.Contains("://", StringComparison.Ordinal))
+        {
+            var authority = raw.Split('/', 2)[0];
+            var host = authority.Split(':', 2)[0];
+            if (host.Length > 0
+                && host.All(ch => ch < 128)
+                && (host.Contains('.') || host.Equals("localhost", StringComparison.OrdinalIgnoreCase))
+                && Uri.CheckHostName(host) is not UriHostNameType.Unknown)
+            {
+                raw = "https://" + raw;
+            }
+        }
         if (!Uri.TryCreate(raw, UriKind.Absolute, out var uri)) return null;
         if (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps) return null;
         if (string.IsNullOrWhiteSpace(uri.Host)) return null;

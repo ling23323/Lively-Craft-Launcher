@@ -13,7 +13,7 @@ $ErrorActionPreference = "Stop"
 
 # 以脚本所在目录推导仓库根目录，避免硬编码绝对路径
 $RepoRoot = Split-Path $PSScriptRoot -Parent
-if (-not $Exe) { $Exe = Join-Path $RepoRoot "wpf\bin\Release\net10.0-windows\LivelyCraftLauncher.exe" }
+if (-not $Exe) { $Exe = Join-Path $RepoRoot "wpf\bin\Release\net10.0-windows\Lively Craft Launcher.exe" }
 if (-not $DataDir) { $DataDir = Join-Path $RepoRoot ".wpfdata" }
 if (-not (Test-Path $Exe)) { throw "找不到启动器：$Exe（请先构建 wpf/LivelyCraft.csproj）" }
 $ShotsDir = Join-Path $RepoRoot "shots"

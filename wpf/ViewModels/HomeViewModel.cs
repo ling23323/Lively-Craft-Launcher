@@ -3,6 +3,8 @@ using System.ComponentModel;
 using System.IO;
 using System.Runtime.CompilerServices;
 using System.Windows;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
 using LivelyCraft.Models;
 using LivelyCraft.Services;
 
@@ -13,6 +15,7 @@ public sealed class RecentInstanceVm
     public string Name { get; init; } = "";
     public string Meta { get; init; } = "";
     public string Initial { get; init; } = "";
+    public ImageSource? Icon { get; init; }
 }
 
 /// <summary>主页「最近打开的单人游戏」中的一行（一次扫描 saves 得到，点击按存档目录名 quickPlay）。</summary>
@@ -168,6 +171,7 @@ public sealed class HomeViewModel : INotifyPropertyChanged
                 Name = i.Name,
                 Meta = $"{i.Version} · {i.ModCount} 个模组",
                 Initial = ShortInitial(i.Name),
+                Icon = LoadRecentIcon(i.Loader),
             });
         }
     }
@@ -276,6 +280,40 @@ public sealed class HomeViewModel : INotifyPropertyChanged
     /// 主页小方块里的缩写：数字开头的版本名取前两位数字（26.4 → 26），否则取首字符。
     /// 否则「26.4 Fabric / 26.4 Forge / 26.4 原版」会全部显示成同一个「2」，看起来像坏掉了。
     /// </summary>
+    /// <summary>最近版本小卡片的加载器图标（与版本页图标一致）；加载失败时退回文字首字。</summary>
+    private static readonly Dictionary<string, ImageSource?> RecentIconCache = new(StringComparer.OrdinalIgnoreCase);
+
+    private static ImageSource? LoadRecentIcon(string? loader)
+    {
+        var name = (loader ?? "").Trim().ToLowerInvariant() switch
+        {
+            "fabric" => "fabric",
+            "legacyfabric" => "legacyfabric",
+            "forge" => "forge",
+            "neoforge" => "neoforge",
+            "quilt" => "quilt",
+            "optifine" => "optifine",
+            _ => "vanilla",
+        };
+        lock (RecentIconCache)
+        {
+            if (RecentIconCache.TryGetValue(name, out var cached)) return cached;
+        }
+        ImageSource? icon = null;
+        try
+        {
+            var bitmap = new BitmapImage(new Uri($"pack://application:,,,/Assets/version-icons/{name}.png"));
+            bitmap.Freeze();
+            icon = bitmap;
+        }
+        catch
+        {
+            /* 资源缺失时界面退回 Initial 文字 */
+        }
+        lock (RecentIconCache) RecentIconCache[name] = icon;
+        return icon;
+    }
+
     private static string ShortInitial(string? name)
     {
         var text = (name ?? "").Trim();

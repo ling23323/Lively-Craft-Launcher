@@ -238,6 +238,13 @@
                             Height="38" Width="128" Margin="8,0,0,0" Click="ImportModPack_Click"
                             IsEnabled="{Binding CanImportModPack}"
                             Visibility="{Binding ShowImportModPack, Converter={StaticResource BoolToVisibility}}" />
+                    <!-- 本地导入：整合包页显示「安装已有整合包」，资源包 / 光影页显示「导入本地…」。
+                         两种按钮在任意子页只会出现一个，共用同一列，横排按钮位置保持一致。 -->
+                    <Button Grid.Column="3" Content="{Binding ImportLocalPackButtonText}" Style="{StaticResource SecondaryButton}"
+                            Height="38" Width="128" Margin="8,0,0,0" Click="ImportLocalPack_Click"
+                            IsEnabled="{Binding CanImportLocalPack}"
+                            Visibility="{Binding ShowImportLocalPack, Converter={StaticResource BoolToVisibility}}"
+                            ToolTip="{Binding ImportLocalPackToolTip}" />
                     <Button Grid.Column="4" Content="重置条件" Style="{StaticResource SecondaryButton}" Height="38" Width="96"
                             Margin="8,0,0,0" Click="Reset_Click" />
                     <Button Grid.Column="5" Content="刷新" Style="{StaticResource SecondaryButton}" Height="38" Width="72"

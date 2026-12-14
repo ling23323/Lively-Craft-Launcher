@@ -49,7 +49,7 @@ dist-wpf/                发布产物（框架依赖单文件，被 .gitignore �
 ```powershell
 # 构建
 dotnet build wpf\LivelyCraft.csproj -c Release
-wpf\bin\Release\net10.0-windows\LivelyCraftLauncher.exe
+wpf\bin\Release\net10.0-windows\Lively Craft Launcher.exe
 
 # 发布单文件（框架依赖）
 dotnet publish wpf\LivelyCraft.csproj -c Release -r win-x64 --self-contained false -p:PublishSingleFile=true -o dist-wpf
@@ -131,6 +131,8 @@ powershell -ExecutionPolicy Bypass -File scripts\run-checks.ps1
 - 数据目录、主题 / 强调色 / 背景图、Java 自动下载（8 / 17 / 21 / 25）与**手动导入本地 Java**。
 - 拖拽导入：`.jar` 进当前实例 mods；`.mrpack` / CurseForge 整合包走整合包安装。
 - 模组管理：启用 / 禁用 / 删除 / 冲突检测（重复模组、缺失前置、损坏文件）。
+- 1.0.0 功能补齐：删除左下角启动圆圈/电源按钮、运行列表自动关闭、下载页可选加载器旧版本、陶瓦房间码自动填入、版本导入/导出启动脚本、资源包与光影本地导入、本地皮肤导入与 2D 预览。
+- 1.0.0 修复：左下角启动圆环 / 全局进度卡 / Toast 浮层不可见（主窗口第 3 行高度 0）；「修复」按钮改为安装后本地校验，缺文件不再假成功；程序集显示名统一为 Lively Craft Launcher。
 - 1.0.0：全面 QA 与收尾——干净构建 0 警告、102 项断言、30 个页面冒烟全部通过；删除 NBT 工具 / NewsItem / TaskProgress / 无引用事件等死代码；修正设置页与关于页过时文案；文档与版本状态更新。
 - 0.99.1：启动游戏后等待游戏窗口真正出现才结束启动流程（等待期间显示「等待游戏窗口出现…」），进程提前退出仍按启动失败处理。
 - 0.99.0：全项目动画——按钮/导航/开关/下拉/输入框/提示的悬停与切换过渡，窗口打开、进度卡、运行中按钮、Toast 动画。

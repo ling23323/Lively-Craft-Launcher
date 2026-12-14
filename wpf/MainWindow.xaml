@@ -50,7 +50,7 @@
                 <Grid Margin="16,0,8,0">
                     <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                         <Image Width="24" Height="24" Source="/Assets/app.png" Stretch="Uniform" RenderOptions.BitmapScalingMode="HighQuality" />
-                        <TextBlock Text="Lively Craft" FontSize="13" FontWeight="Bold" Margin="8,0,0,0"
+                        <TextBlock Text="Lively Craft Launcher" FontSize="13" FontWeight="Bold" Margin="8,0,0,0"
                                    Foreground="{DynamicResource TextBrush}" VerticalAlignment="Center" />
                         <Border Width="1" Height="20" Background="{DynamicResource LineBrush}" Margin="12,0" />
                         <ItemsControl ItemsSource="{Binding NavItems}">
@@ -119,20 +119,8 @@
                 </ContentControl>
             </Grid>
 
-            <!-- 运行中的版本：左下角悬浮按钮，点击打开运行列表 -->
-            <Button x:Name="RunningGamesButton" Grid.Row="2" Panel.ZIndex="61"
-                    HorizontalAlignment="Left" VerticalAlignment="Bottom" Width="246" Margin="16,0,0,64"
-                    Height="36" Style="{StaticResource SecondaryButton}" Click="RunningGames_Click"
-                    Visibility="Collapsed" Opacity="0" RenderTransformOrigin="0.5,1">
-                <!-- 显示 / 隐藏时淡入淡出 + 轻微上滑（见 MainWindow.ShowRunningGamesButton / HideRunningGamesButton） -->
-                <Button.RenderTransform>
-                    <TranslateTransform x:Name="RunningGamesSlide" Y="8" />
-                </Button.RenderTransform>
-                <TextBlock x:Name="RunningGamesText" FontSize="11.5" TextTrimming="CharacterEllipsis" />
-            </Button>
-
-                        <!-- 全局进度卡片：启动 / 安装 / 修复等跨页面任务的左下角进度，浮在状态栏上方；不参与命中测试 -->
-            <Border x:Name="GlobalProgressCard" Grid.Row="2" Panel.ZIndex="60"
+            <!-- 左下角任务卡片：运行中的版本 + 全局进度合并为一张卡，避免启动时两块叠在一起 -->
+            <Border x:Name="GlobalProgressCard" Grid.Row="1" Grid.RowSpan="2" Panel.ZIndex="60"
                     HorizontalAlignment="Left" VerticalAlignment="Bottom"
                     Width="246" Margin="16,0,0,12" Padding="12,9,12,10"
                     CornerRadius="12" SnapsToDevicePixels="True"
@@ -148,6 +136,19 @@
                     <DropShadowEffect BlurRadius="16" ShadowDepth="3" Direction="270" Color="#22111114" Opacity="0.35" />
                 </Border.Effect>
                 <StackPanel>
+                    <!-- 运行中的版本：和进度共用同一张卡；点击打开运行列表 -->
+                    <Button x:Name="RunningGamesButton" Style="{StaticResource GhostButton}" Height="26" Padding="0"
+                            HorizontalContentAlignment="Left" Click="RunningGames_Click"
+                            Visibility="Collapsed" Opacity="0" RenderTransformOrigin="0.5,1">
+                        <Button.RenderTransform>
+                            <TranslateTransform x:Name="RunningGamesSlide" Y="8" />
+                        </Button.RenderTransform>
+                        <TextBlock x:Name="RunningGamesText" FontSize="11.5" TextTrimming="CharacterEllipsis" />
+                    </Button>
+                    <Border x:Name="RunningGamesDivider" Height="1" Background="{DynamicResource LineBrush}"
+                            Margin="0,6,0,4" Visibility="Collapsed" />
+
+                    <StackPanel x:Name="GlobalProgressContent" Visibility="Collapsed">
                     <Grid>
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="*" />
@@ -164,50 +165,12 @@
                                  Height="4" Margin="0,6,0,0" Minimum="0" Maximum="100" Value="0" />
                     <TextBlock x:Name="GlobalProgressDetail" FontSize="10.5" Margin="0,4,0,0"
                                Foreground="{DynamicResource MutedBrush}" TextTrimming="CharacterEllipsis" />
+                    </StackPanel>
                 </StackPanel>
             </Border>
 
-            <!-- 左下角启动状态：启动游戏时显示 56px 的空心圆环进度，启动完成后变成「停止游戏」电源按钮。
-                 放在全局进度卡片 / 运行中版本按钮上方（底边距 108），层级低于模态层 / toast / 拖拽提示层、高于页面。
-                 进行中由代码把 IsHitTestVisible 设为 false，只显示不拦截点击，避免挡住侧栏 / 页面按钮。 -->
-            <Grid x:Name="LaunchStatusHost" Grid.Row="2" Panel.ZIndex="62"
-                  HorizontalAlignment="Left" VerticalAlignment="Bottom"
-                  Width="56" Height="56" Margin="16,0,0,108" Background="Transparent"
-                  Visibility="Collapsed" Opacity="0" RenderTransformOrigin="0.5,1"
-                  ToolTip="正在启动游戏…" MouseLeftButtonUp="LaunchStatusHost_MouseLeftButtonUp">
-                <Grid.RenderTransform>
-                    <TranslateTransform x:Name="LaunchStatusSlide" Y="8" />
-                </Grid.RenderTransform>
-                <Grid.Effect>
-                    <DropShadowEffect BlurRadius="14" ShadowDepth="2" Direction="270" Color="#22111114" Opacity="0.35" />
-                </Grid.Effect>
-                <!-- 外层空心描边：深浅背景下都能看清圆环边界 -->
-                <Ellipse x:Name="LaunchStatusRing" Fill="Transparent"
-                         Stroke="{DynamicResource GlassBorderBrush}" StrokeThickness="1" />
-                <!-- 进度轨道：空心圆环，确定进度时圆弧沿它绘制 -->
-                <Ellipse x:Name="LaunchStatusTrack" Margin="6" Fill="Transparent"
-                         Stroke="{DynamicResource LineBrush}" StrokeThickness="3" Visibility="Collapsed" />
-                <!-- 不确定进度：旋转的虚线环（没有百分比时显示） -->
-                <Ellipse x:Name="LaunchStatusSpinner" Margin="6" Stroke="{DynamicResource AccentBrush}" StrokeThickness="3"
-                         StrokeDashArray="1.2 2.1" StrokeStartLineCap="Round" StrokeEndLineCap="Round"
-                         RenderTransformOrigin="0.5,0.5" Visibility="Collapsed">
-                    <Ellipse.RenderTransform>
-                        <RotateTransform x:Name="LaunchStatusSpinnerRotate" />
-                    </Ellipse.RenderTransform>
-                </Ellipse>
-                <!-- 确定进度：从 12 点方向顺时针的圆弧，几何由代码按百分比更新 -->
-                <Path x:Name="LaunchStatusArc" Stroke="{DynamicResource AccentBrush}" StrokeThickness="3"
-                      StrokeStartLineCap="Round" StrokeEndLineCap="Round" Visibility="Collapsed" />
-                <!-- 电源图标（停止游戏）：用 Path 而不是 ⏻ 字符，避免部分字体缺字显示成方块 -->
-                <Path x:Name="LaunchStatusPowerIcon" Stroke="{DynamicResource AccentTextBrush}" StrokeThickness="2.4"
-                      StrokeStartLineCap="Round" StrokeEndLineCap="Round" IsHitTestVisible="False"
-                      Data="M28,16 L28,29 M36.66,24 A10,10 0 1 1 19.34,24" Visibility="Collapsed" />
-                <TextBlock x:Name="LaunchStatusPercent" HorizontalAlignment="Center" VerticalAlignment="Center"
-                           FontSize="11.5" FontWeight="SemiBold" Foreground="{DynamicResource TextBrush}" />
-            </Grid>
-
             <!-- 轻量 toast：拖拽导入等操作结果自动消失（不阻塞输入、不弹窗）；多条时替换文字并重新计时 -->
-            <Border x:Name="ToastCard" Grid.Row="2" Panel.ZIndex="70"
+            <Border x:Name="ToastCard" Grid.Row="1" Grid.RowSpan="2" Panel.ZIndex="70"
                     HorizontalAlignment="Right" VerticalAlignment="Bottom"
                     MaxWidth="430" Margin="0,0,16,12" Padding="14,10"
                     CornerRadius="12" SnapsToDevicePixels="True"

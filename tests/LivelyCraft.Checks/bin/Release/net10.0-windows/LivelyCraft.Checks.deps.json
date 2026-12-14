@@ -8,23 +8,22 @@
     ".NETCoreApp,Version=v10.0": {
       "LivelyCraft.Checks/1.0.0": {
         "dependencies": {
-          "LivelyCraftLauncher": "1.0.0",
-          "LivelyCraftLauncher.Reference": "1.0.0.0"
+          "Lively Craft Launcher.Reference": "1.0.0.0"
         },
         "runtime": {
           "LivelyCraft.Checks.dll": {}
         }
       },
-      "LivelyCraftLauncher/1.0.0": {
+      "Lively Craft Launcher/1.0.0": {
         "runtime": {
-          "LivelyCraftLauncher.dll": {
+          "Lively Craft Launcher.dll": {
             "fileVersion": "0.0.0.0"
           }
         }
       },
-      "LivelyCraftLauncher.Reference/1.0.0.0": {
+      "Lively Craft Launcher.Reference/1.0.0.0": {
         "runtime": {
-          "LivelyCraftLauncher.dll": {
+          "Lively Craft Launcher.dll": {
             "assemblyVersion": "1.0.0.0",
             "fileVersion": "1.0.0.0"
           }
@@ -38,12 +37,12 @@
       "serviceable": false,
       "sha512": ""
     },
-    "LivelyCraftLauncher/1.0.0": {
+    "Lively Craft Launcher/1.0.0": {
       "type": "project",
       "serviceable": false,
       "sha512": ""
     },
-    "LivelyCraftLauncher.Reference/1.0.0.0": {
+    "Lively Craft Launcher.Reference/1.0.0.0": {
       "type": "reference",
       "serviceable": false,
       "sha512": ""

@@ -54,7 +54,7 @@ public partial class MainWindow : Window
         // 窗口打开动画：等首帧布局完成（Loaded）后再开始，避免动画在窗口出现前就播完；
         // 初始状态（透明 + 0.985）写在 XAML 里，关闭界面动画时在 Loaded 里直接切到终态。
         Loaded += (_, _) => PlayWindowOpenAnimation();
-        _vm = new ShellViewModel(AppServices.Store);
+                _vm = new ShellViewModel(AppServices.Store);
         // 静态事件（Launcher / AppServices）会强引用窗口：一律用具名处理器订阅，Closed 时逐个退订。
         AppServices.Launcher.Launched += OnLauncherLaunchedRefreshRunning;
         AppServices.Launcher.Exited += OnLauncherExitedRefreshRunning;
@@ -64,15 +64,12 @@ public partial class MainWindow : Window
         AppServices.Launcher.Exited += OnLauncherExitedForCrash;
         AppServices.Launcher.Launched += OnLauncherLaunchedApplyBehavior;
         AppServices.Launcher.Exited += OnLauncherExitedRefreshGameState;
-        AppServices.Launcher.Launched += OnLauncherLaunchedUpdateLaunchIndicator;
-        AppServices.Launcher.Exited += OnLauncherExitedUpdateLaunchIndicator;
         ApplyStatusBar();
         ApplyBackdrop();
         AppServices.SettingsChanged += OnAppSettingsChanged;
         // 全局进度（安装 / 修复 / 启动）→ 左下角任务卡片；静态事件不能持有窗口，关闭时解除订阅。
         GlobalProgress.Changed += OnGlobalProgressChanged;
         ApplyGlobalProgress(GlobalProgress.Current);
-        UpdateLaunchIndicator();
         Closed += (_, _) =>
         {
             // 窗口关闭时同步收掉模态层：等待模态结果的调用方（账户选择 / 启动提示）必须拿到结果，否则会一直挂起。
@@ -86,9 +83,6 @@ public partial class MainWindow : Window
             AppServices.Launcher.Exited -= OnLauncherExitedForCrash;
             AppServices.Launcher.Launched -= OnLauncherLaunchedApplyBehavior;
             AppServices.Launcher.Exited -= OnLauncherExitedRefreshGameState;
-            AppServices.Launcher.Launched -= OnLauncherLaunchedUpdateLaunchIndicator;
-            AppServices.Launcher.Exited -= OnLauncherExitedUpdateLaunchIndicator;
-            StopLaunchSpinnerAnimation();
             _toastTimer?.Stop();
         };
         // 页面切换动画（可在 设置 → 外观 关闭 / 调速）
@@ -175,6 +169,11 @@ public partial class MainWindow : Window
             Loaded += (_, _) => MessageDialog.Show(this, "添加游戏目录",
                 "游戏目录：D:\\minecraft\r\n发现 4 个版本，新增 4 个版本，已有 0 个。\r\n"
                 + "检测到 profiles.json / launcher_profiles.json：仅作提示，启动器按 versions 目录识别版本，不会读取启动器的配置文件。");
+        }
+        else if (string.Equals(startDialog, "addserver", StringComparison.OrdinalIgnoreCase))
+        {
+            // 开发/截图辅助：预览「添加服务器」弹层（已移除版本选择）。
+            Loaded += (_, _) => ShowModal(new AddServerView((name, address, instanceId) => ""), "添加服务器");
         }
         else if (string.Equals(startDialog, "account", StringComparison.OrdinalIgnoreCase))
         {
@@ -283,21 +282,11 @@ public partial class MainWindow : Window
     private void OnLauncherExitedRefreshGameState(int? _)
         => Dispatcher.BeginInvoke(new Action(OnGameExited));
 
-    /// <summary>启动成功：进程确认没有秒退后，左下角圆圈变成「停止游戏」电源按钮。</summary>
-    private void OnLauncherLaunchedUpdateLaunchIndicator(LaunchResult _)
-        => Dispatcher.BeginInvoke(new Action(UpdateLaunchIndicator));
-
-    /// <summary>游戏进程退出：收起左下角电源按钮（事件可能在后台线程触发）。</summary>
-    private void OnLauncherExitedUpdateLaunchIndicator(int? _)
-        => Dispatcher.BeginInvoke(new Action(UpdateLaunchIndicator));
-
     private void OnAppSettingsChanged()
         => Dispatcher.BeginInvoke(new Action(() =>
         {
             ApplyStatusBar();
             ApplyBackdrop();
-            // 设置里关掉「界面动画」后，正在旋转的启动虚线环要立即停下来。
-            UpdateLaunchIndicator();
         }));
 
     private static bool IsGamePageKey(string? key) => key is "games" or "saves" or "servers" or "join" or "multi";
@@ -345,6 +334,8 @@ public partial class MainWindow : Window
         if (_runningGamesVisible) return;
         _runningGamesVisible = true;
         RunningGamesButton.Visibility = Visibility.Visible;
+        UpdateBottomLeftDivider();
+        ShowBottomLeftCard();
 
         if (!AppServices.Store.Settings.AnimationsEnabled)
         {
@@ -374,6 +365,8 @@ public partial class MainWindow : Window
         if (!_runningGamesVisible)
         {
             RunningGamesButton.Visibility = Visibility.Collapsed;
+            UpdateBottomLeftDivider();
+            if (!_globalProgressVisible) HideBottomLeftCard();
             return;
         }
         _runningGamesVisible = false;
@@ -381,6 +374,8 @@ public partial class MainWindow : Window
         if (!AppServices.Store.Settings.AnimationsEnabled)
         {
             ApplyRunningGamesState(shown: false);
+            UpdateBottomLeftDivider();
+            if (!_globalProgressVisible) HideBottomLeftCard();
             return;
         }
 
@@ -393,6 +388,8 @@ public partial class MainWindow : Window
             // 淡出途中又出现运行中的版本：不要真的收起（那时动画已被重新接管）。
             if (_runningGamesVisible || generation != _runningGamesGeneration) return;
             ApplyRunningGamesState(shown: false);
+            UpdateBottomLeftDivider();
+            if (!_globalProgressVisible) HideBottomLeftCard();
         };
         RunningGamesButton.BeginAnimation(UIElement.OpacityProperty, fade);
         RunningGamesSlide.BeginAnimation(TranslateTransform.YProperty,
@@ -411,6 +408,8 @@ public partial class MainWindow : Window
 
     private void RunningGames_Click(object sender, RoutedEventArgs e)
     {
+        // 卡片本身点击会打开下载任务页，按钮点击必须阻止事件继续冒泡。
+        e.Handled = true;
         if (MainWindow.Current is not { } host) return;
         InAppDialog.TryShowBlocking(host, new RunningGamesView(), "运行中的版本", out _);
     }
@@ -1671,6 +1670,7 @@ public partial class MainWindow : Window
     /* ---------------- 全局进度卡片：左下角的启动 / 安装 / 修复进度 ---------------- */
 
     private bool _globalProgressVisible;
+    private bool _bottomLeftCardVisible;
     private long _appliedProgressVersion;
 
     /// <summary>进度卡片收起时的下移距离（px）：与 MainWindow.xaml 里 GlobalProgressSlide 的初值保持一致。</summary>
@@ -1683,12 +1683,7 @@ public partial class MainWindow : Window
         Dispatcher.BeginInvoke(new Action(() =>
         {
             ApplyGlobalProgress(state);
-            // 左下角启动圆圈跟随全局进度：启动任务进行中显示圆环，结束后由进程状态决定是否变成电源按钮。
-            UpdateLaunchIndicator();
-            // 启动流程的 finally 可能晚于进度收尾事件执行（IsLaunching 稍后才变 false）：
-            // 结束时再在空闲优先级补一次判断，避免启动失败收尾后残留一个不动的圆环。
-            if (!state.Active) Dispatcher.BeginInvoke(new Action(UpdateLaunchIndicator), DispatcherPriority.ApplicationIdle);
-        }));
+            }));
     }
 
     /// <summary>把最新快照应用到左下角卡片：空闲时淡出收起，有任务或结束文案时淡入。</summary>
@@ -1722,13 +1717,21 @@ public partial class MainWindow : Window
     /// <summary>显示卡片；开启界面动画时淡入 + 轻微上移，否则直接显示。</summary>
     private void ShowGlobalProgressCard()
     {
-        if (_globalProgressVisible) return;
         _globalProgressVisible = true;
-        GlobalProgressCard.Visibility = Visibility.Visible;
+        GlobalProgressContent.Visibility = Visibility.Visible;
+        UpdateBottomLeftDivider();
+        ShowBottomLeftCard();
+    }
 
+    /// <summary>显示左下角合并卡片（运行中版本 + 进度共用）；开启界面动画时淡入 + 轻微上移。</summary>
+    private void ShowBottomLeftCard()
+    {
+        if (_bottomLeftCardVisible) return;
+        _bottomLeftCardVisible = true;
+        GlobalProgressCard.Visibility = Visibility.Visible;
         if (!AppServices.Store.Settings.AnimationsEnabled)
         {
-            ApplyGlobalProgressCardState(shown: true);
+            ApplyBottomLeftCardState(shown: true);
             return;
         }
 
@@ -1744,12 +1747,20 @@ public partial class MainWindow : Window
     /// <summary>收起卡片（任务结束且没有别的任务时）。重复调用安全。</summary>
     private void HideGlobalProgressCard()
     {
-        if (!_globalProgressVisible) return;
         _globalProgressVisible = false;
+        GlobalProgressContent.Visibility = Visibility.Collapsed;
+        UpdateBottomLeftDivider();
+        if (!_runningGamesVisible) HideBottomLeftCard();
+    }
 
+    /// <summary>收起左下角合并卡片（进度和运行中版本都不再需要时）。</summary>
+    private void HideBottomLeftCard()
+    {
+        if (!_bottomLeftCardVisible) return;
+        _bottomLeftCardVisible = false;
         if (!AppServices.Store.Settings.AnimationsEnabled)
         {
-            ApplyGlobalProgressCardState(shown: false);
+            ApplyBottomLeftCardState(shown: false);
             return;
         }
 
@@ -1758,17 +1769,17 @@ public partial class MainWindow : Window
         var fade = new DoubleAnimation(GlobalProgressCard.Opacity, 0, duration) { EasingFunction = ease };
         fade.Completed += (_, _) =>
         {
-            // 淡出途中又开始了新任务：不要真的收起。
-            if (_globalProgressVisible) return;
-            ApplyGlobalProgressCardState(shown: false);
+            // 淡出途中又开始了新任务 / 出现运行中版本：不要真的收起。
+            if (_bottomLeftCardVisible || _globalProgressVisible || _runningGamesVisible) return;
+            ApplyBottomLeftCardState(shown: false);
         };
         GlobalProgressCard.BeginAnimation(UIElement.OpacityProperty, fade);
         GlobalProgressSlide.BeginAnimation(TranslateTransform.YProperty,
             new DoubleAnimation(GlobalProgressSlide.Y, GlobalProgressHiddenOffset, duration) { EasingFunction = ease });
     }
 
-    /// <summary>把卡片直接切到显示 / 隐藏的最终状态：先清动画再赋值，避免被动画保持值盖住。</summary>
-    private void ApplyGlobalProgressCardState(bool shown)
+    /// <summary>把合并卡片直接切到显示 / 隐藏的最终状态：先清动画再赋值，避免被动画保持值盖住。</summary>
+    private void ApplyBottomLeftCardState(bool shown)
     {
         GlobalProgressCard.BeginAnimation(UIElement.OpacityProperty, null);
         GlobalProgressSlide.BeginAnimation(TranslateTransform.YProperty, null);
@@ -1777,229 +1788,13 @@ public partial class MainWindow : Window
         GlobalProgressCard.Visibility = shown ? Visibility.Visible : Visibility.Collapsed;
     }
 
-    /* ---------------- 左下角启动圆圈：启动中显示圆环进度，启动完成后变成停止按钮 ---------------- */
-
-    /// <summary>左下角启动指示器的三种状态。</summary>
-    private enum LaunchIndicatorMode
+    /// <summary>同时有运行中版本和进度时显示分隔线，把两种信息排在同一张卡里。</summary>
+    private void UpdateBottomLeftDivider()
     {
-        /// <summary>隐藏：没有启动任务，也没有运行中的游戏。</summary>
-        Hidden,
-
-        /// <summary>圆环进度：启动准备 / 下载文件阶段。</summary>
-        Progress,
-
-        /// <summary>电源按钮：游戏进程已在运行，点击可停止。</summary>
-        Power,
-    }
-
-    private LaunchIndicatorMode _launchIndicatorMode = LaunchIndicatorMode.Hidden;
-    private bool _launchIndicatorVisible;
-
-    /// <summary>进度圆弧的图形对象：只创建一次，随百分比更新终点（避免每次进度事件都重建几何）。</summary>
-    private PathFigure? _launchArcFigure;
-    private ArcSegment? _launchArcSegment;
-
-    /// <summary>
-    /// 根据全局进度与游戏进程状态刷新左下角指示器：
-    /// 启动任务进行中 → 圆环进度；进程已运行 → 电源按钮；否则隐藏。重复调用安全。
-    /// </summary>
-    private void UpdateLaunchIndicator()
-    {
-        if (LaunchStatusHost is null) return;
-        var state = GlobalProgress.Current;
-        if (IsLaunchProgress(state))
-        {
-            _launchIndicatorMode = LaunchIndicatorMode.Progress;
-            ShowLaunchIndicator();
-            ApplyLaunchProgress(state.Percent, state.Detail);
-            return;
-        }
-        if (AppServices.Launcher.IsRunning)
-        {
-            _launchIndicatorMode = LaunchIndicatorMode.Power;
-            ShowLaunchIndicator();
-            ApplyLaunchPowerButton();
-            return;
-        }
-        _launchIndicatorMode = LaunchIndicatorMode.Hidden;
-        HideLaunchIndicator();
-    }
-
-    /// <summary>
-    /// 是否处于「启动游戏」状态：LauncherService.IsLaunching 覆盖整个启动流程（含全局进度尚未开始的瞬间），
-    /// 标题以「启动」开头的活动任务兜底；安装 / 修复等其它全局进度不会误触发。
-    /// </summary>
-    private static bool IsLaunchProgress(GlobalProgressState state)
-        => AppServices.Launcher.IsLaunching
-           || (state.Active && state.Title.StartsWith("启动", StringComparison.Ordinal));
-
-    /// <summary>渲染启动进度：有百分比时画空心轨道 + 圆弧 + 百分比文字，没有百分比时用旋转的虚线空心环。</summary>
-    private void ApplyLaunchProgress(double percent, string? detail)
-    {
-        var value = Math.Clamp(double.IsFinite(percent) ? percent : 0, 0, 100);
-        var known = value > 0;
-        LaunchStatusTrack.Visibility = Visibility.Visible;
-        LaunchStatusArc.Visibility = known ? Visibility.Visible : Visibility.Collapsed;
-        LaunchStatusSpinner.Visibility = known ? Visibility.Collapsed : Visibility.Visible;
-        LaunchStatusPercent.Visibility = known ? Visibility.Visible : Visibility.Collapsed;
-        LaunchStatusPowerIcon.Visibility = Visibility.Collapsed;
-        // 进行中只显示、不拦截点击：圆环压在侧栏 / 页面边缘时也不会挡住下面的按钮。
-        LaunchStatusHost.IsHitTestVisible = false;
-        if (known)
-        {
-            // 拿到百分比后切换成圆弧，旋转动画停掉（动画仍然遵循「界面动画」开关）。
-            StopLaunchSpinnerAnimation();
-            UpdateLaunchArc(value);
-            LaunchStatusPercent.Text = $"{Math.Max(1, Math.Round(value)):0}%";
-        }
-        else
-        {
-            StartLaunchSpinnerAnimation();
-        }
-        var text = string.IsNullOrWhiteSpace(detail) ? "正在启动游戏…" : detail!.Trim();
-        LaunchStatusHost.ToolTip = known ? $"{text}（{Math.Max(1, Math.Round(value)):0}%）" : text;
-        LaunchStatusHost.Cursor = Cursors.Arrow;
-    }
-
-    /// <summary>渲染「电源按钮」：启动完成且进程仍在运行时出现的停止入口。</summary>
-    private void ApplyLaunchPowerButton()
-    {
-        StopLaunchSpinnerAnimation();
-        LaunchStatusTrack.Visibility = Visibility.Collapsed;
-        LaunchStatusArc.Visibility = Visibility.Collapsed;
-        LaunchStatusSpinner.Visibility = Visibility.Collapsed;
-        LaunchStatusPercent.Visibility = Visibility.Collapsed;
-        LaunchStatusPowerIcon.Visibility = Visibility.Visible;
-        // 只有电源按钮需要接收点击（确认停止游戏）。
-        LaunchStatusHost.IsHitTestVisible = true;
-        LaunchStatusHost.ToolTip = "停止当前运行的游戏";
-        LaunchStatusHost.Cursor = Cursors.Hand;
-    }
-
-    /// <summary>把 0-100 画成从 12 点方向顺时针的圆弧；100% 收敛到 99.9% 避免起终点重合画不出来。</summary>
-    private void UpdateLaunchArc(double percent)
-    {
-        EnsureLaunchArcGeometry();
-        var segment = _launchArcSegment!;
-        var figure = _launchArcFigure!;
-        var ratio = Math.Min(Math.Clamp(percent, 0, 100), 99.9) / 100.0;
-        var angle = ratio * 2 * Math.PI;
-        const double center = 28.0;
-        const double radius = 22.0;
-        segment.Point = new Point(center + radius * Math.Sin(angle), center - radius * Math.Cos(angle));
-        segment.IsLargeArc = ratio > 0.5;
-        figure.StartPoint = new Point(center, center - radius);
-    }
-
-    /// <summary>创建进度圆弧几何（圆心 28,28、半径 22，与 XAML 里 56px 圆环的虚线环 / 轨道对齐）。</summary>
-    private void EnsureLaunchArcGeometry()
-    {
-        if (_launchArcSegment is not null) return;
-        var segment = new ArcSegment
-        {
-            Size = new Size(22, 22),
-            SweepDirection = SweepDirection.Clockwise,
-            IsLargeArc = false,
-            Point = new Point(28, 6),
-        };
-        var figure = new PathFigure { StartPoint = new Point(28, 6), IsClosed = false };
-        figure.Segments.Add(segment);
-        var geometry = new PathGeometry();
-        geometry.Figures.Add(figure);
-        LaunchStatusArc.Data = geometry;
-        _launchArcFigure = figure;
-        _launchArcSegment = segment;
-    }
-
-    /// <summary>不确定进度的旋转动画；关闭「界面动画」时保持静止。</summary>
-    private void StartLaunchSpinnerAnimation()
-    {
-        if (!AppServices.Store.Settings.AnimationsEnabled)
-        {
-            StopLaunchSpinnerAnimation();
-            return;
-        }
-        if (LaunchStatusSpinnerRotate.HasAnimatedProperties) return;
-        LaunchStatusSpinnerRotate.BeginAnimation(RotateTransform.AngleProperty,
-            new DoubleAnimation(0, 360, TimeSpan.FromMilliseconds(1100)) { RepeatBehavior = RepeatBehavior.Forever });
-    }
-
-    /// <summary>停掉旋转动画并复位角度；窗口关闭时也要调用，避免动画继续持有引用。</summary>
-    private void StopLaunchSpinnerAnimation()
-    {
-        if (LaunchStatusSpinnerRotate is null) return;
-        LaunchStatusSpinnerRotate.BeginAnimation(RotateTransform.AngleProperty, null);
-        LaunchStatusSpinnerRotate.Angle = 0;
-    }
-
-    /// <summary>显示指示器；开启界面动画时淡入 + 轻微上移，否则直接显示。</summary>
-    private void ShowLaunchIndicator()
-    {
-        LaunchStatusHost.Visibility = Visibility.Visible;
-        if (_launchIndicatorVisible) return;
-        _launchIndicatorVisible = true;
-        if (!AppServices.Store.Settings.AnimationsEnabled)
-        {
-            ApplyLaunchIndicatorState(shown: true);
-            return;
-        }
-        var duration = AnimationDuration();
-        var ease = new QuadraticEase { EasingMode = EasingMode.EaseOut };
-        LaunchStatusHost.BeginAnimation(UIElement.OpacityProperty,
-            new DoubleAnimation(0, 1, duration) { EasingFunction = ease });
-        LaunchStatusSlide.BeginAnimation(TranslateTransform.YProperty,
-            new DoubleAnimation(8, 0, duration) { EasingFunction = ease });
-    }
-
-    /// <summary>收起指示器；重复调用安全（进度 → 电源按钮之间不会先收起再显示，避免闪烁）。</summary>
-    private void HideLaunchIndicator()
-    {
-        if (!_launchIndicatorVisible)
-        {
-            LaunchStatusHost.Visibility = Visibility.Collapsed;
-            return;
-        }
-        _launchIndicatorVisible = false;
-        StopLaunchSpinnerAnimation();
-        if (!AppServices.Store.Settings.AnimationsEnabled)
-        {
-            ApplyLaunchIndicatorState(shown: false);
-            return;
-        }
-        var duration = AnimationDuration();
-        var ease = new QuadraticEase { EasingMode = EasingMode.EaseIn };
-        var fade = new DoubleAnimation(LaunchStatusHost.Opacity, 0, duration) { EasingFunction = ease };
-        fade.Completed += (_, _) =>
-        {
-            if (_launchIndicatorVisible) return;
-            ApplyLaunchIndicatorState(shown: false);
-        };
-        LaunchStatusHost.BeginAnimation(UIElement.OpacityProperty, fade);
-        LaunchStatusSlide.BeginAnimation(TranslateTransform.YProperty,
-            new DoubleAnimation(LaunchStatusSlide.Y, 8, duration) { EasingFunction = ease });
-    }
-
-    /// <summary>把指示器直接切到显示 / 隐藏的最终状态：先清动画再赋值，避免被动画保持值盖住。</summary>
-    private void ApplyLaunchIndicatorState(bool shown)
-    {
-        LaunchStatusHost.BeginAnimation(UIElement.OpacityProperty, null);
-        LaunchStatusSlide.BeginAnimation(TranslateTransform.YProperty, null);
-        LaunchStatusHost.Opacity = shown ? 1 : 0;
-        LaunchStatusSlide.Y = shown ? 0 : 8;
-        LaunchStatusHost.Visibility = shown ? Visibility.Visible : Visibility.Collapsed;
-    }
-
-    /// <summary>点击电源按钮：确认后停止当前运行的游戏，指示器随进程退出隐藏。</summary>
-    private void LaunchStatusHost_MouseLeftButtonUp(object sender, MouseButtonEventArgs e)
-    {
-        if (_launchIndicatorMode != LaunchIndicatorMode.Power) return;
-        e.Handled = true;
-        var confirmed = MessageDialog.Confirm(this, "停止游戏",
-            "确定要停止当前运行的游戏吗？未保存的游戏进度会丢失。", "停止游戏", "取消");
-        if (!confirmed) return;
-        AppServices.Log("用户从启动器左下角停止游戏");
-        AppServices.Launcher.Kill();
-        UpdateLaunchIndicator();
+        if (RunningGamesDivider is null) return;
+        RunningGamesDivider.Visibility = _globalProgressVisible && _runningGamesVisible
+            ? Visibility.Visible
+            : Visibility.Collapsed;
     }
 
     /* ---------------- Toast：非阻塞结果提示，几秒后自动消失 ---------------- */

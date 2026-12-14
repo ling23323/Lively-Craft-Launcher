@@ -9,11 +9,12 @@ namespace LivelyCraft.Services;
 /// 同时发布 <see cref="Updated"/> 让主页 / 账户页刷新头像。任何失败都只写日志，不影响启动与页面展示。
 /// 第三方账户登录时没能取到皮肤地址的话，预热时会向认证服务器补取一次（登录后自动修好，无需重新登录）。
 /// 离线账户自己没有可用皮肤时，头像解析会借用本机微软账户的头像（见 <see cref="ResolveHeadSource"/>）。
+/// 账户页的「导入本地皮肤」也在这里做校验并复制到账户皮肤目录（见 <see cref="ImportLocalSkin"/>）。
 /// </summary>
 public static class AccountSkins
 {
     /// <summary>
-    /// 远程皮肤缓存完成（账户皮肤 / 披风路径被改写为本地文件）时触发。
+    /// 账户皮肤 / 披风数据变化时触发：远程皮肤缓存完成（路径被改写为本地文件）或账户页导入了本地皮肤。
     /// 可能在后台线程触发：订阅者必须自行切回 UI 线程再改绑定属性。
     /// </summary>
     public static event Action? Updated;
@@ -29,6 +30,13 @@ public static class AccountSkins
 
     private static bool IsRemote(string? path)
         => !string.IsNullOrWhiteSpace(path) && path.StartsWith("http", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>是否是 http(s) 远程地址（登录令牌里的皮肤 / 披风地址在缓存完成前都是远程地址）。</summary>
+    public static bool IsRemotePath(string? path) => IsRemote(path);
+
+    /// <summary>是否是一个真实存在的本地文件（远程地址一律返回 false）。</summary>
+    public static bool IsLocalFile(string? path)
+        => !string.IsNullOrWhiteSpace(path) && !IsRemote(path) && File.Exists(path);
 
     /// <summary>头像尚未缓存的远程皮肤地址；本地皮肤或已缓存时返回 null（不需要后台预热）。</summary>
     public static string? RemoteSkinUrl(Account? account)
@@ -210,4 +218,133 @@ public static class AccountSkins
             AppServices.Log("后台预热账户皮肤失败：" + ex.Message);
         }
     }
+
+    /* ---------------- 本地皮肤导入（账户页「导入本地皮肤」） ---------------- */
+
+    /// <summary>皮肤 PNG 的大小上限：64×64 皮肤一般只有几 KB，8 MB 足够挡住误选的大图 / 其它文件。</summary>
+    private const int MaxSkinFileBytes = 8 * 1024 * 1024;
+
+    /// <summary>PNG 文件头（89 50 4E 47 0D 0A 1A 0A）。</summary>
+    private static readonly byte[] PngSignature = { 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A };
+
+    /// <summary>
+    /// 账户皮肤目录：&lt;数据根&gt;/skins/accounts/&lt;账户 Id&gt;。
+    /// 每个账户一个独立目录：导入新皮肤不会覆盖别的账户，也不会混进皮肤库（皮肤库只扫描 skins 顶层的 PNG）。
+    /// </summary>
+    public static string AccountSkinDirectory(Account account)
+    {
+        var raw = string.IsNullOrWhiteSpace(account.Id) ? account.Name : account.Id;
+        var key = Paths.SafeFolderName(raw, "account");
+        return Path.Combine(Path.Combine(SkinCache.DirectoryPath, "accounts"), key);
+    }
+
+    /// <summary>
+    /// 校验一张本地 PNG 能不能当皮肤：必须是真 PNG（文件签名 + IHDR 块），尺寸 64×64（现代皮肤）或 64×32（旧版皮肤）。
+    /// 返回空串表示通过，否则返回给用户看的中文原因；不抛异常、不发网络请求。
+    /// </summary>
+    public static string SkinValidationError(string? pngPath)
+    {
+        if (string.IsNullOrWhiteSpace(pngPath)) return "没有选择皮肤文件。";
+        string full;
+        try
+        {
+            full = Path.GetFullPath(pngPath!);
+        }
+        catch (Exception ex)
+        {
+            return "皮肤路径无效：" + ex.Message;
+        }
+        if (!File.Exists(full)) return "文件不存在：" + full;
+
+        long length;
+        try
+        {
+            length = new FileInfo(full).Length;
+        }
+        catch (Exception ex)
+        {
+            return "无法读取皮肤文件：" + ex.Message;
+        }
+        if (length < 24) return "不是有效的 PNG 图片（文件太小）。";
+        if (length > MaxSkinFileBytes) return "PNG 文件太大（最大 8 MB）。";
+
+        var header = new byte[24];
+        try
+        {
+            using var stream = File.OpenRead(full);
+            var read = 0;
+            while (read < header.Length)
+            {
+                var n = stream.Read(header, read, header.Length - read);
+                if (n <= 0) break;
+                read += n;
+            }
+            if (read < header.Length) return "不是有效的 PNG 图片（文件不完整）。";
+        }
+        catch (Exception ex)
+        {
+            return "读取皮肤文件失败：" + ex.Message;
+        }
+
+        if (!header.AsSpan(0, PngSignature.Length).SequenceEqual(PngSignature))
+        {
+            return "不是有效的 PNG 图片（文件头不正确）。";
+        }
+        // PNG 的第一个块必须是 IHDR：偏移 12 起是块类型，偏移 16 / 20 起分别是宽高（大端 32 位）。
+        if (header[12] != (byte)'I' || header[13] != (byte)'H' || header[14] != (byte)'D' || header[15] != (byte)'R')
+        {
+            return "不是有效的 PNG 图片（缺少 IHDR 块）。";
+        }
+        var width = (header[16] << 24) | (header[17] << 16) | (header[18] << 8) | header[19];
+        var height = (header[20] << 24) | (header[21] << 16) | (header[22] << 8) | header[23];
+        return width == 64 && height is 64 or 32
+            ? ""
+            : $"皮肤尺寸必须是 64×64 或 64×32，当前文件是 {width}×{height}。";
+    }
+
+    /// <summary>
+    /// 导入本地皮肤：校验 → 复制到当前账户皮肤目录（skin.png）→ 写回 SkinPath / AvatarPath 并保存配置。
+    /// 成功后账户头像与皮肤预览立即使用这张皮肤（离线账户同样生效）；不涉及登录流程与账户令牌。
+    /// </summary>
+    public static SkinImportResult ImportLocalSkin(Account account, Store store, string? pngPath)
+    {
+        if (account is null || store is null) return new SkinImportResult(false, "账户或配置不可用。");
+        var error = SkinValidationError(pngPath);
+        if (error.Length > 0) return new SkinImportResult(false, error);
+
+        var source = Path.GetFullPath(pngPath!);
+        var directory = AccountSkinDirectory(account);
+        var target = Path.Combine(directory, "skin.png");
+        try
+        {
+            Directory.CreateDirectory(directory);
+            if (!string.Equals(source, target, StringComparison.OrdinalIgnoreCase))
+            {
+                // 先写临时文件再整体替换：复制 / 写入中途失败不会留下半截皮肤。
+                var tmp = target + ".tmp";
+                File.Copy(source, tmp, overwrite: true);
+                File.Move(tmp, target, overwrite: true);
+                // File.Copy 会沿用源文件的写入时间；头像 / 预览缓存按「路径 + 写入时间」判定，
+                // 源文件时间恰好与上次相同时会命中旧图，这里统一刷新成当前时间。
+                File.SetLastWriteTimeUtc(target, DateTime.UtcNow);
+            }
+        }
+        catch (Exception ex)
+        {
+            AppServices.Log("导入本地皮肤失败：" + ex.Message);
+            return new SkinImportResult(false, "写入账户皮肤目录失败：" + ex.Message);
+        }
+
+        account.SkinPath = target;
+        // 头像与皮肤同源：AvatarPath 也指向新皮肤，否则旧头像会在头像解析里继续优先命中。
+        account.AvatarPath = target;
+        store.Save();
+        AppServices.Log($"账户「{account.Name}」已导入本地皮肤：{target}");
+        // 主页 / 账户页都订阅了 Updated：导入本地皮肤走同一条刷新链路，主页头像也会立刻更新。
+        Updated?.Invoke();
+        return new SkinImportResult(true, $"已导入本地皮肤「{Path.GetFileName(source)}」，保存到：{target}", target);
+    }
 }
+
+/// <summary>本地皮肤导入结果：<see cref="Ok"/> 为 false 时 <see cref="Message"/> 是给用户看的中文原因。</summary>
+public sealed record SkinImportResult(bool Ok, string Message, string? TargetPath = null);

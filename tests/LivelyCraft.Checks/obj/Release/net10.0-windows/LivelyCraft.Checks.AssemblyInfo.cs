@@ -13,7 +13,7 @@ using System.Reflection;
 [assembly: System.Reflection.AssemblyCompanyAttribute("LivelyCraft.Checks")]
 [assembly: System.Reflection.AssemblyConfigurationAttribute("Release")]
 [assembly: System.Reflection.AssemblyFileVersionAttribute("1.0.0.0")]
-[assembly: System.Reflection.AssemblyInformationalVersionAttribute("1.0.0+1deea1de7a9b39fe53f0ccc895a7f151216b6ec4")]
+[assembly: System.Reflection.AssemblyInformationalVersionAttribute("1.0.0+02f6748fa2bef4440a3eb4b6fc3e756cef241d99")]
 [assembly: System.Reflection.AssemblyProductAttribute("LivelyCraft.Checks")]
 [assembly: System.Reflection.AssemblyTitleAttribute("LivelyCraft.Checks")]
 [assembly: System.Reflection.AssemblyVersionAttribute("1.0.0.0")]

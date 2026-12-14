@@ -20,7 +20,7 @@ public partial class App : Application
         if (string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("LCL_START_PAGE"))
             && string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("LCL_SELFTEST")))
         {
-            _singleInstanceMutex = new Mutex(true, "LivelyCraftLauncher.SingleInstance", out var createdNew);
+            _singleInstanceMutex = new Mutex(true, "Lively Craft Launcher.SingleInstance", out var createdNew);
             if (!createdNew)
             {
                 ActivateExistingWindow();
@@ -54,6 +54,8 @@ public partial class App : Application
             e.SetObserved();
         };
 
+        // 上次选择「导入数据」后写在数据目录的备份，在 Store 加载前应用，避免退出保存覆盖导入结果。
+        DataBackupService.TryApplyPendingImport();
         AppServices.Initialize();
         try
         {
@@ -113,7 +115,8 @@ public partial class App : Application
     {
         try
         {
-            var existing = Process.GetProcessesByName("LivelyCraftLauncher")
+        var processName = Path.GetFileNameWithoutExtension(Environment.ProcessPath ?? "Lively Craft Launcher");
+        var existing = Process.GetProcessesByName(processName)
                 .FirstOrDefault(p => p.MainWindowHandle != IntPtr.Zero);
             if (existing is null) return;
             ShowWindow(existing.MainWindowHandle, 9);

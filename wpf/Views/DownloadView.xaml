@@ -499,29 +499,47 @@
 
                             <TextBlock Text="加载器" Style="{StaticResource CaptionText}" Margin="0,14,0,0" />
                             <ItemsControl ItemsSource="{Binding LoaderOptions}" Margin="0,6,0,0">
+                                <ItemsControl.ItemsPanel>
+                                    <ItemsPanelTemplate>
+                                        <WrapPanel />
+                                    </ItemsPanelTemplate>
+                                </ItemsControl.ItemsPanel>
                                 <ItemsControl.ItemTemplate>
                                     <DataTemplate>
-                                        <Button Style="{StaticResource GhostButton}" Height="36" Margin="0,0,0,6"
-                                                Padding="12,0" HorizontalContentAlignment="Stretch"
+                                        <Button Height="34" Margin="0,0,8,8" Padding="12,0"
+                                                HorizontalContentAlignment="Center"
                                                 Tag="{Binding}" Click="SelectLoader_Click">
-                                            <Grid>
-                                                <Grid.ColumnDefinitions>
-                                                    <ColumnDefinition Width="*" />
-                                                    <ColumnDefinition Width="Auto" />
-                                                    <ColumnDefinition Width="Auto" />
-                                                </Grid.ColumnDefinitions>
+                                            <Button.Style>
+                                                <Style TargetType="Button" BasedOn="{StaticResource GhostButton}">
+                                                    <Style.Triggers>
+                                                        <DataTrigger Binding="{Binding IsSelected}" Value="True">
+                                                            <Setter Property="Background" Value="{DynamicResource AccentSoftBrush}" />
+                                                            <Setter Property="Foreground" Value="{DynamicResource AccentTextBrush}" />
+                                                        </DataTrigger>
+                                                    </Style.Triggers>
+                                                </Style>
+                                            </Button.Style>
+                                            <StackPanel Orientation="Horizontal">
                                                 <TextBlock Text="{Binding Label}" FontWeight="SemiBold" VerticalAlignment="Center" />
-                                                <TextBlock Grid.Column="1" Text="{Binding Status}" Style="{StaticResource CaptionText}"
-                                                           VerticalAlignment="Center" Margin="8,0" />
-                                                <TextBlock Grid.Column="2" Text="›" FontSize="16" VerticalAlignment="Center"
-                                                           Foreground="{DynamicResource FaintBrush}" />
-                                            </Grid>
+                                                <TextBlock Text="{Binding Status}" Style="{StaticResource CaptionText}"
+                                                           VerticalAlignment="Center" Margin="8,0,0,0" />
+                                            </StackPanel>
                                         </Button>
                                     </DataTemplate>
                                 </ItemsControl.ItemTemplate>
                             </ItemsControl>
                             <TextBlock Text="{Binding LoaderLabel, StringFormat=已选择加载器：{0}}" Style="{StaticResource CaptionText}"
                                        Foreground="{DynamicResource AccentTextBrush}" Margin="0,2,0,0" />
+                            <StackPanel Margin="0,8,0,0"
+                                        Visibility="{Binding HasLoaderVersionPicker, Converter={StaticResource BoolToVisibility}}">
+                                <TextBlock Text="加载器版本（可下载旧版本）" Style="{StaticResource CaptionText}" />
+                                <ComboBox Style="{StaticResource GlassComboBox}" Margin="0,4,0,0" Height="32"
+                                          ItemsSource="{Binding LoaderVersions}"
+                                          SelectedItem="{Binding SelectedLoaderVersion, Mode=TwoWay}"
+                                          ToolTip="默认最新稳定版；需要兼容旧整合包时选择旧版本" />
+                                <TextBlock Text="{Binding LoaderVersionHint}" Style="{StaticResource CaptionText}"
+                                           Margin="0,4,0,0" TextWrapping="Wrap" />
+                            </StackPanel>
                             <TextBlock Text="{Binding NameHint}" Style="{StaticResource CaptionText}"
                                        TextWrapping="Wrap" Margin="0,6,0,0" Foreground="{DynamicResource RedBrush}"
                                        Visibility="{Binding HasNameConflict, Converter={StaticResource BoolToVisibility}}" />

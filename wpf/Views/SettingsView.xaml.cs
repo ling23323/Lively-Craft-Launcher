@@ -448,6 +448,64 @@ public partial class SettingsView : UserControl
 
     private void OpenDataDir_Click(object sender, RoutedEventArgs e) => _vm.OpenDataDir();
 
+    private void ExportData_Click(object sender, RoutedEventArgs e)
+    {
+        var dialog = new Microsoft.Win32.SaveFileDialog
+        {
+            Title = "导出启动器数据",
+            Filter = "Lively Craft 备份 (*.zip)|*.zip",
+            FileName = $"LivelyCraft-backup-{DateTime.Now:yyyyMMdd-HHmm}.zip",
+        };
+        if (dialog.ShowDialog() != true) return;
+        try
+        {
+            var path = DataBackupService.Export(dialog.FileName);
+            MessageDialog.Show(Window.GetWindow(this), "导出完成",
+                "数据已导出到：\n" + path + "\n\nauth.json 中的令牌由 Windows DPAPI 加密，仅同一 Windows 用户可用。");
+        }
+        catch (Exception ex)
+        {
+            MessageDialog.Show(Window.GetWindow(this), "导出失败", ex.Message);
+        }
+    }
+
+    private void ImportData_Click(object sender, RoutedEventArgs e)
+    {
+        var dialog = new Microsoft.Win32.OpenFileDialog
+        {
+            Title = "选择启动器数据备份",
+            Filter = "Lively Craft 备份 (*.zip)|*.zip|所有文件 (*.*)|*.*",
+            CheckFileExists = true,
+        };
+        if (dialog.ShowDialog() != true) return;
+        var error = DataBackupService.Validate(dialog.FileName);
+        if (!string.IsNullOrEmpty(error))
+        {
+            MessageDialog.Show(Window.GetWindow(this), "无法导入", error);
+            return;
+        }
+        if (!MessageDialog.Confirm(Window.GetWindow(this), "导入数据",
+                "导入会覆盖当前启动器配置并立即重启。\n建议先点「导出数据…」备份当前配置。\n\n继续导入吗？",
+                "导入并重启", "取消"))
+        {
+            return;
+        }
+        try
+        {
+            DataBackupService.StageImport(dialog.FileName);
+            if (MainWindow.Current is { } host) host.AllowExit = true;
+            if (!string.IsNullOrWhiteSpace(Environment.ProcessPath))
+            {
+                Process.Start(new ProcessStartInfo(Environment.ProcessPath) { UseShellExecute = true });
+            }
+            Application.Current.Shutdown();
+        }
+        catch (Exception ex)
+        {
+            MessageDialog.Show(Window.GetWindow(this), "导入失败", ex.Message);
+        }
+    }
+
     private void ResetGameDir_Click(object sender, RoutedEventArgs e) => _vm.ResetGameDir();
 
     /// <summary>外观页「主页布局」：问候语 / 布局 / 模块开关一次性恢复默认。</summary>
