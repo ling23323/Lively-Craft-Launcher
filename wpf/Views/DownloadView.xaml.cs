@@ -60,13 +60,12 @@ public partial class DownloadView : UserControl
         _vm.SelectedVersion = null;
     }
 
-        private void SelectLoader_Click(object sender, RoutedEventArgs e)
+    private void SelectLoader_Click(object sender, RoutedEventArgs e)
     {
         if (sender is FrameworkElement { Tag: LoaderOption option }) _vm.SelectedLoader = option;
     }
 
-
-                private async void Install_Click(object sender, RoutedEventArgs e)
+    private async void Install_Click(object sender, RoutedEventArgs e)
     {
         // 加载器已在面板里选择，点击开始安装直接安装。
         await _vm.InstallAsync();
@@ -106,6 +105,12 @@ public partial class DownloadView : UserControl
 
     /// <summary>空态里的「清空搜索」：直接清空搜索框，列表实时恢复。</summary>
     private void ClearSearch_Click(object sender, RoutedEventArgs e) => _vm.SearchText = "";
+
+    /// <summary>常用版本快捷筛选：点一下在列表里筛出该版本，再点一次取消。</summary>
+    private void CommonVersion_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is FrameworkElement { Tag: string version }) _vm.ToggleCommonVersion(version);
+    }
 
     /// <summary>
     /// 右键 / 键盘唤出菜单时把菜单的 DataContext 对齐到当前版本行：

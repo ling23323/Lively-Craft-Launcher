@@ -1,4 +1,5 @@
 using System.ComponentModel;
+using System.IO;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Data;
@@ -15,17 +16,6 @@ public partial class InstancesView : UserControl
     /// <summary>页面顶部内联提示的停留时长（秒）。</summary>
     private const int NoticeDurationSeconds = 5;
 
-    /// <summary>右侧详情面板宽度（与 InstancesView.xaml 里 DetailColumn 的初始宽度保持一致）。</summary>
-    private const double DetailPanelWidth = 310;
-
-    /// <summary>
-    /// 内容区宽度低于该值时收起右侧详情面板，让卡片网格占满整行。
-    /// 阈值按「左侧卡片区要同时放得下工具栏」估算：页面留白 48 + 左栏右边距 18 + 详情列 310 + 左栏内边距 18
-    /// 之外还要给分组方式 / 仅看收藏 / 搜索 / 排序这一排控件留出约 600 宽，所以约 1020。
-    /// 窗口 1600 宽（内容区约 1364）时详情面板正常显示，左侧正好一行 3 张 300 宽的卡片。
-    /// </summary>
-    private const double DetailPanelCollapseWidth = 1020;
-
     private readonly InstancesViewModel _vm;
     private readonly DispatcherTimer _noticeTimer;
 
@@ -37,17 +27,13 @@ public partial class InstancesView : UserControl
         JavaCombo.SelectionChanged += JavaCombo_SelectionChanged;
         Loaded += (_, _) => SyncJavaCombo();
 
-        // 窄窗口自适应：内容区变窄时收起右侧详情面板，避免固定 300 宽的卡片被横向裁掉。
-        SizeChanged += (_, e) => UpdateDetailPanel(e.NewSize.Width);
-        Loaded += (_, _) => UpdateDetailPanel(ActualWidth);
-
         // 顶部提示出现后 5 秒自动收起；新的提示会重新计时。
         _noticeTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(NoticeDurationSeconds) };
         _noticeTimer.Tick += NoticeTimer_Tick;
         _vm.PropertyChanged += Vm_PropertyChanged;
 
-        // 版本列表默认按「游戏目录」分组（分组标题就是目录路径）；
-        // 切换分组方式后改按「版本分类」分组（可安装 Mod / 常规版本 / 错误的版本）。
+        // 版本列表默认按「版本分类」分组（可安装 Mod / 常规版本 / 错误的版本）；
+        // 切换分组方式后改按「游戏目录」分组（分组标题就是目录路径）。
         ApplyGrouping();
         // 截图 / 冒烟脚本可通过 LCL_GROUP_MODE=class 直接打开「版本分类」分组。
         var groupModeEnv = Environment.GetEnvironmentVariable("LCL_GROUP_MODE");
@@ -59,20 +45,6 @@ public partial class InstancesView : UserControl
         }
 
         ApplyListFilter();
-    }
-
-    /// <summary>
-    /// 右侧详情面板的响应式显隐：宽窗口（内容区 ≥ 1020）固定显示 310 宽的详情列，
-    /// 1600 宽窗口时左侧正好一行 3 张卡片；窄窗口把详情列宽度收为 0 并隐藏面板，
-    /// 让卡片网格占满整行、正常换行（否则左侧工具栏和固定 300 宽的卡片会被横向裁掉）。
-    /// </summary>
-    private void UpdateDetailPanel(double width)
-    {
-        if (DetailColumn is null || DetailPanel is null) return;
-        // 只有确实选中卡片时才为详情列留空间，避免未选中时右侧出现一块空白。
-        var show = width >= DetailPanelCollapseWidth && _vm.ShowDetail;
-        DetailPanel.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
-        DetailColumn.Width = new GridLength(show ? DetailPanelWidth : 0);
     }
 
     /// <summary>
@@ -121,6 +93,8 @@ public partial class InstancesView : UserControl
                 break;
         }
         if (ListCountText is not null) ListCountText.Text = $"共 {view.Count} 个";
+        // 有版本但当前搜索 / 收藏筛选匹配 0 条：显示「没有匹配的版本」空态，而不是一片空白。
+        NoMatchRoot.Visibility = view.Count == 0 && !_vm.ShowEmpty ? Visibility.Visible : Visibility.Collapsed;
     }
 
     private bool MatchesFilter(InstanceRow row)
@@ -143,44 +117,50 @@ public partial class InstancesView : UserControl
             ApplyListFilter();
             return;
         }
-          if (e.PropertyName == nameof(InstancesViewModel.GroupMode))
+        if (e.PropertyName == nameof(InstancesViewModel.GroupMode))
         {
             // 切换分组方式：重建 GroupDescriptions，再按新模式重排（分类模式要补上 ClassGroupOrder 排序键）。
             ApplyGrouping();
             ApplyListFilter();
-              return;
-          }
-          if (e.PropertyName is nameof(InstancesViewModel.JavaOptions) or nameof(InstancesViewModel.SelectedJavaIndex))
-          {
-              // Java 选项异步检测完成后强制同步一次下拉框选中项（自定义 ComboBox 模板纯绑定不可靠）。
-              Dispatcher.BeginInvoke(new Action(SyncJavaCombo));
-              return;
-          }
-          if (e.PropertyName != nameof(InstancesViewModel.NoticeText)) return;
+            return;
+        }
+        if (e.PropertyName == nameof(InstancesViewModel.ShowEmpty))
+        {
+            // 列表整体重建（新增 / 删除 / 导入 / 切收藏页）后同步数量与「没有匹配的版本」空态。
+            ApplyListFilter();
+            return;
+        }
+        if (e.PropertyName is nameof(InstancesViewModel.JavaOptions) or nameof(InstancesViewModel.SelectedJavaIndex))
+        {
+            // Java 选项异步检测完成后强制同步一次下拉框选中项（自定义 ComboBox 模板纯绑定不可靠）。
+            Dispatcher.BeginInvoke(new Action(SyncJavaCombo));
+            return;
+        }
+        if (e.PropertyName != nameof(InstancesViewModel.NoticeText)) return;
         _noticeTimer.Stop();
         if (_vm.HasNotice) _noticeTimer.Start();
     }
 
-      private void NoticeTimer_Tick(object? sender, EventArgs e)
+    private void NoticeTimer_Tick(object? sender, EventArgs e)
     {
         _noticeTimer.Stop();
         _vm.ClearNotice();
-      }
+    }
 
-      private void SyncJavaCombo()
-      {
-          if (JavaCombo is null || _vm.JavaOptions.Count == 0) return;
-          var index = _vm.SelectedJavaIndex;
-          if (index >= 0 && JavaCombo.SelectedIndex != index) JavaCombo.SelectedIndex = index;
-      }
+    private void SyncJavaCombo()
+    {
+        if (JavaCombo is null || _vm.JavaOptions.Count == 0) return;
+        var index = _vm.SelectedJavaIndex;
+        if (index >= 0 && JavaCombo.SelectedIndex != index) JavaCombo.SelectedIndex = index;
+    }
 
-      private void JavaCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
-      {
-          if (JavaCombo?.SelectedIndex is int index && index >= 0)
-          {
-              _vm.SelectedJavaIndex = index;
-          }
-      }
+    private void JavaCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (JavaCombo?.SelectedIndex is int index && index >= 0)
+        {
+            _vm.SelectedJavaIndex = index;
+        }
+    }
 
     /// <summary>当前在版本页选中的版本（主窗口拖拽导入时使用）。</summary>
     public Instance? SelectedInstance => _vm.Selected?.Instance;
@@ -189,12 +169,6 @@ public partial class InstancesView : UserControl
     public void RefreshData() => _vm.RefreshFromStore();
 
     private void New_Click(object sender, RoutedEventArgs e) => (Window.GetWindow(this) as MainWindow)?.NavigateTo("download");
-
-    private void CancelCreate_Click(object sender, RoutedEventArgs e) => _vm.CancelCreate();
-
-    private async void Create_Click(object sender, RoutedEventArgs e) => await _vm.CreateAsync();
-
-    private async void Launch_Click(object sender, RoutedEventArgs e) => await _vm.LaunchAsync();
 
     /// <summary>
     /// 版本列表多选同步：Extended 模式下 SelectedItems 可能有多行，交给 ViewModel 统一记录。
@@ -206,7 +180,6 @@ public partial class InstancesView : UserControl
         var rows = list.SelectedItems.Cast<InstanceRow>().ToList();
         _vm.SyncSelection(rows);
         _vm.Selected = rows.Count == 1 ? rows[0] : null;
-        UpdateDetailPanel(ActualWidth);
     }
 
     /// <summary>
@@ -265,7 +238,7 @@ public partial class InstancesView : UserControl
         await _vm.LaunchSelectedAsync();
     }
 
-        private void RowFavorite_Click(object sender, RoutedEventArgs e)
+    private void RowFavorite_Click(object sender, RoutedEventArgs e)
     {
         if (sender is not FrameworkElement { Tag: InstanceRow row }) return;
         _vm.Selected = row;
@@ -304,6 +277,14 @@ public partial class InstancesView : UserControl
         _vm.OpenFolder();
     }
 
+    /// <summary>卡片上的「版本设置」：设为当前版本后打开该版本的设置页。</summary>
+    private void RowOpenSettings_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not FrameworkElement { Tag: InstanceRow row }) return;
+        _vm.Selected = row;
+        OpenDetailPage();
+    }
+
     /// <summary>右键菜单「打开 Mod 目录」：没有 mods 目录时先创建再打开。</summary>
     private void RowOpenModsFolder_Click(object sender, RoutedEventArgs e)
     {
@@ -312,12 +293,20 @@ public partial class InstancesView : UserControl
         _vm.OpenModsFolder();
     }
 
-    /// <summary>右键菜单「备份当前版本」：与详情面板「备份版本」共用同一段备份逻辑。</summary>
+    /// <summary>右键菜单「备份当前版本」：与卡片操作共用同一段备份逻辑。</summary>
     private void RowBackup_Click(object sender, RoutedEventArgs e)
     {
         if (sender is not FrameworkElement { Tag: InstanceRow row }) return;
         _vm.Selected = row;
         BackupInstance(row.Instance);
+    }
+
+    /// <summary>右键菜单「备份与恢复…」：用当前版本打开备份管理弹层（查看 / 恢复 / 删除已有备份）。</summary>
+    private void RowBackupManager_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not FrameworkElement { Tag: InstanceRow row }) return;
+        _vm.Selected = row;
+        OpenBackupManager(row.Instance);
     }
 
     /// <summary>右键菜单「克隆版本」：共享游戏根目录的版本由 ViewModel 拒绝并给出提示。</summary>
@@ -349,7 +338,7 @@ public partial class InstancesView : UserControl
 
         try
         {
-            // 导出期间把进度写进版本详情面板的状态文字（与版本设置页一致）。
+            // 导出期间把进度写进页面状态文字（与版本设置页一致）。
             var progress = new Progress<string>(text => _vm.ShowStatus("导出整合包：" + text));
             var result = await ModpackExporter.ExportAsync(AppServices.Store, instance, dialog.FileName, progress);
             if (!result.Ok)
@@ -488,6 +477,14 @@ public partial class InstancesView : UserControl
         ApplyListFilter();
     }
 
+    /// <summary>「没有匹配的版本」空态里的「清空搜索与筛选」：重置搜索词并关闭「仅看收藏」。</summary>
+    private void ClearFilters_Click(object sender, RoutedEventArgs e)
+    {
+        OnlyFavoriteVersionsBox.IsChecked = false;
+        _vm.SearchText = "";
+        ApplyListFilter();
+    }
+
     /// <summary>
     /// 打开当前选中版本的独立设置页。版本设置页按 store.ActiveInstance 取实例，
     /// 所以先把这个版本设为当前版本（与「⚙ 设置」按钮的行为一致），否则会打开别的版本。
@@ -500,16 +497,7 @@ public partial class InstancesView : UserControl
         (Window.GetWindow(this) as MainWindow)?.NavigateTo("instance-settings");
     }
 
-    private void OpenFolder_Click(object sender, RoutedEventArgs e) => _vm.OpenFolder();
-
-    private void Favorite_Click(object sender, RoutedEventArgs e) => _vm.ToggleFavorite();
-
-    /// <summary>详情预览里的「⚙ 设置」：打开版本设置页（版本设置 / 内容 / 管理），关闭后刷新主界面。</summary>
-    private void OpenInstanceSettings_Click(object sender, RoutedEventArgs e) => OpenDetailPage();
-
-    private void Backup_Click(object sender, RoutedEventArgs e) => BackupInstance(_vm.Selected?.Instance);
-
-    /// <summary>备份指定版本：详情面板「备份版本」与右键菜单「备份当前版本」共用。</summary>
+    /// <summary>备份指定版本：卡片操作与右键菜单「备份当前版本」共用。</summary>
     private void BackupInstance(Instance? instance)
     {
         if (instance is null) return;
@@ -525,10 +513,44 @@ public partial class InstancesView : UserControl
         }
     }
 
-        private void BrowseInstancePath_Click(object sender, RoutedEventArgs e)
+    /// <summary>
+    /// 打开「备份与恢复」弹层：版本目录不存在时给出明确提示（备份与恢复都依赖该目录），
+    /// 否则用 <see cref="MainWindow.ShowModal"/> 显示模态卡片；恢复成功后刷新版本列表，
+    /// 让模组数量等展示同步（恢复只改版本目录里的文件，不改实例记录）。
+    /// </summary>
+    private void OpenBackupManager(Instance? instance)
     {
-        var dialog = new Microsoft.Win32.OpenFolderDialog { Title = "选择版本存放位置" };
-        if (dialog.ShowDialog() == true) _vm.NewPath = dialog.FolderName;
+        if (instance is null)
+        {
+            _vm.ShowStatus("没有可管理的版本。");
+            return;
+        }
+
+        var dir = BackupService.InstanceDir(AppServices.Store, instance);
+        if (string.IsNullOrWhiteSpace(dir) || !Directory.Exists(dir))
+        {
+            var message = $"版本「{instance.Name}」的目录不存在，无法管理备份：\n{dir}\n\n"
+                + "请先确认版本文件是否还在，或重新安装这个版本后再试。";
+            _vm.ShowStatus($"版本「{instance.Name}」的目录不存在，无法管理备份。");
+            MessageDialog.Show(Window.GetWindow(this), "备份与恢复", message);
+            return;
+        }
+
+        var view = new BackupManagerView(AppServices.Store, instance);
+        view.Restored += _ =>
+        {
+            // 先刷新版本列表（模组数量等可能随恢复变化），再把恢复结果写进页面状态。
+            RefreshData();
+            _vm.ShowStatus($"已从备份恢复「{instance.Name}」，版本列表已刷新。");
+        };
+
+        var main = MainWindow.Current ?? Window.GetWindow(this) as MainWindow;
+        if (main is null || !main.ShowModal(view, "备份与恢复"))
+        {
+            var error = "无法打开备份与恢复窗口。";
+            _vm.ShowStatus(error);
+            MainWindow.ShowToast(error, warning: true);
+        }
     }
 
     /* ---------------- 游戏目录 / 导入入口 ---------------- */
@@ -574,9 +596,4 @@ public partial class InstancesView : UserControl
         _vm.RemoveGameDir(option);
     }
 
-    /* ---------------- 新建面板：版本下拉 ---------------- */
-
-    private async void RefreshVersions_Click(object sender, RoutedEventArgs e) => await _vm.RefreshVersionsAsync();
-
-    private void ToggleManualVersion_Click(object sender, RoutedEventArgs e) => _vm.ToggleManualVersionInput();
 }

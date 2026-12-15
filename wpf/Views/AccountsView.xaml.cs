@@ -50,7 +50,6 @@ public partial class AccountsView : UserControl
 
     /* ---------------- 账户 ---------------- */
 
-
     private void DeleteAccount_Click(object sender, RoutedEventArgs e)
     {
         if (sender is not FrameworkElement { DataContext: AccountRow row }) return;
@@ -66,7 +65,7 @@ public partial class AccountsView : UserControl
         if (name is not null) _vm.RenameAccount(row, name);
     }
 
-    /// <summary>「＋ 添加账户」：在主窗口内置模态层里打开账户类型选择器，成功后统一由 ViewModel 写入配置。</summary>
+    /// <summary>「皮肤与披风」：在主窗口内置模态层里打开当前账户的皮肤 / 披风快捷面板。</summary>
     private void OpenSkinPage_Click(object sender, RoutedEventArgs e)
     {
         if (Window.GetWindow(this) is not MainWindow main) return;
@@ -78,10 +77,7 @@ public partial class AccountsView : UserControl
         var main = Window.GetWindow(this) as MainWindow;
         if (main is null)
         {
-            // 没有主窗口（理论上不会发生）：退回旧的独立窗口选择器，保证按钮仍然可用。
-            var fallback = new AddAccountWindow(_store);
-            if (fallback.ShowDialog() != true || fallback.AddedAccount is not { } fallbackAccount) return;
-            _vm.AddAccount(fallbackAccount);
+            // 旧的独立添加账户窗口已移除；没有主窗口时无法弹出模态卡片，直接忽略。
             return;
         }
 
@@ -142,8 +138,6 @@ public partial class AccountsView : UserControl
         if (sender is FrameworkElement { DataContext: AccountRow row } && !row.IsActive) _vm.SetActive(row);
     }
 
-    /// <summary>浮层底部的「＋ 添加账户」：先收起浮层，再走通用的添加流程。</summary>
-
     /// <summary>双击账户行也可以直接设为当前账户（行尾按钮上的双击不触发）。</summary>
     private void AccountList_MouseDoubleClick(object sender, MouseButtonEventArgs e)
     {
@@ -163,10 +157,8 @@ public partial class AccountsView : UserControl
 
     /* ---------------- 皮肤 ---------------- */
 
-
     /// <summary>切到皮肤分段时重新读一次皮肤目录（保留已选皮肤），避免别处新增的皮肤不显示。</summary>
     private void SkinsTab_Checked(object sender, RoutedEventArgs e) => _vm.ReloadSkins();
-
 
     private void OpenSkinFolder_Click(object sender, RoutedEventArgs e) => _vm.OpenSkinFolder();
 

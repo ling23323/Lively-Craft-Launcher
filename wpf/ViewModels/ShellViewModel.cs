@@ -1,6 +1,7 @@
 using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.Runtime.CompilerServices;
+using System.Windows;
 using LivelyCraft.Services;
 using LivelyCraft.Views;
 
@@ -133,6 +134,8 @@ public sealed class ShellViewModel : INotifyPropertyChanged
             new SubItem { Key = "saves", Label = "单人存档" },
             new SubItem { Key = "servers", Label = "服务器列表" },
             new SubItem { Key = "join", Label = "联机" },
+            new SubItem { Key = "multi", Label = "多开" },
+            new SubItem { Key = "screenshots", Label = "游戏截图" },
         },
     };
 
@@ -142,6 +145,7 @@ public sealed class ShellViewModel : INotifyPropertyChanged
     public ShellViewModel(Store store)
     {
         _store = store;
+        AccountSkins.Updated += OnAccountSkinsUpdated;
         var settings = store.Settings;
         NavItems.Add(new NavEntry
         {
@@ -157,6 +161,8 @@ public sealed class ShellViewModel : INotifyPropertyChanged
                     new SubItem { Key = "all", Label = "全部版本" },
                     new SubItem { Key = "saves", Label = "单人存档", PageOverride = "games" },
                     new SubItem { Key = "servers", Label = "服务器列表", PageOverride = "games" },
+                    new SubItem { Key = "multi", Label = "多开", PageOverride = "games" },
+                    new SubItem { Key = "screenshots", Label = "游戏截图", PageOverride = "games" },
                 },
             });
         }
@@ -197,19 +203,24 @@ public sealed class ShellViewModel : INotifyPropertyChanged
                 new SubItem { Key = "download", Label = "下载" },
                     // 之前漏了入口，导致该分区永远无法打开、CurseForge 也就无法配置。
                     new SubItem { Key = "appearance", Label = "外观" },
-                // 账户 / 联机 / 游戏日志 / 清理：不再放在设置侧栏顶层（HiddenInNav），
-                // 分别从「帮助」页的账户 / 联机入口与「数据」页的日志 / 清理按钮进入。
-                new SubItem { Key = "account", Label = "账户", HiddenInNav = true },
-                new SubItem { Key = "join", Label = "联机", HiddenInNav = true },
-                new SubItem { Key = "tools", Label = "游戏日志", PageOverride = "tools", HiddenInNav = true },
                 new SubItem { Key = "data", Label = "数据" },
-                new SubItem { Key = "cleanup", Label = "清理", PageOverride = "tools", HiddenInNav = true },
                 new SubItem { Key = "help", Label = "帮助" },
                 new SubItem { Key = "about", Label = "关于" },
             },
         });
 
         Navigate(NavItems.FirstOrDefault(entry => entry.Key == "home") ?? NavItems.First());
+    }
+
+    private void OnAccountSkinsUpdated()
+    {
+        var dispatcher = Application.Current?.Dispatcher;
+        if (dispatcher is null || dispatcher.HasShutdownStarted) return;
+        _ = dispatcher.BeginInvoke(new Action(() =>
+        {
+            OnPropertyChanged(nameof(AccountAvatar));
+            OnPropertyChanged(nameof(HasAccountAvatar));
+        }));
     }
 
     /// <summary>从主页打开游戏相关页面（单人存档 / 服务器列表 / 联机 / 多开）。</summary>
@@ -219,24 +230,10 @@ public sealed class ShellViewModel : INotifyPropertyChanged
         Navigate(_gameEntry, target);
     }
 
-    /// <summary>旧路由兼容：工具页已并入设置，tools/analyze 打开「游戏日志」，cleanup 打开「清理」。</summary>
-    public void OpenTools(string? sub = null)
-    {
-        var settings = NavItems.FirstOrDefault(entry => entry.Key == "settings");
-        if (settings is null) return;
-        var key = string.Equals((sub ?? "").Trim(), "cleanup", StringComparison.OrdinalIgnoreCase) ? "cleanup" : "tools";
-        var target = settings.Subs.FirstOrDefault(item => item.Key == key) ?? settings.Subs.FirstOrDefault();
-        Navigate(settings, target);
-    }
-
     /// <summary>打开独立的「下载任务」页面（不在侧栏导航里；LCL_START_PAGE=download-tasks 打开）。</summary>
     public void OpenDownloadTasks() => Navigate(_downloadTasksEntry);
 
-    /// <summary>
-    /// 打开已从设置侧栏移除的设置分区（账户 / 联机 / 游戏日志 / 清理）。
-    /// 这些子页仍保留在 settings.Subs 里（只是 HiddenInNav），因此页内入口与旧路由共用同一条导航路径；
-    /// 「游戏日志」「清理」的 PageOverride 是 tools，会照旧打开嵌入式工具页。
-    /// </summary>
+    /// <summary>打开设置分区（数据 / 帮助等）；日志与清理现在内嵌在数据页。</summary>
     public void OpenSettingsSection(string key)
     {
         var settings = NavItems.FirstOrDefault(entry => entry.Key == "settings");
@@ -259,7 +256,6 @@ public sealed class ShellViewModel : INotifyPropertyChanged
         "saves" => _store.Settings.ShowHomeSaves,
         "servers" => _store.Settings.ShowHomeServers,
         "join" => _store.Settings.ShowHomeJoin,
-        "multi" => _store.Settings.ShowHomeMulti,
         _ => true,
     };
 
@@ -311,6 +307,20 @@ public sealed class ShellViewModel : INotifyPropertyChanged
     public string InstanceName => _store.ActiveInstance?.Name ?? "未选择版本";
     public string InstanceMeta => _store.ActiveInstance is { } inst ? $"{inst.Version} · {inst.Loader}" : "去创建一个版本";
     public string AccountName => _store.ActiveAccount?.Name ?? "未添加账户";
+    /// <summary>侧栏账户头像：优先本地皮肤头颅，远程皮肤缓存后用缓存头像，否则用默认皮肤头颅。</summary>
+    public System.Windows.Media.ImageSource? AccountAvatar
+    {
+        get
+        {
+            var account = _store.ActiveAccount;
+            if (account is null) return null;
+            var local = AccountSkins.ResolveHeadSource(_store, account);
+            return local is not null
+                ? PageImages.LoadHead(local) ?? PageImages.DefaultHeadFor(account)
+                : PageImages.DefaultHeadFor(account);
+        }
+    }
+    public bool HasAccountAvatar => AccountAvatar is not null;
     /// <summary>侧栏账户卡的头像占位字母。</summary>
     public string AccountInitial
     {
@@ -320,12 +330,15 @@ public sealed class ShellViewModel : INotifyPropertyChanged
             return name.Length > 0 ? name[..1].ToUpperInvariant() : "?";
         }
     }
+    /// <summary>是否已添加账户；未登录时不显示账户类型副标题。</summary>
+    public bool HasAccount => _store.ActiveAccount is not null;
+    public bool ShowAccountType => HasAccount;
     public string AccountType => _store.ActiveAccount?.Type switch
     {
         "microsoft" => "微软账户",
         "thirdparty" => "第三方",
         "offline" => "离线",
-        _ => "启动时会提示添加",
+        _ => "",
     };
 
     public void Navigate(NavEntry entry, SubItem? sub = null)
@@ -375,7 +388,6 @@ public sealed class ShellViewModel : INotifyPropertyChanged
                 "settings" => new SettingsView(_store, target?.Key ?? "launch"),
                 "config" => new ConfigView(_store, "config"),
                 "instance-settings" => new InstanceSettingsView(_store),
-                "tools" => new ToolsView(_store, target?.Key ?? "analyze", embedded: target?.PageOverride == "tools"),
                 _ => new HomeView(_store),
             };
             _viewCache[cacheKey] = view;
@@ -425,8 +437,12 @@ public sealed class ShellViewModel : INotifyPropertyChanged
         OnPropertyChanged(nameof(InstanceName));
         OnPropertyChanged(nameof(InstanceMeta));
         OnPropertyChanged(nameof(AccountName));
+        OnPropertyChanged(nameof(AccountAvatar));
+        OnPropertyChanged(nameof(HasAccountAvatar));
         OnPropertyChanged(nameof(AccountInitial));
         OnPropertyChanged(nameof(AccountType));
+        OnPropertyChanged(nameof(HasAccount));
+        OnPropertyChanged(nameof(ShowAccountType));
     }
 
     private void OnPropertyChanged([CallerMemberName] string? name = null)

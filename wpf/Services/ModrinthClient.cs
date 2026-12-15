@@ -290,9 +290,9 @@ public sealed class ModrinthClient
         }
     }
 
-    /* ---------------- 模组更新检查 ---------------- */
+    /* ---------------- 本地文件更新检查（模组 / 资源包 / 光影） ---------------- */
 
-    /// <summary>一个可更新的本地模组。</summary>
+    /// <summary>一个可更新的本地文件（模组 / 资源包 / 光影），由 CheckUpdatesAsync / CheckLocalPackUpdatesAsync 返回。</summary>
     public sealed class ModUpdate
     {
         public string FilePath { get; init; } = "";
@@ -303,6 +303,12 @@ public sealed class ModrinthClient
         public string DownloadUrl { get; init; } = "";
         public string DownloadFileName { get; init; } = "";
         public string? Sha1 { get; init; }
+        /// <summary>更新后的目标文件名：优先用 Modrinth 返回的下载文件名，缺失时沿用原文件名。</summary>
+        public string TargetFileName => string.IsNullOrWhiteSpace(DownloadFileName) ? FileName : DownloadFileName;
+        /// <summary>新旧文件名不同（按原样比较，含大小写）时给界面显示的提示；相同时为空串。</summary>
+        public string RenameHint => string.Equals(TargetFileName, FileName, StringComparison.Ordinal)
+            ? ""
+            : "新文件名：" + TargetFileName;
     }
 
     /// <summary>更新通道「仅正式版」允许的版本类型。</summary>
@@ -355,20 +361,106 @@ public sealed class ModrinthClient
         string? channel = null,
         CancellationToken ct = default)
     {
-        var updates = new List<ModUpdate>();
         try
         {
-            if (string.IsNullOrWhiteSpace(modsDir) || !Directory.Exists(modsDir)) return updates;
+            if (string.IsNullOrWhiteSpace(modsDir) || !Directory.Exists(modsDir)) return new List<ModUpdate>();
 
-            var allowedTypes = AllowedVersionTypes(string.IsNullOrWhiteSpace(channel) ? ConfiguredUpdateChannel() : channel);
             var pathByHash = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
             foreach (var jar in Directory.EnumerateFiles(modsDir, "*.jar"))
             {
                 var hash = Downloader.Sha1OfFile(jar);
                 if (!string.IsNullOrEmpty(hash) && !pathByHash.ContainsKey(hash)) pathByHash[hash] = jar;
             }
+            if (pathByHash.Count == 0) return new List<ModUpdate>();
+
+            return await QueryUpdatesAsync(pathByHash, gameVersion, loader, channel, "模组", ct).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            AppServices.Log("检查模组更新失败：" + ex.Message);
+            return new List<ModUpdate>();
+        }
+    }
+
+    /// <summary>
+    /// 本地包（资源包 / 光影）的通用更新检查：对给定的本地 zip 文件算 SHA1 后批量请求
+    /// <c>POST /version_files/update</c>，返回确实有更新的条目。资源包与光影不传 loaders，
+    /// 只按游戏版本与更新通道匹配；解压后的文件夹没有 SHA1，调用方只传 .zip 文件路径即可。
+    /// 返回值沿用 <see cref="ModUpdate"/>（FilePath / Version / DownloadUrl / DownloadFileName / Sha1），
+    /// 下载替换流程由调用方按资源包 / 光影的差异自行处理（资源包需要同步 options.txt，光影不需要）。
+    /// 数据包等同时发布「模组」与「数据包」版本的条目需要传 <paramref name="loader"/>（如 "datapack"），
+    /// 否则服务端可能把更新的模组版本当成数据包更新返回；资源包 / 光影保持 null。
+    /// 网络 / 服务端异常只记启动器日志并返回空列表，不抛给 UI；<paramref name="ct"/> 取消时照常抛出。
+    /// </summary>
+    public async Task<List<ModUpdate>> CheckLocalPackUpdatesAsync(
+        IEnumerable<string> filePaths,
+        string? gameVersion,
+        string? channel = null,
+        string? loader = null,
+        CancellationToken ct = default)
+    {
+        try
+        {
+            var pathByHash = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            if (filePaths is not null)
+            {
+                foreach (var path in filePaths)
+                {
+                    if (string.IsNullOrWhiteSpace(path)) continue;
+                    string full;
+                    try
+                    {
+                        full = Path.GetFullPath(path.Trim());
+                    }
+                    catch
+                    {
+                        continue; // 非法路径直接跳过，不影响其它文件
+                    }
+                    if (!File.Exists(full)) continue;
+                    var hash = Downloader.Sha1OfFile(full);
+                    if (!string.IsNullOrEmpty(hash) && !pathByHash.ContainsKey(hash)) pathByHash[hash] = full;
+                }
+            }
+            if (pathByHash.Count == 0) return new List<ModUpdate>();
+
+            // 资源包 / 光影不传 loaders，数据包传 "datapack"；通道过滤、primary file 选择、版本号 / 下载 URL / 文件名 / SHA1、
+            // “已是新版本则跳过”与模组共用下面的 QueryUpdatesAsync，避免两套解析逻辑分叉。
+            return await QueryUpdatesAsync(pathByHash, gameVersion, loader, channel, "本地包", ct).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            AppServices.Log("检查本地包更新失败：" + ex.Message);
+            return new List<ModUpdate>();
+        }
+    }
+
+    /// <summary>
+    /// 按 SHA1 批量查询更新的共用实现：请求 POST /version_files/update，按更新通道过滤，
+    /// 为每个有更新的文件选择主文件（primary 优先，其次第一个）。请求或解析失败只记日志
+    /// （<paramref name="logLabel"/> 用于区分模组 / 本地包）并返回已解析到的结果；取消照常抛出。
+    /// </summary>
+    private static async Task<List<ModUpdate>> QueryUpdatesAsync(
+        IReadOnlyDictionary<string, string> pathByHash,
+        string? gameVersion,
+        string? loader,
+        string? channel,
+        string logLabel,
+        CancellationToken ct)
+    {
+        var updates = new List<ModUpdate>();
+        try
+        {
             if (pathByHash.Count == 0) return updates;
 
+            var allowedTypes = AllowedVersionTypes(string.IsNullOrWhiteSpace(channel) ? ConfiguredUpdateChannel() : channel);
             var body = new Dictionary<string, object>
             {
                 ["hashes"] = pathByHash.Keys.ToArray(),
@@ -440,7 +532,7 @@ public sealed class ModrinthClient
         }
         catch (Exception ex)
         {
-            AppServices.Log("检查模组更新失败：" + ex.Message);
+            AppServices.Log($"检查{logLabel}更新失败：" + ex.Message);
         }
         return updates;
     }

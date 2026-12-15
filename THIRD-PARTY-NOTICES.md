@@ -84,7 +84,7 @@ Axolotl 的 `COPYING.md` 说明其包含以下非 GPL 内容，本项目**没有
 ## 图像资源
 
 - 内置默认头像皮肤（Steve / Alex）为 Minecraft 官方默认皮肤纹理，版权归 Mojang Studios；仅用于离线账户的默认头像显示。
-- `wpf/Assets/version-icons/` 下的加载器图标（grass / fabric / legacyfabric / forge / neoforge / quilt / optifine）取自 HMCL（GPL-3.0，https://github.com/HMCL-dev/HMCL），本项目同样以 GPL-3.0 发布，符合其许可证；错误版本红石块图标由本项目自行绘制。
+- `wpf/Assets/version-icons/` 下的加载器图标（grass / fabric / legacyfabric / forge / neoforge / quilt / optifine）取自 HMCL（GPL-3.0，https://github.com/HMCL-dev/HMCL），本项目同样以 GPL-3.0 发布，符合其许可证；错误版本红石块图标由用户提供素材并经过去黑底、透明化处理，仅用于标识损坏版本；Minecraft 相关素材版权归 Mojang Studios。
 ## 数据与隐私
 
 - 启动器数据默认写在便携目录 `data/`（不可写时回退 `%APPDATA%\LivelyCraftLauncher`），

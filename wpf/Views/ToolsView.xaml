@@ -178,7 +178,7 @@
                                         <TextBlock Text="隐私说明" FontSize="12" FontWeight="SemiBold"
                                                    Foreground="{DynamicResource TextBrush}" />
                                         <TextBlock Style="{StaticResource MutedText}" TextWrapping="Wrap" Margin="0,6,0,0"
-                                                   Text="报告只写进启动器的数据目录。本启动器没有日志上传服务，也不会把任何内容发到服务器（界面上不会出现「上传」按钮或分享网站）。" />
+                                                   Text="报告默认只写进启动器的数据目录；只有你主动点击「上传到 mclo.gs…」并确认后，才会把脱敏报告发送到第三方公开粘贴站 mclo.gs（任何拿到链接的人都能查看）。启动器不运营上传服务，也不会自动上传任何内容。" />
                                         <TextBlock Style="{StaticResource MutedText}" TextWrapping="Wrap" Margin="0,6,0,0"
                                                    Text="生成前会自动隐藏：IPv4 / IPv6 地址、访问令牌（accessToken / refreshToken / Bearer 等）、C:\Users 下的电脑用户名，以及启动器数据目录路径。" />
                                         <TextBlock Style="{StaticResource MutedText}" TextWrapping="Wrap" Margin="0,6,0,0"
@@ -188,6 +188,10 @@
 
                                 <StackPanel Orientation="Horizontal" Margin="0,12,0,0">
                                     <Button Content="生成分享报告" Style="{StaticResource PrimaryButton}" Click="GenerateShare_Click" />
+                                    <Button x:Name="UploadShareButton" Content="上传到 mclo.gs…"
+                                            Style="{StaticResource SecondaryButton}" Margin="8,0,0,0"
+                                            Click="UploadShare_Click"
+                                            ToolTip="把脱敏后的分享报告上传到第三方公开粘贴站 mclo.gs；上传前会再次确认" />
                                     <Button Content="打开所在文件夹" Style="{StaticResource GhostButton}" Margin="8,0,0,0"
                                             Click="OpenShareFolder_Click" />
                                     <Button Content="复制路径" Style="{StaticResource GhostButton}" Margin="8,0,0,0"
@@ -198,6 +202,26 @@
                                            TextWrapping="Wrap" />
                                 <TextBox x:Name="SharePathBox" Style="{StaticResource GlassTextBox}" IsReadOnly="True"
                                          Margin="0,8,0,0" ToolTip="生成的报告文件路径" />
+
+                                <Border x:Name="ShareUrlPanel" Visibility="Collapsed"
+                                        Background="{DynamicResource SurfaceAltBrush}" CornerRadius="10"
+                                        Padding="10" Margin="0,8,0,0">
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="Auto" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+                                        <TextBox x:Name="ShareUrlBox" Style="{StaticResource GlassTextBox}" IsReadOnly="True"
+                                                 ToolTip="mclo.gs 公开链接（任何拿到链接的人都能查看）" />
+                                        <Button Grid.Column="1" Content="复制链接" Style="{StaticResource GhostButton}"
+                                                Height="30" Padding="10,0" Margin="8,0,0,0"
+                                                Click="CopyShareUrl_Click" />
+                                        <Button Grid.Column="2" Content="打开链接" Style="{StaticResource GhostButton}"
+                                                Height="30" Padding="10,0" Margin="4,0,0,0"
+                                                Click="OpenShareUrl_Click" />
+                                    </Grid>
+                                </Border>
 
                                 <TextBlock Text="报告预览（已隐藏隐私信息）" Style="{StaticResource EyebrowText}" Margin="0,12,0,6" />
                                 <TextBox x:Name="SharePreviewBox" IsReadOnly="True" AcceptsReturn="True" TextWrapping="Wrap"

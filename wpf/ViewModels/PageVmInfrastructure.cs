@@ -57,6 +57,28 @@ public static class PageUi
         _ => loader,
     };
 
+    /// <summary>
+    /// 版本展示名：名称已包含版本号 / 加载器时不重复拼接（主页、存档分组、配置目标、下载进度共用）。
+    /// </summary>
+    public static string InstanceDisplayName(Instance instance, bool includeLoader = true)
+    {
+        var label = string.IsNullOrWhiteSpace(instance.Name) ? "未命名版本" : instance.Name.Trim();
+        if (!string.IsNullOrWhiteSpace(instance.Version)
+            && !label.Contains(instance.Version, StringComparison.OrdinalIgnoreCase))
+        {
+            label += " · " + instance.Version;
+        }
+        if (includeLoader)
+        {
+            var loader = string.IsNullOrWhiteSpace(instance.Loader) ? "" : LoaderLabel(instance.Loader);
+            if (loader.Length > 0 && !label.Contains(loader, StringComparison.OrdinalIgnoreCase))
+            {
+                label += " · " + loader;
+            }
+        }
+        return label;
+    }
+
     public static string FormatDownloads(long count) => count switch
     {
         >= 100_000_000 => $"{count / 100_000_000.0:0.#} 亿次下载",

@@ -1,5 +1,6 @@
 using System.Collections.ObjectModel;
 using System.ComponentModel;
+using System.Diagnostics;
 using System.IO;
 using System.IO.Compression;
 using System.Text;
@@ -16,7 +17,7 @@ namespace LivelyCraft.Views;
 /// <summary>
 /// 「工具」页面：参考 LCML 的工具区，左侧自有菜单（日志分析 / 日志分享 / 存储与清理），
 /// 右侧是对应分区。所有功能只读本地文件、全部在本机完成：
-/// 日志分析复用 <see cref="CrashAnalyzer"/> 的规则；日志分享只写本地 txt，不做任何上传；
+/// 日志分析复用 <see cref="CrashAnalyzer"/> 的规则；日志分享默认只写本地 txt，可在用户确认后可选上传到第三方 mclo.gs；
 /// 清理只删启动器缓存 / 日志 / 下载残片，绝不碰存档与模组。
 /// 「截图」与「投影」已移到「版本设置」页（InstanceSettingsView），这里不再保留对应分区。
 /// </summary>
@@ -191,6 +192,15 @@ public partial class ToolsView : UserControl
 
     /// <summary>最近一次生成的分享报告路径。</summary>
     private string _sharePath = "";
+
+    /// <summary>最近一次生成的分享报告正文（上传前会再按需生成；不落盘也能上传）。</summary>
+    private string _shareReport = "";
+
+    /// <summary>最近一次成功上传得到的 mclo.gs 公开链接；空串表示尚未上传。</summary>
+    private string _shareUrl = "";
+
+    /// <summary>上传进行中的防重入标记。</summary>
+    private bool _shareUploading;
 
     public ToolsView(Store store, string sub = DefaultSection, bool embedded = false)
     {
@@ -772,6 +782,11 @@ public partial class ToolsView : UserControl
 
     private void GenerateShare_Click(object sender, RoutedEventArgs e)
     {
+        if (_shareUploading)
+        {
+            SetShareStatus("正在上传，请等待当前上传结束。", isError: true);
+            return;
+        }
         try
         {
             var report = BuildShareReportText();
@@ -785,11 +800,15 @@ public partial class ToolsView : UserControl
             var path = Path.Combine(Paths.LogsDir, $"share-{DateTime.Now:yyyyMMdd-HHmmss}.txt");
             File.WriteAllText(path, report, new UTF8Encoding(false));
             _sharePath = path;
+            _shareReport = report;
+            _shareUrl = "";
+            ShareUrlPanel.Visibility = Visibility.Collapsed;
+            ShareUrlBox.Text = "";
             SharePathBox.Text = path;
             SharePreviewBox.Text = report.Length > 12000
                 ? report[..12000] + Environment.NewLine + "…（预览已截断，完整内容见文件）"
                 : report;
-            SetShareStatus($"已在本机生成报告：{path}（没有上传到任何服务器）", isError: false);
+            SetShareStatus($"已在本机生成报告：{path}（尚未上传；需要时可点「上传到 mclo.gs…」）", isError: false);
         }
         catch (Exception ex)
         {
@@ -819,7 +838,8 @@ public partial class ToolsView : UserControl
         builder.Append(BuildAnalysisText(result, source, null));
         builder.AppendLine();
         builder.AppendLine("== 隐私说明 ==");
-        builder.AppendLine("本报告由启动器在本机生成，未上传到任何服务器，也没有可用的分享网站。");
+        builder.AppendLine("本报告由启动器在本机生成；只有手动点击「上传到 mclo.gs」并确认后，才会发送到第三方公开粘贴站 mclo.gs。");
+        builder.AppendLine("本启动器不运营上传服务，也不会自动上传任何内容；上传后的链接是公开的，任何拿到链接的人都能查看。");
         builder.AppendLine("已自动隐藏 IPv4 / IPv6 地址、访问令牌、C:\\Users 下的电脑用户名与启动器数据目录路径；");
         builder.AppendLine("报告仍可能包含玩家名、服务器地址与模组列表，分享前请自己再确认一遍。");
         return SanitizeForShare(builder.ToString());
@@ -888,6 +908,102 @@ public partial class ToolsView : UserControl
         }
     }
 
+    /// <summary>
+    /// 可选的在线分享：把脱敏后的报告上传到第三方公开粘贴站 mclo.gs。
+    /// 上传前必须由用户确认（公开链接、仍可能包含玩家名 / 服务器地址 / 模组列表）；启动器不运营该服务。
+    /// </summary>
+    private async void UploadShare_Click(object sender, RoutedEventArgs e)
+    {
+        if (_shareUploading) return;
+        var report = _shareReport;
+        if (string.IsNullOrWhiteSpace(report))
+        {
+            report = BuildShareReportText();
+            if (string.IsNullOrWhiteSpace(report))
+            {
+                SetShareStatus("还没有可分享的日志：先启动一次游戏，或在「日志分析」里选择一个日志文件。", isError: true);
+                return;
+            }
+            _shareReport = report;
+        }
+
+        var confirm =
+            "将把已脱敏的日志分享报告上传到第三方公开粘贴站 mclo.gs：\n"
+            + "· 上传后会生成一个公开链接，任何拿到链接的人都能查看；\n"
+            + "· 报告仍可能包含玩家名、服务器地址、模组列表与日志内容；\n"
+            + "· 启动器不运营 mclo.gs，上传后可在该网站申请删除；\n"
+            + "· 只有你确认后才会本次上传，不会自动上传或后台重试。\n\n"
+            + "确定上传吗？";
+        if (!MessageDialog.Confirm(Window.GetWindow(this), "上传日志到 mclo.gs", confirm, "上传", "取消"))
+        {
+            SetShareStatus("已取消上传（报告仍只在本机）。", isError: false);
+            return;
+        }
+
+        _shareUploading = true;
+        UploadShareButton.IsEnabled = false;
+        SetShareStatus("正在上传到 mclo.gs…", isError: false);
+        try
+        {
+            var result = await LogShareService.UploadAsync(report);
+            if (!result.Ok)
+            {
+                SetShareStatus(result.Error, isError: true);
+                return;
+            }
+            _shareUrl = result.Url;
+            ShareUrlBox.Text = result.Url;
+            ShareUrlPanel.Visibility = Visibility.Visible;
+            SetShareStatus("已上传到 mclo.gs：链接是公开的，请谨慎分享；可复制链接或直接打开。", isError: false);
+            AppServices.Log("日志分享报告已上传到 mclo.gs（仅记录上传动作与长度，不记录链接）。");
+        }
+        catch (Exception ex)
+        {
+            AppServices.Log("上传日志到 mclo.gs 失败：" + ex.Message);
+            SetShareStatus("上传失败：" + ex.Message, isError: true);
+        }
+        finally
+        {
+            _shareUploading = false;
+            UploadShareButton.IsEnabled = true;
+        }
+    }
+
+    private void CopyShareUrl_Click(object sender, RoutedEventArgs e)
+    {
+        if (string.IsNullOrWhiteSpace(_shareUrl))
+        {
+            SetShareStatus("还没有上传链接，先上传到 mclo.gs。", isError: true);
+            return;
+        }
+        try
+        {
+            Clipboard.SetText(_shareUrl);
+            SetShareStatus("公开分享链接已复制到剪贴板（拿到链接的人都能查看）。", isError: false);
+        }
+        catch (Exception ex)
+        {
+            SetShareStatus("复制失败：" + ex.Message, isError: true);
+        }
+    }
+
+    private void OpenShareUrl_Click(object sender, RoutedEventArgs e)
+    {
+        if (string.IsNullOrWhiteSpace(_shareUrl))
+        {
+            SetShareStatus("还没有上传链接，先上传到 mclo.gs。", isError: true);
+            return;
+        }
+        try
+        {
+            Process.Start(new ProcessStartInfo(_shareUrl) { UseShellExecute = true });
+        }
+        catch (Exception ex)
+        {
+            SetShareStatus("打开链接失败：" + ex.Message, isError: true);
+        }
+    }
+
     private void SetShareStatus(string message, bool isError)
     {
         ShareStatus.Text = message ?? "";
@@ -928,8 +1044,16 @@ public partial class ToolsView : UserControl
         _cleanupItems.Clear();
         foreach (var item in _cleanupAll)
         {
+            // 首次打开 / 首次扫描默认全选所有可清理项（用户仍可手动取消）；
+            // 刷新时保留用户上次的勾选状态，避免把刚取消的项又勾回来。
             if (previousSelection.TryGetValue(item.Key, out var selected)) item.Selected = selected;
+            else item.Selected = item.Files.Count > 0;
             _cleanupItems.Add(item);
+        }
+        if (CleanupSelectAll is not null)
+        {
+            var selectable = _cleanupItems.Where(item => item.Files.Count > 0).ToList();
+            CleanupSelectAll.IsChecked = selectable.Count > 0 && selectable.All(item => item.Selected);
         }
         UpdateCleanupSummary();
     }
@@ -1032,10 +1156,15 @@ public partial class ToolsView : UserControl
         UpdateCleanupSummary();
     }
 
-        private void CleanupSelection_Changed(object sender, RoutedEventArgs e)
+    private void CleanupSelection_Changed(object sender, RoutedEventArgs e)
     {
         // 列表在 InitializeComponent 之后才绑定，这里兜底防止事件过早触发。
         if (CleanupSummary is null) return;
+        if (CleanupSelectAll is not null)
+        {
+            var selectable = _cleanupItems.Where(item => item.Files.Count > 0).ToList();
+            CleanupSelectAll.IsChecked = selectable.Count > 0 && selectable.All(item => item.Selected);
+        }
         UpdateCleanupSummary();
     }
 
@@ -1382,7 +1511,7 @@ public partial class ToolsView : UserControl
         public string[] Suggestions { get; init; } = Array.Empty<string>();
     }
 
-    /// <summary>存储与清理列表里的一项：扫描出的文件列表 + 勾选状态（默认不勾选，避免误删）。</summary>
+    /// <summary>存储与清理列表里的一项：扫描出的文件列表 + 勾选状态（首次打开默认全选，用户可取消）。</summary>
     public sealed class CleanupItem : INotifyPropertyChanged
     {
         private bool _selected;

@@ -3,6 +3,64 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              Width="860" Height="560"
              FontFamily="Microsoft YaHei UI, Segoe UI">
+    <UserControl.Resources>
+        <Style TargetType="ScrollBar" BasedOn="{StaticResource ThinScrollBar}" />
+
+        <!-- 版本类型徽标：正式版绿 / 测试版蓝 / 预览版紫 -->
+        <Style x:Key="VersionTypeBadge" TargetType="Border" BasedOn="{StaticResource Badge}">
+            <Setter Property="Padding" Value="5,1" />
+            <Setter Property="CornerRadius" Value="5" />
+            <Setter Property="TextElement.FontSize" Value="10" />
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding VersionType}" Value="release">
+                    <Setter Property="Background" Value="{DynamicResource GreenSoftBrush}" />
+                    <Setter Property="TextElement.Foreground" Value="{DynamicResource GreenBrush}" />
+                </DataTrigger>
+                <DataTrigger Binding="{Binding VersionType}" Value="beta">
+                    <Setter Property="Background" Value="{DynamicResource BlueSoftBrush}" />
+                    <Setter Property="TextElement.Foreground" Value="{DynamicResource BlueBrush}" />
+                </DataTrigger>
+                <DataTrigger Binding="{Binding VersionType}" Value="alpha">
+                    <Setter Property="Background" Value="{DynamicResource PurpleSoftBrush}" />
+                    <Setter Property="TextElement.Foreground" Value="{DynamicResource PurpleBrush}" />
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
+
+        <!-- 版本行容器：圆角底 + 悬停 / 选中强调 -->
+        <Style x:Key="VersionItem" TargetType="ListBoxItem">
+            <Setter Property="Padding" Value="0" />
+            <Setter Property="Margin" Value="0,0,0,6" />
+            <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+            <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ListBoxItem">
+                        <Border x:Name="bd" CornerRadius="10" Background="{DynamicResource SurfaceAltBrush}"
+                                BorderThickness="1" BorderBrush="Transparent" Padding="10,8">
+                            <ContentPresenter />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="bd" Property="Background" Value="{DynamicResource HoverBrush}" />
+                            </Trigger>
+                            <Trigger Property="IsSelected" Value="True">
+                                <Setter TargetName="bd" Property="Background" Value="{DynamicResource AccentSoftBrush}" />
+                                <Setter TargetName="bd" Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- 详情分区标题 -->
+        <Style x:Key="DetailSectionTitle" TargetType="TextBlock" BasedOn="{StaticResource EyebrowText}">
+            <Setter Property="Margin" Value="0,14,0,0" />
+        </Style>
+    </UserControl.Resources>
+
     <Grid>
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
@@ -10,48 +68,73 @@
             <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
 
-        <!-- 项目头部 -->
-        <Grid>
-            <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="Auto" />
-                <ColumnDefinition Width="*" />
-                <ColumnDefinition Width="Auto" />
-            </Grid.ColumnDefinitions>
-            <Border Width="58" Height="58" CornerRadius="14" Background="{DynamicResource AccentSoftBrush}">
-                <Grid>
-                    <TextBlock x:Name="IconInitial" Text="?" FontSize="24" FontWeight="Bold"
-                               Foreground="{DynamicResource AccentTextBrush}"
-                               HorizontalAlignment="Center" VerticalAlignment="Center" />
-                    <Border CornerRadius="14" ClipToBounds="True">
-                        <Image x:Name="IconImage" Stretch="UniformToFill" />
-                    </Border>
-                </Grid>
-            </Border>
-            <StackPanel Grid.Column="1" Margin="14,0,0,0" VerticalAlignment="Center">
-                <TextBlock x:Name="ProjectTitle" Text="资源" Style="{StaticResource H1Text}" FontSize="21"
-                           TextTrimming="CharacterEllipsis" />
-                <StackPanel Orientation="Horizontal" Margin="0,5,0,0">
-                    <TextBlock x:Name="ProjectSource" Style="{StaticResource CaptionText}" />
-                    <TextBlock x:Name="ProjectStats" Style="{StaticResource CaptionText}" Margin="12,0,0,0" />
-                    <TextBlock x:Name="ProjectTypes" Style="{StaticResource CaptionText}" Margin="12,0,0,0" />
-                </StackPanel>
-            </StackPanel>
-            <StackPanel Grid.Column="2" VerticalAlignment="Center">
-                <TextBlock x:Name="TargetText" Style="{StaticResource CaptionText}" HorizontalAlignment="Right" />
-            </StackPanel>
-        </Grid>
+        <!-- 项目信息卡：图标 / 标题 / 来源与统计 / 目标版本 / 描述 -->
+        <Border Style="{StaticResource Card}" Padding="16">
+            <Grid>
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                </Grid.RowDefinitions>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
 
-        <TextBlock x:Name="ProjectDescription" Grid.Row="1" Style="{StaticResource MutedText}"
-                   Margin="0,12,0,0" TextWrapping="Wrap" MaxHeight="52" VerticalAlignment="Top" />
+                <Border Width="58" Height="58" CornerRadius="14" Background="{DynamicResource AccentSoftBrush}"
+                        VerticalAlignment="Top">
+                    <Grid>
+                        <TextBlock x:Name="IconInitial" Text="?" FontSize="24" FontWeight="Bold"
+                                   Foreground="{DynamicResource AccentTextBrush}"
+                                   HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        <Border CornerRadius="14" ClipToBounds="True">
+                            <Image x:Name="IconImage" Stretch="UniformToFill" />
+                        </Border>
+                    </Grid>
+                </Border>
+
+                <StackPanel Grid.Column="1" Margin="14,0,14,0" VerticalAlignment="Center">
+                    <TextBlock x:Name="ProjectTitle" Text="资源" Style="{StaticResource H1Text}" FontSize="21"
+                               TextTrimming="CharacterEllipsis" />
+                    <WrapPanel Margin="0,7,0,0">
+                        <Border Style="{StaticResource AccentBadge}" Margin="0,0,8,4">
+                            <TextBlock x:Name="ProjectSource" />
+                        </Border>
+                        <Border Style="{StaticResource Badge}" Margin="0,0,8,4">
+                            <TextBlock x:Name="ProjectStats" />
+                        </Border>
+                        <Border x:Name="ProjectTypesBadge" Style="{StaticResource Badge}" Margin="0,0,8,4">
+                            <TextBlock x:Name="ProjectTypes" />
+                        </Border>
+                    </WrapPanel>
+                </StackPanel>
+
+                <!-- 目标版本徽标：显示将安装到哪个版本（未选版本时提示仅可浏览） -->
+                <Border Grid.Column="2" Style="{StaticResource Badge}" Padding="9,5" VerticalAlignment="Center"
+                        ToolTip="{Binding Text, ElementName=TargetText}">
+                    <StackPanel Orientation="Horizontal">
+                        <TextBlock Text="&#xE7F4;" FontFamily="Segoe MDL2 Assets" FontSize="11"
+                                   Foreground="{DynamicResource MutedBrush}" VerticalAlignment="Center"
+                                   Margin="0,0,5,0" />
+                        <TextBlock x:Name="TargetText" />
+                    </StackPanel>
+                </Border>
+
+                <TextBlock x:Name="ProjectDescription" Grid.Row="1" Grid.ColumnSpan="3"
+                           Style="{StaticResource MutedText}" Margin="0,12,0,0"
+                           TextWrapping="Wrap" MaxHeight="52" VerticalAlignment="Top" />
+            </Grid>
+        </Border>
 
         <!-- 版本列表 + 版本详情 -->
-        <Grid Grid.Row="1" Margin="0,54,0,0">
+        <Grid Grid.Row="1" Margin="0,14,0,0">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="1.15*" />
                 <ColumnDefinition Width="14" />
                 <ColumnDefinition Width="*" />
             </Grid.ColumnDefinitions>
 
+            <!-- 可用版本 -->
             <Border Style="{StaticResource Card}" Padding="14">
                 <DockPanel>
                     <Grid DockPanel.Dock="Top">
@@ -60,38 +143,15 @@
                                    HorizontalAlignment="Right" VerticalAlignment="Center" />
                     </Grid>
                     <TextBlock x:Name="LoadingText" DockPanel.Dock="Top" Style="{StaticResource MutedText}"
-                               Margin="0,10,0,0" Text="正在加载版本列表…" />
-                    <ListBox x:Name="VersionList" DockPanel.Dock="Top" Margin="0,10,0,0"
+                               Margin="0,10,0,0" Text="正在加载版本列表…" TextWrapping="Wrap" />
+                    <ListBox x:Name="VersionList" Margin="0,10,0,0"
                              BorderThickness="0" Background="Transparent"
                              ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                             ScrollViewer.VerticalScrollBarVisibility="Auto"
+                             VirtualizingPanel.IsVirtualizing="True"
+                             VirtualizingPanel.VirtualizationMode="Recycling"
+                             ItemContainerStyle="{StaticResource VersionItem}"
                              SelectionChanged="VersionList_SelectionChanged">
-                        <ListBox.ItemContainerStyle>
-                            <Style TargetType="ListBoxItem">
-                                <Setter Property="Padding" Value="0" />
-                                <Setter Property="Margin" Value="0,0,0,6" />
-                                <Setter Property="HorizontalContentAlignment" Value="Stretch" />
-                                <Setter Property="Focusable" Value="False" />
-                                <Setter Property="Template">
-                                    <Setter.Value>
-                                        <ControlTemplate TargetType="ListBoxItem">
-                                            <Border x:Name="bd" CornerRadius="10" Background="{DynamicResource SurfaceAltBrush}"
-                                                    BorderThickness="1" BorderBrush="Transparent" Padding="10,8">
-                                                <ContentPresenter />
-                                            </Border>
-                                            <ControlTemplate.Triggers>
-                                                <Trigger Property="IsMouseOver" Value="True">
-                                                    <Setter TargetName="bd" Property="Background" Value="{DynamicResource HoverBrush}" />
-                                                </Trigger>
-                                                <Trigger Property="IsSelected" Value="True">
-                                                    <Setter TargetName="bd" Property="Background" Value="{DynamicResource AccentSoftBrush}" />
-                                                    <Setter TargetName="bd" Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
-                                                </Trigger>
-                                            </ControlTemplate.Triggers>
-                                        </ControlTemplate>
-                                    </Setter.Value>
-                                </Setter>
-                            </Style>
-                        </ListBox.ItemContainerStyle>
                         <ListBox.ItemTemplate>
                             <DataTemplate>
                                 <Grid>
@@ -100,58 +160,99 @@
                                         <ColumnDefinition Width="Auto" />
                                     </Grid.ColumnDefinitions>
                                     <StackPanel>
-                                        <TextBlock Text="{Binding VersionNumber}" FontSize="13" FontWeight="SemiBold"
-                                                   Foreground="{DynamicResource TextBrush}" TextTrimming="CharacterEllipsis" />
-                                        <TextBlock Style="{StaticResource CaptionText}" Margin="0,3,0,0" TextTrimming="CharacterEllipsis">
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="Auto" />
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock Grid.Column="0" Text="{Binding VersionNumber}"
+                                                       FontSize="13" FontWeight="SemiBold"
+                                                       Foreground="{DynamicResource TextBrush}"
+                                                       TextTrimming="CharacterEllipsis" VerticalAlignment="Center"
+                                                       ToolTip="{Binding VersionNumber}" />
+                                            <Border Grid.Column="1" Style="{StaticResource VersionTypeBadge}"
+                                                    Margin="8,0,0,0">
+                                                <TextBlock Text="{Binding TypeLabel}" />
+                                            </Border>
+                                        </Grid>
+                                        <TextBlock Style="{StaticResource CaptionText}" Margin="0,3,0,0"
+                                                   TextTrimming="CharacterEllipsis">
                                             <Run Text="{Binding GameVersionsText, Mode=OneWay}" />
                                             <Run Text=" · " />
                                             <Run Text="{Binding LoadersText, Mode=OneWay}" />
                                         </TextBlock>
                                     </StackPanel>
-                                    <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
-                                        <TextBlock Text="{Binding TypeLabel}" Style="{StaticResource CaptionText}" Margin="0,0,8,0" />
+                                    <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center"
+                                                Margin="10,0,0,0">
+                                        <TextBlock Text="{Binding SizeText}" Style="{StaticResource CaptionText}"
+                                                   Margin="0,0,8,0" />
                                         <TextBlock Text="{Binding DateText}" Style="{StaticResource CaptionText}" />
                                     </StackPanel>
                                 </Grid>
                             </DataTemplate>
                         </ListBox.ItemTemplate>
                     </ListBox>
-                    <ScrollViewer VerticalScrollBarVisibility="Auto" />
                 </DockPanel>
             </Border>
 
+            <!-- 版本详情 -->
             <Border Grid.Column="2" Style="{StaticResource Card}" Padding="14">
                 <DockPanel>
                     <TextBlock DockPanel.Dock="Top" Text="版本详情" Style="{StaticResource H2Text}" />
-                    <TextBlock x:Name="NoSelectionText" DockPanel.Dock="Top" Style="{StaticResource MutedText}"
-                               Margin="0,10,0,0" Text="从左侧选择一个版本查看详情。" />
-                    <StackPanel x:Name="DetailPanel" DockPanel.Dock="Top" Margin="0,10,0,0" Visibility="Collapsed">
-                        <TextBlock x:Name="DetailTitle" Style="{StaticResource BodyText}" FontWeight="SemiBold"
-                                   Foreground="{DynamicResource TextBrush}" TextWrapping="Wrap" />
-                        <TextBlock x:Name="DetailMeta" Style="{StaticResource CaptionText}" Margin="0,6,0,0" TextWrapping="Wrap" />
-                        <TextBlock x:Name="DetailFile" Style="{StaticResource CaptionText}" Margin="0,6,0,0" TextWrapping="Wrap" />
-                        <TextBlock Text="必需前置" Style="{StaticResource EyebrowText}" Margin="0,14,0,0" />
-                        <TextBlock x:Name="DependencyText" Style="{StaticResource CaptionText}" Margin="0,6,0,0" TextWrapping="Wrap" />
-                        <TextBlock x:Name="ChangelogText" Style="{StaticResource MutedText}" Margin="0,14,0,0"
-                                   TextWrapping="Wrap" MaxHeight="190" />
-                    </StackPanel>
+                    <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
+                                  FocusVisualStyle="{x:Null}" Focusable="False" Margin="0,10,0,0">
+                        <StackPanel>
+                            <TextBlock x:Name="NoSelectionText" Style="{StaticResource MutedText}"
+                                       Text="从左侧选择一个版本查看详情。" />
+                            <StackPanel x:Name="DetailPanel" Visibility="Collapsed">
+                                <!-- 标题 + 元信息 -->
+                                <TextBlock x:Name="DetailTitle" Style="{StaticResource BodyText}" FontWeight="SemiBold"
+                                           Foreground="{DynamicResource TextBrush}" TextWrapping="Wrap" />
+                                <TextBlock x:Name="DetailMeta" Style="{StaticResource CaptionText}" Margin="0,6,0,0"
+                                           TextWrapping="Wrap" />
+                                <Border x:Name="DetailFileCard" CornerRadius="9" Background="{DynamicResource SurfaceAltBrush}"
+                                        Padding="10,7" Margin="0,10,0,0">
+                                    <TextBlock x:Name="DetailFile" Style="{StaticResource CaptionText}"
+                                               Foreground="{DynamicResource TextSecondaryBrush}"
+                                               TextWrapping="Wrap" />
+                                </Border>
+
+                                <!-- 必需前置 -->
+                                <Border Height="1" Background="{DynamicResource LineBrush}" Margin="0,14,0,0" />
+                                <TextBlock Text="必需前置" Style="{StaticResource DetailSectionTitle}" />
+                                <TextBlock x:Name="DependencyText" Style="{StaticResource CaptionText}"
+                                           Foreground="{DynamicResource TextSecondaryBrush}"
+                                           Margin="0,6,0,0" TextWrapping="Wrap" />
+
+                                <!-- 更新日志（有内容时才显示标题） -->
+                                <Border Height="1" Background="{DynamicResource LineBrush}" Margin="0,14,0,0" />
+                                <TextBlock x:Name="ChangelogTitle" Text="更新日志"
+                                           Style="{StaticResource DetailSectionTitle}" />
+                                <TextBlock x:Name="ChangelogText" Style="{StaticResource MutedText}"
+                                           Margin="0,6,0,0" TextWrapping="Wrap" MaxHeight="190" />
+                            </StackPanel>
+                        </StackPanel>
+                    </ScrollViewer>
                 </DockPanel>
             </Border>
         </Grid>
 
-        <!-- 底部操作 -->
+        <!-- 底部操作：状态在左，按钮主次在右 -->
         <Grid Grid.Row="2" Margin="0,14,0,0">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="*" />
                 <ColumnDefinition Width="Auto" />
             </Grid.ColumnDefinitions>
             <TextBlock x:Name="StatusText" Style="{StaticResource CaptionText}" VerticalAlignment="Center"
-                       TextTrimming="CharacterEllipsis" Margin="0,0,12,0" HorizontalAlignment="Left" />
+                       TextTrimming="CharacterEllipsis" Margin="0,0,12,0" HorizontalAlignment="Left"
+                       ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}" />
             <StackPanel Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Right">
                 <Button x:Name="InstallDepsButton" Content="安装前置" Style="{StaticResource GhostButton}" Height="34" Width="96"
-                        Click="InstallDependencies_Click" />
+                        Click="InstallDependencies_Click"
+                        ToolTip="递归安装选中版本的全部必需前置依赖。" />
                 <Button x:Name="InstallButton" Content="安装选中版本" Style="{StaticResource PrimaryButton}" Height="34" Width="130"
-                        Margin="8,0,0,0" Click="Install_Click" />
+                        Margin="8,0,0,0" Click="Install_Click"
+                        ToolTip="安装左侧选中的版本到「目标版本」；有前置时会先询问是否一并安装。" />
                 <Button Content="关闭" Style="{StaticResource GhostButton}" Height="34" Width="80"
                         Margin="8,0,0,0" Click="Close_Click" />
             </StackPanel>

@@ -28,20 +28,64 @@
                             <Trigger Property="IsPressed" Value="True">
                                 <Setter TargetName="bd" Property="Opacity" Value="0.8" />
                             </Trigger>
+                            <Trigger Property="IsKeyboardFocused" Value="True">
+                                <Setter TargetName="bd" Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
+                            </Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
                 </Setter.Value>
             </Setter>
+        </Style>
+
+        <!-- 账户类型图标块：用单字图标代替彩色 emoji，深色 / 浅色主题下观感一致 -->
+        <Style x:Key="AccountIconTile" TargetType="Border">
+            <Setter Property="Width" Value="42" />
+            <Setter Property="Height" Value="42" />
+            <Setter Property="CornerRadius" Value="13" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+            <Setter Property="Background" Value="{DynamicResource AccentSoftBrush}" />
+        </Style>
+        <Style x:Key="AccountIconGlyph" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="15" />
+            <Setter Property="FontWeight" Value="Bold" />
+            <Setter Property="Foreground" Value="{DynamicResource AccentTextBrush}" />
+            <Setter Property="HorizontalAlignment" Value="Center" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+        </Style>
+        <Style x:Key="OptionTitle" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="14" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+            <Setter Property="Foreground" Value="{DynamicResource TextBrush}" />
+        </Style>
+        <Style x:Key="OptionArrow" TargetType="Border">
+            <Setter Property="Width" Value="24" />
+            <Setter Property="Height" Value="24" />
+            <Setter Property="CornerRadius" Value="12" />
+            <Setter Property="Background" Value="{DynamicResource SurfaceAltBrush}" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+            <Setter Property="Margin" Value="8,0,0,0" />
+        </Style>
+        <Style x:Key="BackLinkButton" TargetType="Button" BasedOn="{StaticResource GhostButton}">
+            <Setter Property="Height" Value="28" />
+            <Setter Property="Padding" Value="8,0" />
+            <Setter Property="FontSize" Value="11.5" />
+            <Setter Property="HorizontalAlignment" Value="Left" />
+        </Style>
+        <Style x:Key="FormLabel" TargetType="TextBlock" BasedOn="{StaticResource CaptionText}">
+            <Setter Property="FontSize" Value="11" />
+            <Setter Property="Foreground" Value="{DynamicResource MutedBrush}" />
+            <Setter Property="Margin" Value="1,0,0,5" />
         </Style>
     </UserControl.Resources>
 
     <Grid>
         <!-- 第一步：选择账户类型 -->
         <StackPanel x:Name="ChooserPanel" Width="440">
-            <TextBlock Text="选择一种账户类型；添加成功后会自动设为当前账户。"
-                       Style="{StaticResource MutedText}" TextWrapping="Wrap" />
+            <TextBlock Text="选择账户类型" Style="{StaticResource H2Text}" FontSize="16" />
+            <TextBlock Text="添加成功后会自动设为当前账户，之后可随时在账户页切换。"
+                       Style="{StaticResource MutedText}" Margin="0,5,0,0" TextWrapping="Wrap" />
 
-            <StackPanel Margin="0,16,0,0">
+            <StackPanel Margin="0,14,0,0">
                 <!-- 离线账户 -->
                 <Button Style="{StaticResource AccountOptionButton}" Click="Offline_Click"
                         ToolTip="输入一个名字即可添加离线账户">
@@ -51,19 +95,18 @@
                             <ColumnDefinition Width="*" />
                             <ColumnDefinition Width="Auto" />
                         </Grid.ColumnDefinitions>
-                        <Border Width="40" Height="40" CornerRadius="12" Background="{DynamicResource AccentSoftBrush}"
-                                VerticalAlignment="Center">
-                            <TextBlock Text="👤" FontSize="18" HorizontalAlignment="Center" VerticalAlignment="Center"
-                                       Foreground="{DynamicResource AccentTextBrush}" />
+                        <Border Style="{StaticResource AccountIconTile}">
+                            <TextBlock Text="离" Style="{StaticResource AccountIconGlyph}" />
                         </Border>
                         <StackPanel Grid.Column="1" Margin="12,0,0,0" VerticalAlignment="Center">
-                            <TextBlock Text="离线账户" FontSize="14" FontWeight="SemiBold"
-                                       Foreground="{DynamicResource TextBrush}" />
+                            <TextBlock Text="离线账户" Style="{StaticResource OptionTitle}" />
                             <TextBlock Text="输入一个名字即可，无需密码" Style="{StaticResource MutedText}"
                                        Margin="0,3,0,0" TextWrapping="Wrap" />
                         </StackPanel>
-                        <TextBlock Grid.Column="2" Text="›" FontSize="20" Foreground="{DynamicResource FaintBrush}"
-                                   VerticalAlignment="Center" Margin="8,0,0,0" />
+                        <Border Grid.Column="2" Style="{StaticResource OptionArrow}">
+                            <TextBlock Text="›" FontSize="14" Foreground="{DynamicResource MutedBrush}"
+                                       HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        </Border>
                     </Grid>
                 </Button>
 
@@ -76,19 +119,24 @@
                             <ColumnDefinition Width="*" />
                             <ColumnDefinition Width="Auto" />
                         </Grid.ColumnDefinitions>
-                        <Border Width="40" Height="40" CornerRadius="12" Background="{DynamicResource AccentSoftBrush}"
-                                VerticalAlignment="Center">
-                            <TextBlock Text="🪟" FontSize="18" HorizontalAlignment="Center" VerticalAlignment="Center"
-                                       Foreground="{DynamicResource AccentTextBrush}" />
+                        <Border Style="{StaticResource AccountIconTile}" Background="{DynamicResource BlueSoftBrush}">
+                            <TextBlock Text="微" Style="{StaticResource AccountIconGlyph}"
+                                       Foreground="{DynamicResource BlueBrush}" />
                         </Border>
                         <StackPanel Grid.Column="1" Margin="12,0,0,0" VerticalAlignment="Center">
-                            <TextBlock Text="微软正版" FontSize="14" FontWeight="SemiBold"
-                                       Foreground="{DynamicResource TextBrush}" />
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock Text="微软正版" Style="{StaticResource OptionTitle}" />
+                                <Border Style="{StaticResource AccentBadge}" Margin="8,0,0,0">
+                                    <TextBlock Text="推荐" />
+                                </Border>
+                            </StackPanel>
                             <TextBlock Text="打开浏览器输入设备码登录" Style="{StaticResource MutedText}"
                                        Margin="0,3,0,0" TextWrapping="Wrap" />
                         </StackPanel>
-                        <TextBlock Grid.Column="2" Text="›" FontSize="20" Foreground="{DynamicResource FaintBrush}"
-                                   VerticalAlignment="Center" Margin="8,0,0,0" />
+                        <Border Grid.Column="2" Style="{StaticResource OptionArrow}">
+                            <TextBlock Text="›" FontSize="14" Foreground="{DynamicResource MutedBrush}"
+                                       HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        </Border>
                     </Grid>
                 </Button>
 
@@ -101,51 +149,72 @@
                             <ColumnDefinition Width="*" />
                             <ColumnDefinition Width="Auto" />
                         </Grid.ColumnDefinitions>
-                        <Border Width="40" Height="40" CornerRadius="12" Background="{DynamicResource AccentSoftBrush}"
-                                VerticalAlignment="Center">
-                            <TextBlock Text="🔗" FontSize="18" HorizontalAlignment="Center" VerticalAlignment="Center"
-                                       Foreground="{DynamicResource AccentTextBrush}" />
+                        <Border Style="{StaticResource AccountIconTile}" Background="{DynamicResource GreenSoftBrush}">
+                            <TextBlock Text="链" Style="{StaticResource AccountIconGlyph}"
+                                       Foreground="{DynamicResource GreenBrush}" />
                         </Border>
                         <StackPanel Grid.Column="1" Margin="12,0,0,0" VerticalAlignment="Center">
-                            <TextBlock Text="第三方账户" FontSize="14" FontWeight="SemiBold"
-                                       Foreground="{DynamicResource TextBrush}" />
+                            <TextBlock Text="第三方账户" Style="{StaticResource OptionTitle}" />
                             <TextBlock Text="LittleSkin 等 Yggdrasil 认证服务器" Style="{StaticResource MutedText}"
                                        Margin="0,3,0,0" TextWrapping="Wrap" />
                         </StackPanel>
-                        <TextBlock Grid.Column="2" Text="›" FontSize="20" Foreground="{DynamicResource FaintBrush}"
-                                   VerticalAlignment="Center" Margin="8,0,0,0" />
+                        <Border Grid.Column="2" Style="{StaticResource OptionArrow}">
+                            <TextBlock Text="›" FontSize="14" Foreground="{DynamicResource MutedBrush}"
+                                       HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        </Border>
                     </Grid>
                 </Button>
             </StackPanel>
 
+            <Border Margin="0,2,0,0" Padding="11,9" CornerRadius="10"
+                    Background="{DynamicResource SurfaceAltBrush}"
+                    BorderBrush="{DynamicResource LineBrush}" BorderThickness="1">
+                <TextBlock Style="{StaticResource CaptionText}" TextWrapping="Wrap"
+                           Text="离线账户只能用于离线游戏与离线联机；正版服务器需要微软正版账户。账户令牌只保存在本机。" />
+            </Border>
+
             <TextBlock x:Name="ErrorText" Style="{StaticResource MutedText}"
-                       Foreground="{DynamicResource RedBrush}" Margin="0,2,0,0" TextWrapping="Wrap"
+                       Foreground="{DynamicResource RedBrush}" Margin="0,8,0,0" TextWrapping="Wrap"
                        Visibility="Collapsed" />
+
+            <Button Content="取消" Style="{StaticResource GhostButton}"
+                    HorizontalAlignment="Right" Margin="0,12,0,0" Click="Cancel_Click" />
         </StackPanel>
 
         <!-- 内联离线账户：不再额外弹出一个窗口 -->
         <StackPanel x:Name="OfflinePanel" Width="440" Visibility="Collapsed">
-            <TextBlock Text="添加离线账户" Style="{StaticResource H2Text}" />
+            <Button Content="‹ 返回账户类型" Style="{StaticResource BackLinkButton}" Click="OfflineBack_Click" />
+            <TextBlock Text="添加离线账户" Style="{StaticResource H2Text}" FontSize="16" Margin="0,10,0,0" />
             <TextBlock Text="输入离线账户名：2–16 位字母、数字或下划线；离线账户无需密码。"
                        Style="{StaticResource MutedText}" Margin="0,6,0,0" TextWrapping="Wrap" />
-            <TextBox x:Name="OfflineNameBox" Style="{StaticResource GlassTextBox}" Height="36" Margin="0,14,0,0"
-                     MaxLength="16" KeyDown="OfflineNameBox_KeyDown" />
-            <TextBlock x:Name="OfflineError" Style="{StaticResource CaptionText}" Margin="0,8,0,0"
-                       Foreground="{DynamicResource RedBrush}" TextWrapping="Wrap" />
-            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,16,0,0">
+
+            <Border Style="{StaticResource Card}" Padding="16" Margin="0,14,0,0">
+                <StackPanel>
+                    <TextBlock Text="离线账户名" Style="{StaticResource FormLabel}" />
+                    <TextBox x:Name="OfflineNameBox" Style="{StaticResource GlassTextBox}" Height="36"
+                             MaxLength="16" KeyDown="OfflineNameBox_KeyDown" />
+                    <TextBlock x:Name="OfflineError" Style="{StaticResource CaptionText}" Margin="0,8,0,0"
+                               Foreground="{DynamicResource RedBrush}" TextWrapping="Wrap" />
+                    <TextBlock Style="{StaticResource CaptionText}" Margin="0,8,0,0" TextWrapping="Wrap"
+                               Text="该名字只作为本地标识；同名离线账户不能重复添加。" />
+                </StackPanel>
+            </Border>
+
+            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,14,0,0">
                 <Button Content="取消" Style="{StaticResource GhostButton}" Click="OfflineBack_Click" />
-                <Button Content="添加" Style="{StaticResource PrimaryButton}" Margin="8,0,0,0" Click="OfflineConfirm_Click" />
+                <Button Content="添加" Style="{StaticResource PrimaryButton}" Margin="8,0,0,0"
+                        Padding="24,0" Click="OfflineConfirm_Click" />
             </StackPanel>
         </StackPanel>
+
         <!-- 第二步：内嵌登录页（微软 / 第三方），点「返回账户类型」回到上一步 -->
         <Grid x:Name="LoginPanel" Visibility="Collapsed">
             <Grid.RowDefinitions>
                 <RowDefinition Height="Auto" />
                 <RowDefinition Height="*" />
             </Grid.RowDefinitions>
-            <Grid>
-                <TextBlock Text="登录" Style="{StaticResource H2Text}" FontSize="15" VerticalAlignment="Center" />
-            </Grid>
+            <Button Content="‹ 返回账户类型" Style="{StaticResource BackLinkButton}" Click="Back_Click"
+                    ToolTip="取消当前登录，回到账户类型选择" />
             <ContentControl x:Name="LoginHost" Grid.Row="1" Margin="0,10,0,0"
                             HorizontalContentAlignment="Stretch" VerticalContentAlignment="Top" />
         </Grid>

@@ -16,6 +16,8 @@ public sealed class VersionRow : PageVmBase
     /// <summary>页面分类：release / snapshot / aprilfools / old_beta / old_alpha。</summary>
     public string Kind { get; init; } = "release";
     public string ReleaseTime { get; init; } = "";
+    /// <summary>是否为版本清单里最新的正式版（列表右侧显示「最新」标签）。</summary>
+    public bool IsLatest { get; init; }
 
     public bool Installed
     {
@@ -81,6 +83,8 @@ public sealed class DownloadViewModel : PageVmBase
     private string _errorText = "";
     private string _listErrorText = "";
     private string _searchText = "";
+    /// <summary>常用版本快捷筛选选中的版本号（非空时列表只精确显示该版本，避免 1.21.1 同时匹配 1.21.10 / 1.21.11）。</summary>
+    private string _commonVersion = "";
     private VersionRow? _selectedVersion;
     private LoaderOption _selectedLoader;
     private string? _selectedLoaderVersion;
@@ -125,6 +129,34 @@ public sealed class DownloadViewModel : PageVmBase
     /// <summary>当前加载器对所选游戏版本可用的版本列表（新 → 旧）。</summary>
     public ObservableCollection<string> LoaderVersions { get; } = new();
 
+    /// <summary>
+    /// 常用版本快捷入口（PCL2 风格）：点一下在列表里筛出该版本，再点一次取消搜索。
+    /// 这些版本覆盖大多数整合包 / 模组作者标注的常用游戏版本。
+    /// </summary>
+    public IReadOnlyList<string> CommonVersions { get; } = new[] { "1.20.1", "1.21.1", "1.21.4", "1.21.11" };
+
+    /// <summary>
+    /// 常用版本快捷筛选：搜索框切到该版本；当前分类看不到它（快照 / 愚人节 / 远古版）时先切回「正式版」；
+    /// 再次点击同一个版本则清空搜索（恢复完整列表）。
+    /// </summary>
+    public void ToggleCommonVersion(string? version)
+    {
+        var text = (version ?? "").Trim();
+        if (text.Length == 0) return;
+        if (string.Equals(_commonVersion, text, StringComparison.OrdinalIgnoreCase))
+        {
+            _commonVersion = "";
+            SearchText = "";
+            return;
+        }
+        // 常用版本都是正式版：当前若在快照 / 愚人节 / 远古版分类，先切到「正式版」，否则筛出来会是空列表。
+        if (_filter is not ("release" or "all")) SetFilter("release");
+        _commonVersion = text;
+        SearchText = text;
+        // 搜索框原本就是该版本时 SearchText 不会变化（setter 提前返回），这里补一次过滤以切到精确匹配。
+        ApplyFilter();
+    }
+
     // ---------- 过滤 / 搜索 ----------
     public bool FilterRelease
     {
@@ -161,7 +193,13 @@ public sealed class DownloadViewModel : PageVmBase
         get => _searchText;
         set
         {
-            if (!Set(ref _searchText, value)) return;
+            if (!Set(ref _searchText, value ?? "")) return;
+            // 手动改动搜索框后退出「常用版本精确筛选」，回到普通包含匹配。
+            if (_commonVersion.Length > 0
+                && !string.Equals(_searchText.Trim(), _commonVersion, StringComparison.OrdinalIgnoreCase))
+            {
+                _commonVersion = "";
+            }
             OnPropertyChanged(nameof(HasSearch));
             OnPropertyChanged(nameof(EmptyHint));
             ApplyFilter();
@@ -204,7 +242,7 @@ public sealed class DownloadViewModel : PageVmBase
         private set
         {
             if (!Set(ref _isLoading, value)) return;
-            Notify(nameof(ShowEmpty), nameof(ShowList), nameof(CanRetry), nameof(HasVersions), nameof(ListSummary));
+            Notify(nameof(ShowEmpty), nameof(ShowList), nameof(CanRetry), nameof(ListSummary));
         }
     }
 
@@ -308,8 +346,6 @@ public sealed class DownloadViewModel : PageVmBase
 
     public bool HasListError => !string.IsNullOrWhiteSpace(ListErrorText);
 
-    public bool HasVersions => Versions.Count > 0;
-
     /// <summary>加载中 / 加载失败 / 空 三态互斥，列表只在有结果时显示。</summary>
     public bool ShowList => !IsLoading && !HasListError && Versions.Count > 0;
 
@@ -339,7 +375,7 @@ public sealed class DownloadViewModel : PageVmBase
             if (!Set(ref _selectedVersion, value)) return;
             if (value is not null) RefreshAutoName();
             Notify(nameof(HasSelection), nameof(IsInstalled), nameof(InstallButtonText), nameof(SelectedTitle),
-                nameof(SelectedMeta), nameof(SelectedDate), nameof(InstallHint),
+                nameof(SelectedMeta), nameof(InstallHint),
                 nameof(HasNameConflict), nameof(NameHint), nameof(CanInstall));
             _ = RefreshLoaderVersionsAsync();
         }
@@ -352,8 +388,6 @@ public sealed class DownloadViewModel : PageVmBase
     public string SelectedMeta => SelectedVersion is null
         ? "先从左侧选择一个版本"
         : $"{SelectedVersion.TypeLabel} · {SelectedVersion.DateText}";
-
-    public string SelectedDate => SelectedVersion?.DateText ?? "";
 
     // ---------- 加载器 ----------
     public LoaderOption SelectedLoader
@@ -564,6 +598,12 @@ public sealed class DownloadViewModel : PageVmBase
             var installedVersions = new HashSet<string>(
                 _store.Instances.Where(i => IsReadyStatus(i.Status)).Select(i => i.Version),
                 StringComparer.OrdinalIgnoreCase);
+            // 「最新」标签只给版本清单里发布日期最新的正式版（manifest 一般已是最新在前，这里按时间兜底）。
+            var latestReleaseId = list
+                .Where(v => string.Equals((v.Type ?? "").Trim(), "release", StringComparison.OrdinalIgnoreCase))
+                .OrderByDescending(v => v.ReleaseTime ?? "", StringComparer.Ordinal)
+                .Select(v => v.Id)
+                .FirstOrDefault() ?? "";
             foreach (var version in list)
             {
                 if (string.IsNullOrWhiteSpace(version.Id)) continue;
@@ -575,6 +615,8 @@ public sealed class DownloadViewModel : PageVmBase
                     Kind = kind,
                     ReleaseTime = version.ReleaseTime ?? "",
                     Installed = installedVersions.Contains(version.Id),
+                    IsLatest = latestReleaseId.Length > 0
+                               && string.Equals(version.Id, latestReleaseId, StringComparison.OrdinalIgnoreCase),
                 });
             }
             // 兜底按发布日期倒序：manifest 一般已是最新在前，这里保证排序与列表标题「新的在上」一致。
@@ -591,7 +633,7 @@ public sealed class DownloadViewModel : PageVmBase
         {
             _loadInFlight = false;
             IsLoading = false;
-            Notify(nameof(HasVersions), nameof(ShowEmpty), nameof(ShowList), nameof(CanRetry));
+            Notify(nameof(ShowEmpty), nameof(ShowList), nameof(CanRetry));
         }
     }
 
@@ -605,6 +647,9 @@ public sealed class DownloadViewModel : PageVmBase
     private void ApplyFilter()
     {
         var query = (SearchText ?? "").Trim();
+        // 常用版本快捷筛选命中的是具体版本号：只精确匹配该版本，避免 1.21.1 把 1.21.10 / 1.21.11 也带出来。
+        var exactOnly = _commonVersion.Length > 0
+                        && string.Equals(query, _commonVersion, StringComparison.OrdinalIgnoreCase);
         // 重建列表时 TwoWay 的 SelectedItem 绑定会先把选中项写成 null，所以要先记下再恢复，
         // 否则搜索框每敲一个字，右侧安装面板就整个被清空。
         var keep = _selectedVersion;
@@ -612,7 +657,14 @@ public sealed class DownloadViewModel : PageVmBase
         foreach (var row in _all)
         {
             if (!MatchFilter(row.Kind)) continue;
-            if (query.Length > 0 && !MatchesSearch(row, query)) continue;
+            if (exactOnly)
+            {
+                if (!string.Equals(row.Id, query, StringComparison.OrdinalIgnoreCase)) continue;
+            }
+            else if (query.Length > 0 && !MatchesSearch(row, query))
+            {
+                continue;
+            }
             Versions.Add(row);
         }
         if (keep is not null && Versions.Contains(keep))
@@ -623,7 +675,7 @@ public sealed class DownloadViewModel : PageVmBase
         {
             SelectedVersion = null;
         }
-        Notify(nameof(HasVersions), nameof(ShowEmpty), nameof(ShowList), nameof(ListSummary));
+        Notify(nameof(ShowEmpty), nameof(ShowList), nameof(ListSummary));
     }
 
     private bool MatchFilter(string kind)
@@ -846,7 +898,7 @@ public sealed class DownloadViewModel : PageVmBase
                 _store.Data.ActiveInstanceId = instance.Id;
                 ProgressPercent = 100;
                 ProgressStage = "安装完成";
-                ProgressDetail = $"{instance.Name} · {instance.Version} · {PageUi.LoaderLabel(instance.Loader)}";
+                ProgressDetail = PageUi.InstanceDisplayName(instance);
                 StatusText = $"「{instance.Name}」安装完成，已设为当前版本。";
                 if (string.Equals(LoaderKey, "fabric", StringComparison.OrdinalIgnoreCase))
                 {

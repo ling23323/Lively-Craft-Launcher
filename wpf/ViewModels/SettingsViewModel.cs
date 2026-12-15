@@ -54,7 +54,7 @@ public sealed class HelpLinkItem
     public string Text { get; init; } = "";
     /// <summary>外链地址；为空时按 <see cref="Action"/> 执行启动器内部操作。</summary>
     public string Url { get; init; } = "";
-    /// <summary>内部操作 id：logs-folder / view-logs / data-dir / game-dir / account-settings / join-settings。</summary>
+    /// <summary>内部操作 id：logs-folder / view-logs / data-dir / game-dir。</summary>
     public string Action { get; init; } = "";
     /// <summary>次要链接（原 GhostButton 观感：透明底、无边框）。</summary>
     public bool IsGhost { get; init; }
@@ -203,6 +203,24 @@ public sealed class SettingsViewModel : PageVmBase
         if (store.Settings.MemoryMb != memoryMb)
         {
             store.Settings.MemoryMb = memoryMb;
+            settingsDirty = true;
+        }
+        // 旧版主页把 Hero 拆成「当前版本」「启动游戏」两个开关：首次读取时合并为单一的「Hero 启动区」开关。
+        if (store.Settings.MigrateHomeHeroSwitch())
+        {
+            settingsDirty = true;
+        }
+        // 最近存档 / 最近服务器条数只接受 3 / 4 / 6 / 8：旧配置或手改 JSON 的越界值收敛到默认 4。
+        var homeSavesLimit = PickHomeRecentLimit(store.Settings.HomeRecentSavesLimit);
+        if (store.Settings.HomeRecentSavesLimit != homeSavesLimit)
+        {
+            store.Settings.HomeRecentSavesLimit = homeSavesLimit;
+            settingsDirty = true;
+        }
+        var homeServersLimit = PickHomeRecentLimit(store.Settings.HomeRecentServersLimit);
+        if (store.Settings.HomeRecentServersLimit != homeServersLimit)
+        {
+            store.Settings.HomeRecentServersLimit = homeServersLimit;
             settingsDirty = true;
         }
         if (settingsDirty) store.Save();
@@ -390,7 +408,7 @@ public sealed class SettingsViewModel : PageVmBase
     }
 
     // ---------- 分组 ----------
-    /// <summary>当前设置子页 key（launch / download / community / ...）。</summary>
+    /// <summary>当前设置子页 key（launch / download / appearance / data / help / about）。</summary>
     public string Sub => _sub;
 
     /// <summary>
@@ -401,7 +419,7 @@ public sealed class SettingsViewModel : PageVmBase
     {
         var normalized = string.IsNullOrWhiteSpace(sub) ? "launch" : sub;
         // 旧的 "community" 子页已合并进「下载」：未知/过期 key 一律回落到「启动」。
-        if (normalized is not ("launch" or "download" or "appearance" or "account" or "join" or "data" or "help" or "about")) normalized = "launch";
+        if (normalized is not ("launch" or "download" or "appearance" or "data" or "help" or "about")) normalized = "launch";
         if (string.Equals(_sub, normalized, StringComparison.Ordinal)) return;
         _sub = normalized;
         OnPropertyChanged(string.Empty);
@@ -414,8 +432,6 @@ public sealed class SettingsViewModel : PageVmBase
     public bool IsLaunch => _sub == "launch";
     public bool IsDownload => _sub == "download";
     public bool IsAppearance => _sub == "appearance";
-    public bool IsAccount => _sub == "account";
-    public bool IsJoin => _sub == "join";
     public bool IsData => _sub == "data";
     public bool IsHelp => _sub == "help";
     public bool IsAbout => _sub == "about";
@@ -425,8 +441,6 @@ public sealed class SettingsViewModel : PageVmBase
         "launch" => "启动设置",
         "download" => "下载设置",
         "appearance" => "外观",
-        "account" => "账户设置",
-        "join" => "联机设置",
         "data" => "数据",
         "help" => "帮助",
         "about" => "关于",
@@ -437,12 +451,10 @@ public sealed class SettingsViewModel : PageVmBase
     {
         "launch" => "内存、Java、启动行为与参数，离开本页时会询问是否保存。",
         "download" => "下载源、速度、网络、资源平台与模组更新。",
-        "appearance" => "外观预设、背景与面板、风格与主题、主页与动效。",
-        "account" => "登录相关配置。",
-        "join" => "联机方式与隧道说明。",
-        "data" => "游戏目录与启动器数据位置。",
+        "appearance" => "外观预设、背景与面板、风格与主题、主页与动效、侧栏与游戏页入口。",
+        "data" => "游戏目录、启动器数据，以及日志分析与清理。",
         "help" => "常见问题与使用指南。",
-        "about" => "版本与运行环境信息。",
+        "about" => "版本、运行环境、游玩统计与许可信息。",
         _ => "调整启动器行为。",
     };
 
@@ -461,7 +473,7 @@ public sealed class SettingsViewModel : PageVmBase
         AppServices.NotifySettingsChanged();
     }
 
-        // ---------- 「启动」页：未保存状态 / 离开时询问 ----------
+    // ---------- 「启动」页：未保存状态 / 离开时询问 ----------
 
     /// <summary>「启动」页是否有未保存的修改（离开确认与退出确认都据此显示）。</summary>
     public bool IsDirty
@@ -726,6 +738,8 @@ public sealed class SettingsViewModel : PageVmBase
     private static readonly string[] GameWindowSizeItems = { "默认", "1280x720", "1920x1080", "全屏" };
     private static readonly string[] JvmPresetItems = { "默认", "Aikar（性能优化）", "G1（低延迟）", "ZGC（大内存）", "兼容旧版" };
     private static readonly string[] AnimationSpeedItems = { "快", "正常", "慢" };
+    /// <summary>主页「最近存档 / 最近服务器」可选的显示条数。</summary>
+    private static readonly int[] HomeRecentLimitItems = { 3, 4, 6, 8 };
 
     public IReadOnlyList<string> VersionIsolationOptions => VersionIsolationItems;
     public IReadOnlyList<string> LauncherVisibilityOptions => LauncherVisibilityItems;
@@ -733,10 +747,14 @@ public sealed class SettingsViewModel : PageVmBase
     public IReadOnlyList<string> GameWindowSizeOptions => GameWindowSizeItems;
     public IReadOnlyList<string> JvmPresetOptions => JvmPresetItems;
     public IReadOnlyList<string> AnimationSpeedOptions => AnimationSpeedItems;
+    public IReadOnlyList<int> HomeRecentLimitOptions => HomeRecentLimitItems;
 
     /// <summary>把配置值收敛到下拉框选项内，避免旧配置 / 手改 JSON 让下拉框显示空白。</summary>
     private static string Pick(string? value, IReadOnlyList<string> options, string fallback)
         => !string.IsNullOrWhiteSpace(value) && options.Contains(value) ? value : fallback;
+
+    /// <summary>把主页最近内容条数收敛到 3 / 4 / 6 / 8，避免旧配置 / 手改 JSON 让下拉框空白或越界。</summary>
+    private static int PickHomeRecentLimit(int value) => HomeRecentLimitItems.Contains(value) ? value : 4;
 
     /// <summary>版本隔离：每个版本使用独立的 .minecraft 目录（全部隔离）或共用。</summary>
     public string VersionIsolation
@@ -1424,41 +1442,38 @@ public sealed class SettingsViewModel : PageVmBase
         }
     }
 
-    // ---------- 主页入口 ----------
-    /// <summary>主页游戏入口的显示开关（单人存档 / 服务器列表 / 联机 / 多开）。</summary>
+    // ---------- 侧栏 / 游戏页入口（不再属于主页设置） ----------
+    /// <summary>
+    /// 「游戏」分组里单人存档 / 服务器列表 / 联机入口的显示开关。
+    /// 字段名沿用旧名 ShowHome*（历史原因），实际控制的是游戏页入口，与主页模块无关。
+    /// </summary>
     public bool ShowHomeSaves
     {
         get => _store.Settings.ShowHomeSaves;
-        set => SetHomeEntry(value, v => _store.Settings.ShowHomeSaves = v, "单人存档", nameof(ShowHomeSaves));
+        set => SetGamePageEntry(value, v => _store.Settings.ShowHomeSaves = v, "单人存档", nameof(ShowHomeSaves));
     }
 
     public bool ShowHomeServers
     {
         get => _store.Settings.ShowHomeServers;
-        set => SetHomeEntry(value, v => _store.Settings.ShowHomeServers = v, "服务器列表", nameof(ShowHomeServers));
+        set => SetGamePageEntry(value, v => _store.Settings.ShowHomeServers = v, "服务器列表", nameof(ShowHomeServers));
     }
 
     public bool ShowHomeJoin
     {
         get => _store.Settings.ShowHomeJoin;
-        set => SetHomeEntry(value, v => _store.Settings.ShowHomeJoin = v, "联机", nameof(ShowHomeJoin));
+        set => SetGamePageEntry(value, v => _store.Settings.ShowHomeJoin = v, "联机", nameof(ShowHomeJoin));
     }
 
-    public bool ShowHomeMulti
-    {
-        get => _store.Settings.ShowHomeMulti;
-        set => SetHomeEntry(value, v => _store.Settings.ShowHomeMulti = v, "多开", nameof(ShowHomeMulti));
-    }
-
-    private void SetHomeEntry(bool value, Action<bool> setter, string label, string propertyName)
+    private void SetGamePageEntry(bool value, Action<bool> setter, string label, string propertyName)
     {
         setter(value);
         _store.Save();
-        StatusText = value ? $"主页已显示「{label}」入口。" : $"主页已隐藏「{label}」入口。";
+        StatusText = value ? $"侧栏游戏页已显示「{label}」入口。" : $"侧栏游戏页已隐藏「{label}」入口。";
         OnPropertyChanged(propertyName);
     }
 
-    // ---------- 主页布局（外观页「主页布局」卡片） ----------
+    // ---------- 主页布局（外观页「主页与动效」卡片） ----------
 
     /// <summary>主页问候语：显示为「问候语，账户名」；留空则主页不显示问候语（标题回退为「主页」）。</summary>
     public string HomeGreeting
@@ -1486,19 +1501,35 @@ public sealed class SettingsViewModel : PageVmBase
         }
     }
 
-    /// <summary>主页模块开关：关掉后主页不再渲染对应卡片。</summary>
-    public bool HomeShowCurrentInstance
+    /// <summary>Hero 启动区（当前版本信息 + 启动按钮）；关掉后整个 Hero 卡片不渲染。</summary>
+    public bool HomeShowHero
     {
-        get => _store.Settings.HomeShowCurrentInstance;
-        set => SetHomeModule(_store.Settings.HomeShowCurrentInstance, value,
-            v => _store.Settings.HomeShowCurrentInstance = v, "当前版本", nameof(HomeShowCurrentInstance));
+        get => _store.Settings.HomeShowHero;
+        set
+        {
+            if (_store.Settings.HomeShowHero == value) return;
+            _store.Settings.HomeShowHero = value;
+            // 旧版「当前版本」「启动游戏」两个开关同步跟随，保证旧配置 / 降级读取时不会出现两边不一致。
+            _store.Settings.HomeShowCurrentInstance = value;
+            _store.Settings.HomeShowLaunchCard = value;
+            Save(value ? "主页已显示「Hero 启动区」模块。" : "主页已隐藏「Hero 启动区」模块。");
+            Notify(nameof(HomeShowHero), nameof(HomeGreetingPreview));
+        }
+    }
+
+    /// <summary>统计条：总游玩时长 / 本周游玩 / 启动次数 / 已安装版本。</summary>
+    public bool HomeShowStats
+    {
+        get => _store.Settings.HomeShowStats;
+        set => SetHomeModule(_store.Settings.HomeShowStats, value,
+            v => _store.Settings.HomeShowStats = v, "统计条", nameof(HomeShowStats));
     }
 
     public bool HomeShowRecentSaves
     {
         get => _store.Settings.HomeShowRecentSaves;
         set => SetHomeModule(_store.Settings.HomeShowRecentSaves, value,
-            v => _store.Settings.HomeShowRecentSaves = v, "最近单人游戏", nameof(HomeShowRecentSaves));
+            v => _store.Settings.HomeShowRecentSaves = v, "最近存档", nameof(HomeShowRecentSaves));
     }
 
     public bool HomeShowRecentServers
@@ -1506,13 +1537,6 @@ public sealed class SettingsViewModel : PageVmBase
         get => _store.Settings.HomeShowRecentServers;
         set => SetHomeModule(_store.Settings.HomeShowRecentServers, value,
             v => _store.Settings.HomeShowRecentServers = v, "最近服务器", nameof(HomeShowRecentServers));
-    }
-
-    public bool HomeShowLaunchCard
-    {
-        get => _store.Settings.HomeShowLaunchCard;
-        set => SetHomeModule(_store.Settings.HomeShowLaunchCard, value,
-            v => _store.Settings.HomeShowLaunchCard = v, "启动游戏", nameof(HomeShowLaunchCard));
     }
 
     public bool HomeShowRecentInstances
@@ -1530,49 +1554,72 @@ public sealed class SettingsViewModel : PageVmBase
         Notify(propertyName, nameof(HomeGreetingPreview));
     }
 
-    /// <summary>「恢复默认布局」：问候语、布局与全部模块开关回到默认值。</summary>
+    /// <summary>「最近打开的单人游戏」卡片最多显示条数（3 / 4 / 6 / 8）。</summary>
+    public int HomeRecentSavesLimit
+    {
+        get => PickHomeRecentLimit(_store.Settings.HomeRecentSavesLimit);
+        set
+        {
+            // 下拉框初始化等时刻可能推来不在选项内的值：直接忽略，避免把已保存条数重置成默认值。
+            if (!HomeRecentLimitItems.Contains(value)) return;
+            if (_store.Settings.HomeRecentSavesLimit == value) return;
+            _store.Settings.HomeRecentSavesLimit = value;
+            Save($"最近存档最多显示 {value} 条。");
+            Notify(nameof(HomeRecentSavesLimit));
+        }
+    }
+
+    /// <summary>「最近服务器」卡片最多显示条数（3 / 4 / 6 / 8）。</summary>
+    public int HomeRecentServersLimit
+    {
+        get => PickHomeRecentLimit(_store.Settings.HomeRecentServersLimit);
+        set
+        {
+            // 下拉框初始化等时刻可能推来不在选项内的值：直接忽略，避免把已保存条数重置成默认值。
+            if (!HomeRecentLimitItems.Contains(value)) return;
+            if (_store.Settings.HomeRecentServersLimit == value) return;
+            _store.Settings.HomeRecentServersLimit = value;
+            Save($"最近服务器最多显示 {value} 条。");
+            Notify(nameof(HomeRecentServersLimit));
+        }
+    }
+
+    /// <summary>「恢复默认主页」：问候语、Hero 启动区、全部模块开关与最近内容条数回到默认值。</summary>
     public void ResetHomeLayout()
     {
         var settings = _store.Settings;
         settings.HomeGreeting = "你好";
-        settings.HomeShowCurrentInstance = true;
+        settings.HomeShowHero = true;
+        settings.HomeShowStats = true;
         settings.HomeShowRecentSaves = true;
         settings.HomeShowRecentServers = true;
-        settings.HomeShowLaunchCard = true;
         settings.HomeShowRecentInstances = true;
+        settings.HomeRecentSavesLimit = 4;
+        settings.HomeRecentServersLimit = 4;
+        // 旧版 Hero 开关一并恢复默认，保证旧配置 / 降级场景不会残留关闭状态。
+        settings.HomeShowCurrentInstance = true;
+        settings.HomeShowLaunchCard = true;
+        settings.HomeHeroMigrated = true;
         Save("主页布局已恢复默认。");
         Notify(
-            nameof(HomeGreeting), nameof(HomeGreetingPreview), nameof(HomeShowCurrentInstance),
-            nameof(HomeShowRecentSaves), nameof(HomeShowRecentServers), nameof(HomeShowLaunchCard),
-            nameof(HomeShowRecentInstances));
+            nameof(HomeGreeting), nameof(HomeGreetingPreview), nameof(HomeShowHero), nameof(HomeShowStats),
+            nameof(HomeShowRecentSaves), nameof(HomeShowRecentServers), nameof(HomeShowRecentInstances),
+            nameof(HomeRecentSavesLimit), nameof(HomeRecentServersLimit));
     }
 
     // ---------- 功能隐藏 ----------
     /// <summary>
-    /// 隐藏侧栏导航里的「版本」入口。导航在 ShellViewModel 构造时生成，
-    /// 因此改动需要重启启动器（或重新打开主窗口）后才会反映到侧栏导航。
+    /// 隐藏侧栏导航里的「游戏」入口（字段名沿用旧名 HideNavInstances）。
+    /// 导航在 ShellViewModel 构造时生成，因此改动需要重启启动器后才会反映到侧栏导航。
     /// </summary>
-    public bool HideNavHome
-    {
-        get => _store.Settings.HideNavHome;
-        set => SetNavHidden(value, () => _store.Settings.HideNavHome,
-            v => _store.Settings.HideNavHome = v, "主页", nameof(HideNavHome));
-    }
-
-    public bool HideNavJoin
-    {
-        get => _store.Settings.HideNavJoin;
-        set => SetNavHidden(value, () => _store.Settings.HideNavJoin,
-            v => _store.Settings.HideNavJoin = v, "联机", nameof(HideNavJoin));
-    }
-
-        public bool HideNavInstances
+    public bool HideNavInstances
     {
         get => _store.Settings.HideNavInstances;
         set => SetNavHidden(value, () => _store.Settings.HideNavInstances,
-            v => _store.Settings.HideNavInstances = v, "版本", nameof(HideNavInstances));
+            v => _store.Settings.HideNavInstances = v, "游戏", nameof(HideNavInstances));
     }
 
+    /// <summary>隐藏侧栏导航里的「下载」入口。</summary>
     public bool HideNavDownload
     {
         get => _store.Settings.HideNavDownload;
@@ -1580,6 +1627,7 @@ public sealed class SettingsViewModel : PageVmBase
             v => _store.Settings.HideNavDownload = v, "下载", nameof(HideNavDownload));
     }
 
+    /// <summary>隐藏侧栏导航里的「账户」入口。</summary>
     public bool HideNavAccounts
     {
         get => _store.Settings.HideNavAccounts;
@@ -1593,8 +1641,8 @@ public sealed class SettingsViewModel : PageVmBase
         setter(value);
         _store.Save();
         StatusText = value
-            ? $"已隐藏顶部「{label}」入口，重启启动器后生效。"
-            : $"已显示顶部「{label}」入口，重启启动器后生效。";
+            ? $"已隐藏侧栏「{label}」入口，重启启动器后生效。"
+            : $"已显示侧栏「{label}」入口，重启启动器后生效。";
         OnPropertyChanged(propertyName);
     }
 
@@ -2510,8 +2558,6 @@ public sealed class SettingsViewModel : PageVmBase
             },
             Links = new[]
             {
-                // 账户设置分区已从设置侧栏移到帮助页，卡片里保留一个直达入口。
-                new HelpLinkItem { Text = "打开账户设置", Action = "account-settings" },
                 new HelpLinkItem
                 {
                     Text = "Minecraft Wiki · 微软账户",
@@ -2552,8 +2598,6 @@ public sealed class SettingsViewModel : PageVmBase
             },
             Links = new[]
             {
-                // 联机设置分区已从设置侧栏移到帮助页，卡片里保留一个直达入口。
-                new HelpLinkItem { Text = "打开联机设置", Action = "join-settings" },
                 new HelpLinkItem { Text = "Minecraft Wiki · 服务器", Url = "https://minecraft.wiki/w/Server" },
             },
             Keywords = "联机 服务器 frp voxlink 陶瓦 隧道 端口 直连",
@@ -2579,6 +2623,7 @@ public sealed class SettingsViewModel : PageVmBase
     // ---------- 关于 ----------
     public string AppName => "Lively Craft Launcher";
 
+    /// <summary>品牌标语：显示在关于页品牌 Hero 的名称下方。</summary>
     public string AppVersion
     {
         get
@@ -2592,8 +2637,7 @@ public sealed class SettingsViewModel : PageVmBase
 
     public string OsText => Environment.OSVersion.VersionString;
 
-    public string AboutSummary =>
-        "一个轻快的 Minecraft 启动器：版本安装、版本管理、服务器直连与 Modrinth 资源下载。";
+    public string AboutSummary => "一个轻快的 Minecraft 启动器。";
 
     // ---------- 关于：游玩统计 ----------
     // 数据来自 Store.Stats（LauncherService 在游戏退出时累计）；切换设置分区时

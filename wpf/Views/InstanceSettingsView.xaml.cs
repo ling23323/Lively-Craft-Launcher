@@ -13,19 +13,19 @@ using ModUpdate = LivelyCraft.Services.ModrinthClient.ModUpdate;
 namespace LivelyCraft.Views;
 
 /// <summary>
-/// 「版本设置」页面：替代原来的版本设置弹窗，改成页面内的
-/// 左侧菜单（概览 / 设置 / 修改 / Mod 管理 / 资源包 / 截图 / 投影 / 导出）+ 右侧内容，参考 HMCL 的版本设置布局。
+/// 「版本设置」页面：左侧菜单（概览 / 修改版本 / Mod 管理 / 资源包 / 光影 / 截图 / 投影 / 导出）+ 右侧内容，参考 HMCL 的版本设置布局。
+/// 名称 / 描述 / 图标 / 收藏在「概览」的「个性化」卡片里编辑。
 /// 数据上下文复用版本页的 <see cref="InstancesViewModel"/>：内存 / Java / 参数 / 版本隔离、
 /// 模组列表、检查修复直接调它的方法，页面只负责布局、图标与基础信息（名称 / 描述 / 收藏）的保存。
-/// 「资源包」「截图」「投影」三个分区只看本地目录，不依赖 ViewModel。
+/// 「资源包」「光影」「截图」「投影」分区直接读写本地目录，不依赖 ViewModel。
 /// </summary>
 public partial class InstanceSettingsView : UserControl
 {
     private const string SectionOverview = "overview";
     private const string SectionSettings = "settings";
-    private const string SectionModify = "modify";
     private const string SectionMods = "mods";
     private const string SectionResourcePacks = "resourcepacks";
+    private const string SectionShaders = "shaders";
     private const string SectionScreenshots = "screenshots";
     private const string SectionSchematics = "schematics";
     private const string SectionExport = "export";
@@ -48,7 +48,19 @@ public partial class InstanceSettingsView : UserControl
     /// <summary>资源包扫描批次号：切换版本 / 连续刷新时丢弃迟到的扫描结果。</summary>
     private int _resourcePackScanVersion;
 
-    /// <summary>「设置」分区的加载器 chips：与「下载 → 原版」同一套六项，选中态由本页维护。</summary>
+    /// <summary>「光影」分区列表：本页自己扫描 shaderpacks，不经过 ViewModel。</summary>
+    private readonly ObservableCollection<ShaderPackItem> _shaders = new();
+
+    /// <summary>光影扫描批次号：切换版本 / 连续刷新时丢弃迟到的扫描结果。</summary>
+    private int _shaderScanVersion;
+
+    /// <summary>正在安装光影前置的版本 id；空串表示没有安装任务。同一时间只允许一个安装任务，避免并发写 mods。</summary>
+    private string _shaderPrereqInstallingInstanceId = "";
+
+    /// <summary>安装光影前置期间切到别的版本时，在另一个版本的卡片上提示稍候。</summary>
+    private const string ShaderPrereqOtherInstallHint = "正在为另一个版本安装光影前置，完成后本版本的安装按钮会自动恢复可用。";
+
+    /// <summary>「修改版本」分区的加载器 chips：与「下载 → 原版」同一套六项，选中态由本页维护。</summary>
     private readonly List<InstanceLoaderChip> _instanceLoaderOptions = new()
     {
         new InstanceLoaderChip { Key = "vanilla", Label = "原版" },
@@ -97,16 +109,17 @@ public partial class InstanceSettingsView : UserControl
         ScreenshotRecentList.ItemsSource = _screenshotRecent;
         SchematicList.ItemsSource = _schematics;
 
-        // 「设置」分区的加载器 chips / 版本下拉与「资源包」列表同样由本页直接维护，不放进 ViewModel。
+        // 「修改版本」分区的加载器 chips / 版本下拉与「资源包」「光影」列表同样由本页直接维护，不放进 ViewModel。
         InstanceLoaderChips.ItemsSource = _instanceLoaderOptions;
         InstanceLoaderVersionCombo.ItemsSource = _instanceLoaderVersions;
         ResourcePackList.ItemsSource = _resourcePacks;
+        ShaderList.ItemsSource = _shaders;
 
         // 这个页面只关心 mods 目录（内容目录固定为模组）。
         _vm.SetContentFolder("mods");
         _vm.ShowStatus("");
 
-        // QA / 截图辅助：LCL_INSTANCE_SECTION=content 可直接打开「内容」等分区（默认停在概览）。
+        // QA / 截图辅助：LCL_INSTANCE_SECTION=settings 可直接打开「修改版本」等分区（默认停在概览；旧的 modify 会回退到概览）。
         var startSection = Environment.GetEnvironmentVariable("LCL_INSTANCE_SECTION");
         if (!string.IsNullOrWhiteSpace(startSection)) _section = startSection.Trim();
 
@@ -140,7 +153,7 @@ public partial class InstanceSettingsView : UserControl
 
     /* ==================== 绑定 ==================== */
 
-    /// <summary>重新把活动版本绑定到页头、概览、修改表单与模组列表。</summary>
+    /// <summary>重新把活动版本绑定到页头、概览（含个性化表单）与模组列表。</summary>
     private void BindActiveInstance()
     {
         _instance = _store.ActiveInstance;
@@ -149,6 +162,8 @@ public partial class InstanceSettingsView : UserControl
         ResetModUpdates();
         // 资源包列表同理：先清空，避免切换版本时短暂显示上一个版本的文件。
         ClearResourcePacks();
+        // 光影列表与更新面板同理：切换版本后旧文件与旧更新结果都不再适用。
+        ClearShaders();
 
         var hasInstance = _instance is not null;
         BodyRoot.Visibility = hasInstance ? Visibility.Visible : Visibility.Collapsed;
@@ -174,6 +189,9 @@ public partial class InstanceSettingsView : UserControl
             row = _vm.Instances.FirstOrDefault(item => item.Id == instance.Id);
         }
         if (row is not null && !ReferenceEquals(_vm.Selected, row)) _vm.Selected = row;
+        // 即使选中的还是同一行，也重新把实例上的加载器 / 内存 / 参数同步到编辑字段，
+        // 避免离开「修改版本」时用旧值（例如默认的 vanilla）覆盖刚保存的配置。
+        _vm.SyncInstanceSettings();
 
         HeaderNameText.Text = string.IsNullOrWhiteSpace(instance.Name) ? "未命名版本" : instance.Name;
         HeaderMetaText.Text = HeaderMetaTextOf(instance);
@@ -185,6 +203,8 @@ public partial class InstanceSettingsView : UserControl
         BindModpackUpdate(instance);
         BindBasicInfo(instance);
         UpdateModsState();
+        // 光影前置状态跟着版本走：每次绑定 / 刷新都用磁盘上的最新 mods 重新检测。
+        RefreshShaderPrerequisite();
     }
 
     /* ==================== 整合包更新 ==================== */
@@ -302,10 +322,7 @@ public partial class InstanceSettingsView : UserControl
         OverviewModCountText.Text = $"{_vm.Mods.Count} 个";
         OverviewSizeText.Text = "计算中…";
         _ = UpdateInstanceSizeAsync(instance, dir);
-        OverviewFavoriteText.Text = instance.Favorite ? "已收藏" : "未收藏";
-        OverviewDescriptionText.Text = string.IsNullOrWhiteSpace(instance.Description)
-            ? "还没有填写描述。可以在「修改」里补充这个版本的用途、整合包来源等信息。"
-            : instance.Description.Trim();
+        // 描述与是否收藏已由概览里的「个性化」卡片直接编辑（见 BindBasicInfo），这里不再重复显示只读文案。
     }
 
     private async Task UpdateInstanceSizeAsync(Instance instance, string dir)
@@ -337,7 +354,7 @@ public partial class InstanceSettingsView : UserControl
         FavoriteSwitch.IsChecked = instance.Favorite;
     }
 
-    /// <summary>只刷新两处图标与提示，避免覆盖「修改」里还没保存的名称 / 描述输入。</summary>
+    /// <summary>只刷新两处图标与提示，避免覆盖概览里还没保存的名称 / 描述输入。</summary>
     private void RefreshIconVisuals()
     {
         // 与「版本」页完全同一套内置图标（按错误状态 / 加载器选择），两处预览共用一份。
@@ -475,39 +492,44 @@ public partial class InstanceSettingsView : UserControl
         var target = key switch
         {
             SectionSettings => SectionSettings,
-            SectionModify => SectionModify,
             SectionMods => SectionMods,
             SectionResourcePacks => SectionResourcePacks,
+            SectionShaders => SectionShaders,
             SectionScreenshots => SectionScreenshots,
             SectionSchematics => SectionSchematics,
             SectionExport => SectionExport,
+            // 原「修改」分区已并入「概览」：旧的 modify / 未知分区 key 一律回退到概览。
             _ => SectionOverview,
         };
         _section = target;
 
         OverviewPanel.Visibility = target == SectionOverview ? Visibility.Visible : Visibility.Collapsed;
         SettingsPanel.Visibility = target == SectionSettings ? Visibility.Visible : Visibility.Collapsed;
-        ModifyPanel.Visibility = target == SectionModify ? Visibility.Visible : Visibility.Collapsed;
         ModsPanel.Visibility = target == SectionMods ? Visibility.Visible : Visibility.Collapsed;
         ResourcePacksPanel.Visibility = target == SectionResourcePacks ? Visibility.Visible : Visibility.Collapsed;
+        ShadersPanel.Visibility = target == SectionShaders ? Visibility.Visible : Visibility.Collapsed;
         ScreenshotsPanel.Visibility = target == SectionScreenshots ? Visibility.Visible : Visibility.Collapsed;
         SchematicsPanel.Visibility = target == SectionSchematics ? Visibility.Visible : Visibility.Collapsed;
         ExportPanel.Visibility = target == SectionExport ? Visibility.Visible : Visibility.Collapsed;
 
         NavOverview.IsChecked = target == SectionOverview;
         NavSettings.IsChecked = target == SectionSettings;
-        NavModify.IsChecked = target == SectionModify;
         NavMods.IsChecked = target == SectionMods;
         NavResourcePacks.IsChecked = target == SectionResourcePacks;
+        NavShaders.IsChecked = target == SectionShaders;
         NavScreenshots.IsChecked = target == SectionScreenshots;
         NavSchematics.IsChecked = target == SectionSchematics;
         NavExport.IsChecked = target == SectionExport;
 
         if (_instance is not null)
         {
-            if (target == SectionOverview) BindOverview(_instance);
-            if (target == SectionModify) BindBasicInfo(_instance);
-            // 进入「设置」：对齐加载器 chips，并按当前游戏版本拉取可下载的加载器版本。
+            // 进入「概览」：刷新概览信息，并把合并进来的个性化字段（名称 / 描述 / 收藏）对齐到当前实例。
+            if (target == SectionOverview)
+            {
+                BindOverview(_instance);
+                BindBasicInfo(_instance);
+            }
+            // 进入「修改版本」：对齐加载器 chips，并按当前游戏版本拉取可下载的加载器版本。
             if (target == SectionSettings) SyncLoaderUi(_instance);
         }
         if (target == SectionMods)
@@ -517,6 +539,12 @@ public partial class InstanceSettingsView : UserControl
         }
         // 资源包只读本地目录：扫描放后台线程，不阻塞切页动画。
         if (target == SectionResourcePacks) _ = RefreshResourcePacksAsync();
+        // 光影同样扫描本地 shaderpacks；更新检测与资源包共用同一套逻辑。前置状态顺带重新检测（可能刚在 Mod 管理里改过 jar）。
+        if (target == SectionShaders)
+        {
+            RefreshShaderPrerequisite();
+            _ = RefreshShadersAsync();
+        }
         // 截图 / 投影都扫磁盘，失败只提示并记日志，不让切页抛异常。
         if (target == SectionScreenshots) RefreshScreenshots();
         if (target == SectionSchematics) RefreshSchematics();
@@ -531,7 +559,7 @@ public partial class InstanceSettingsView : UserControl
     private void Section_Click(object sender, RoutedEventArgs e)
     {
         if (sender is not FrameworkElement { Tag: string key }) return;
-        // 自动保存：离开当前分区前先把「设置 / 修改」里没保存的改动写回（替代原来的保存按钮）。
+        // 自动保存：离开当前分区前先把「修改版本 / 概览（个性化）」里没保存的改动写回（替代原来的保存按钮）。
         AutoSaveCurrentSection();
         ApplySection(key, scrollToTop: true);
     }
@@ -567,7 +595,8 @@ public partial class InstanceSettingsView : UserControl
     private void Window_Closing(object? sender, CancelEventArgs e) => AutoSaveCurrentSection();
 
     /// <summary>
-    /// 自动保存当前分区：只有「设置」「修改」两个分区有可编辑字段。
+    /// 自动保存当前分区：可编辑字段分布在「修改版本」（内存 / Java / 加载器 / 参数）
+    /// 与「概览」（合并进来的名称 / 描述 / 收藏）两个分区。
     /// 切分区 / 页面卸载 / 窗口关闭 / F5 刷新都走这里，保证离开时不会丢改动；
     /// 页面未加载（构造 / 绑定阶段）时直接返回，绝不写盘。
     /// </summary>
@@ -575,7 +604,7 @@ public partial class InstanceSettingsView : UserControl
     {
         if (!_pageLoaded || _instance is null) return;
         if (_section == SectionSettings) AutoSaveInstanceSettings();
-        else if (_section == SectionModify) AutoSaveBasicInfo();
+        else if (_section == SectionOverview) AutoSaveBasicInfo();
     }
 
     private void Back_Click(object sender, RoutedEventArgs e)
@@ -599,7 +628,7 @@ public partial class InstanceSettingsView : UserControl
         PageUi.OpenFolder(dir);
     }
 
-    /* ==================== 设置 ==================== */
+    /* ==================== 修改版本 ==================== */
 
     private void BrowseJava_Click(object sender, RoutedEventArgs e)
     {
@@ -635,7 +664,7 @@ public partial class InstanceSettingsView : UserControl
     }
 
     /// <summary>
-    /// 进入「设置」分区 / 切换版本时对齐加载器界面：chips 选中态、加载器版本下拉的显示与候选列表。
+    /// 进入「修改版本」分区 / 切换版本时对齐加载器界面：chips 选中态、加载器版本下拉的显示与候选列表。
     /// 加载器版本按实例的游戏版本向官方元数据查询（复用 <see cref="LoaderVersionService"/>）。
     /// </summary>
     private void SyncLoaderUi(Instance? instance)
@@ -712,7 +741,7 @@ public partial class InstanceSettingsView : UserControl
         SyncLoaderOptions(key);
         UpdateLoaderVersionUi(_instance, key);
 
-        _vm.ShowStatus($"已选择 {InstanceRow.LoaderText(key)}：离开本分区或点「应用并补全版本文件」后会写入设置并补全版本文件。");
+        _vm.ShowStatus($"已选择 {InstanceRow.LoaderText(key)}：离开本分区或点「应用」后会写入设置并补全版本文件。");
     }
 
     /// <summary>
@@ -887,7 +916,7 @@ public partial class InstanceSettingsView : UserControl
         ApplyStatusBadge(_instance);
         RefreshIconVisuals();
         BindOverview(_instance);
-        // 「设置」分区正显示时，同步下拉里安装器自动写入的加载器版本（不清空已拉取的候选列表）。
+        // 「修改版本」分区正显示时，同步下拉里安装器自动写入的加载器版本（不清空已拉取的候选列表）。
         if (_section == SectionSettings && RequiresLoaderVersionPicker(NormalizeLoader(_instance.Loader)))
         {
             SyncLoaderVersionSelection();
@@ -914,7 +943,7 @@ public partial class InstanceSettingsView : UserControl
     }
 
     /// <summary>
-    /// 自动保存「设置」分区（内存 / Java / 加载器 / JVM 与游戏参数）。
+    /// 自动保存「修改版本」分区（内存 / Java / 加载器 / JVM 与游戏参数）。
     /// 没有实际改动时直接返回，避免切分区 / 关窗口时反复写盘、刷状态提示。
     /// 加载器 / 加载器版本有变化时，保存后按新加载器补全版本文件（只改字段会让实例无法启动）。
     /// </summary>
@@ -965,7 +994,7 @@ public partial class InstanceSettingsView : UserControl
         }
     }
 
-    /// <summary>「设置」分区是否有未保存的改动（只看界面上可编辑的字段）。</summary>
+    /// <summary>「修改版本」分区是否有未保存的改动（只看界面上可编辑的字段）。</summary>
     private bool HasPendingInstanceSettings()
     {
         var instance = _instance;
@@ -994,16 +1023,7 @@ public partial class InstanceSettingsView : UserControl
                    StringComparison.Ordinal);
     }
 
-    private void ResetInstanceSettings_Click(object sender, RoutedEventArgs e)
-    {
-        if (_instance is null) return;
-        _vm.ResetInstanceSettings();
-        _vm.Selected?.Refresh();
-        if (_instance is not null) BindOverview(_instance);
-        AppServices.NotifySettingsChanged();
-    }
-
-    /* ==================== 修改（名称 / 描述 / 图标 / 收藏） ==================== */
+    /* ==================== 个性化（名称 / 描述 / 图标 / 收藏；已合并进概览） ==================== */
 
     /// <summary>
     /// 选择图片作为版本图标：复制到版本目录下的 icon.png，再把 Instance.IconPath 指向副本，
@@ -1055,8 +1075,8 @@ public partial class InstanceSettingsView : UserControl
     }
 
     /// <summary>
-    /// 自动保存「修改」分区（名称 / 描述 / 收藏）：切换分区或离开本页时调用。
-    /// 名称不合法（为空 / 含非法字符 / 重名）时只在分区里显示错误，不写盘；重命名只改显示名，不移动版本目录。
+    /// 自动保存概览里的个性化字段（名称 / 描述 / 收藏）：切换分区或离开本页时调用。
+    /// 名称不合法（为空 / 含非法字符 / 重名）时只在概览里显示错误，不写盘；重命名只改显示名，不移动版本目录。
     /// </summary>
     private void AutoSaveBasicInfo()
     {
@@ -1101,7 +1121,7 @@ public partial class InstanceSettingsView : UserControl
         }
     }
 
-    /// <summary>「修改」分区是否有未保存的改动（名称 / 描述 / 收藏）。</summary>
+    /// <summary>概览里的个性化字段是否有未保存的改动（名称 / 描述 / 收藏）。</summary>
     private bool HasPendingBasicInfo()
     {
         var instance = _instance;
@@ -1228,17 +1248,31 @@ public partial class InstanceSettingsView : UserControl
         }
     }
 
-    private void CheckConflicts_Click(object sender, RoutedEventArgs e)
+    private async void CheckConflicts_Click(object sender, RoutedEventArgs e)
     {
         var instance = _store.ActiveInstance;
         if (instance is null) return;
-        var issues = ModScanner.Scan(_store, instance);
+        // 大整合包要逐个打开 jar（含嵌套 jar），放到后台线程避免卡住界面。
+        var button = sender as Button;
+        if (button is not null) button.IsEnabled = false;
+        List<ModIssue> issues;
+        try
+        {
+            issues = await Task.Run(() => ModScanner.Scan(_store, instance));
+        }
+        finally
+        {
+            if (button is not null) button.IsEnabled = true;
+        }
         if (issues.Count == 0)
         {
             MessageDialog.Show(Window.GetWindow(this), "检测冲突", "没有发现明显的模组冲突或缺失前置。");
             return;
         }
-        new ConflictWindow(instance.Name, issues) { Owner = Window.GetWindow(this) }.ShowDialog();
+        new ConflictWindow(instance.Name, issues, BackupService.InstanceDir(_store, instance))
+        {
+            Owner = Window.GetWindow(this)
+        }.ShowDialog();
     }
 
     private void RefreshMods_Click(object sender, RoutedEventArgs e)
@@ -1255,24 +1289,12 @@ public partial class InstanceSettingsView : UserControl
         _vm.ModFilterText = ModFilterBox.Text;
     }
 
-    /// <summary>「全选」：按钮 Tag=true，只勾选当前过滤结果里可见的模组。</summary>
-    private void SelectAllMods_Click(object sender, RoutedEventArgs e) => SelectVisibleMods(sender);
-
-    /// <summary>「全不选」：按钮 Tag=false，只取消勾选当前过滤结果里可见的模组。</summary>
-    private void SelectNoneMods_Click(object sender, RoutedEventArgs e) => SelectVisibleMods(sender);
-
-    /// <summary>从按钮 Tag（true / false）决定勾选还是取消勾选，避免两个处理器写重复逻辑。</summary>
-    private void SelectVisibleMods(object sender)
+    /// <summary>「全选 / 全不选」：当前筛选结果已全部勾选时取消，否则全选可见项。</summary>
+    private void ToggleSelectAllMods_Click(object sender, RoutedEventArgs e)
     {
-        if (sender is not FrameworkElement element) return;
-        // Tag 在 XAML 里写的是字符串 "true" / "false"；若被解析成 bool 也能正确识别
-        var selected = element.Tag switch
-        {
-            bool flag => flag,
-            string text => bool.TryParse(text, out var parsed) && parsed,
-            _ => false,
-        };
-        _vm.SelectAllMods(selected);
+        var visible = _vm.Mods.Where(row => row.Visible).ToList();
+        var allSelected = visible.Count > 0 && visible.All(row => row.IsSelected);
+        _vm.SelectAllMods(!allSelected);
     }
 
     /// <summary>批量操作前检查有没有勾选；没有就写状态提示，避免点下去毫无反馈。</summary>
@@ -1283,17 +1305,16 @@ public partial class InstanceSettingsView : UserControl
         return false;
     }
 
-    private void BatchEnableMods_Click(object sender, RoutedEventArgs e)
+    /// <summary>
+    /// 「启用 / 禁用」合并操作：勾选里只要存在禁用模组就优先全部启用；
+    /// 仅当勾选的全部已启用时才批量禁用（不删除文件）。
+    /// </summary>
+    private void ToggleSelectedMods_Click(object sender, RoutedEventArgs e)
     {
         if (!EnsureModsSelected()) return;
-        _vm.EnableSelectedMods();
-        UpdateModsState();
-    }
-
-    private void BatchDisableMods_Click(object sender, RoutedEventArgs e)
-    {
-        if (!EnsureModsSelected()) return;
-        _vm.DisableSelectedMods();
+        var selected = _vm.Mods.Where(row => row.IsSelected).ToList();
+        if (selected.Any(row => !row.Enabled)) _vm.EnableSelectedMods();
+        else _vm.DisableSelectedMods();
         UpdateModsState();
     }
 
@@ -1301,7 +1322,7 @@ public partial class InstanceSettingsView : UserControl
     {
         if (!EnsureModsSelected()) return;
         var count = _vm.Mods.Count(row => row.IsSelected);
-        if (!MessageDialog.Confirm(Window.GetWindow(this), "批量删除模组",
+        if (!MessageDialog.Confirm(Window.GetWindow(this), "删除模组",
                 $"确定删除选中的 {count} 个模组文件吗？此操作不可恢复。", "删除", "取消")) return;
         _vm.DeleteSelectedMods();
         UpdateModsState();
@@ -1542,7 +1563,7 @@ public partial class InstanceSettingsView : UserControl
         ModUpdatesList.IsEnabled = !busy;
     }
 
-    /* ==================== 资源包（只看本地目录，不改 options.txt 的启用列表） ==================== */
+    /* ==================== 资源包（本地列表 + options.txt 启用项 + Modrinth 更新检测） ==================== */
 
     /// <summary>当前版本的 resourcepacks 目录。</summary>
     private string ResourcePacksDir(Instance instance)
@@ -1554,6 +1575,8 @@ public partial class InstanceSettingsView : UserControl
         // 批次号 +1：让还在后台跑的扫描结果作废，不会写进新版本的列表。
         _resourcePackScanVersion++;
         _resourcePacks.Clear();
+        // 上一个版本检查出的更新结果同样作废，避免把旧条目显示 / 更新到新版本上。
+        ResetResourcePackUpdates();
         ResourcePackEmpty.Visibility = Visibility.Collapsed;
         ResourcePackStatus.Text = string.Empty;
     }
@@ -1577,13 +1600,21 @@ public partial class InstanceSettingsView : UserControl
         var scanVersion = ++_resourcePackScanVersion;
         ResourcePackStatus.Text = "正在读取资源包目录…";
         var (items, dirExists, error) = await Task.Run(() => ScanResourcePacks(dir));
+        var optionsPath = ResourcePackOptionsService.ResolveOptionsFile(_store, instance);
+        var (enabledPacks, optionsError) = await Task.Run(() => ResourcePackOptionsService.ReadEnabled(optionsPath));
 
         // 等待期间切换了版本 / 又刷新了一次：这一批结果已经过时，直接丢弃。
         if (scanVersion != _resourcePackScanVersion) return;
         if (_instance is null || !string.Equals(_instance.Id, instance.Id, StringComparison.Ordinal)) return;
 
         _resourcePacks.Clear();
-        foreach (var item in items) _resourcePacks.Add(item);
+        foreach (var item in items)
+        {
+            item.IsEnabled = enabledPacks.Contains(item.FileName);
+            _resourcePacks.Add(item);
+        }
+        // 旧文件已经被删除 / 改名的更新条目顺手移除，避免列表里留下点「更新」才报错的项。
+        PruneResourcePackUpdates();
 
         var files = items.Count(item => !item.IsFolder);
         var folders = items.Count - files;
@@ -1602,8 +1633,13 @@ public partial class InstanceSettingsView : UserControl
         }
         else
         {
-            ResourcePackStatus.Text = $"共 {items.Count} 项（{files} 个 .zip / {folders} 个文件夹）· 合计 {FormatSize(totalBytes)}"
+            var enabledCount = items.Count(item => item.IsEnabled);
+            ResourcePackStatus.Text = $"共 {items.Count} 项（{files} 个 .zip / {folders} 个文件夹）· 合计 {FormatSize(totalBytes)} · 已启用 {enabledCount} 个"
                 + (manual ? " · 已刷新" : "");
+        }
+        if (!string.IsNullOrWhiteSpace(optionsError))
+        {
+            ResourcePackStatus.Text += " · " + optionsError;
         }
         ResourcePackEmpty.Visibility = items.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
     }
@@ -1685,7 +1721,12 @@ public partial class InstanceSettingsView : UserControl
         ResourcePackStatus.Text = "已打开资源包目录：" + dir;
     }
 
-    private void RefreshResourcePacks_Click(object sender, RoutedEventArgs e) => _ = RefreshResourcePacksAsync(manual: true);
+    private void RefreshResourcePacks_Click(object sender, RoutedEventArgs e)
+    {
+        // 更新进行中不重复扫描：否则可能把「已删旧文件 / 正在写新文件」的中间状态刷进列表。
+        if (_resourcePackUpdateBusy) return;
+        _ = RefreshResourcePacksAsync(manual: true);
+    }
 
     /// <summary>列表里「打开文件夹」：文件打开所在目录，文件夹直接打开自身。</summary>
     private void OpenResourcePackFolder_Click(object sender, RoutedEventArgs e)
@@ -1694,6 +1735,26 @@ public partial class InstanceSettingsView : UserControl
         var dir = item.IsFolder ? item.FullPath : Path.GetDirectoryName(item.FullPath);
         PageUi.OpenFolder(dir);
         ResourcePackStatus.Text = "已打开：" + (string.IsNullOrWhiteSpace(dir) ? item.FullPath : dir);
+    }
+
+    /// <summary>启用 / 禁用资源包：写入 options.txt 的 resourcePacks 列表，随后刷新列表状态。</summary>
+    private async void ToggleResourcePack_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not FrameworkElement { Tag: ResourcePackItem item }) return;
+        if (_instance is null) return;
+        var instance = _instance;
+        var optionsPath = ResourcePackOptionsService.ResolveOptionsFile(_store, instance);
+        var enable = !item.IsEnabled;
+        var (ok, error) = await Task.Run(() => ResourcePackOptionsService.SetEnabled(optionsPath, item.FileName, enable));
+        if (!ok)
+        {
+            ResourcePackStatus.Text = "写入 options.txt 失败：" + error;
+            return;
+        }
+        await RefreshResourcePacksAsync();
+        ResourcePackStatus.Text = enable
+            ? $"已启用资源包「{item.FileName}」，进入游戏后生效。"
+            : $"已禁用资源包「{item.FileName}」。";
     }
 
     /// <summary>删除资源包：先确认，再删文件 / 整个文件夹（不可恢复，不进入回收站）。</summary>
@@ -1723,6 +1784,12 @@ public partial class InstanceSettingsView : UserControl
         {
             if (item.IsFolder) Directory.Delete(item.FullPath, recursive: true);
             else File.Delete(item.FullPath);
+            // 已启用的资源包被删除后，从 options.txt 的列表里一并移除，避免留下失效条目。
+            if (item.IsEnabled)
+            {
+                var optionsPath = ResourcePackOptionsService.ResolveOptionsFile(_store, _instance);
+                ResourcePackOptionsService.SetEnabled(optionsPath, item.FileName, false);
+            }
         }
         catch (Exception ex)
         {
@@ -1743,6 +1810,1264 @@ public partial class InstanceSettingsView : UserControl
         var dir = SafeFullPath(ResourcePacksDir(_instance));
         if (dir.Length == 0 || !IsUnder(full, dir)) return false;
         return !IsSameDirectory(full, dir);
+    }
+
+    /* ==================== 资源包更新（Modrinth，按 SHA1 检测） ==================== */
+
+    /// <summary>最近一次「检查更新」得到的可更新资源包；null 表示还没查过。</summary>
+    private List<ModUpdate>? _resourcePackUpdates;
+
+    /// <summary>资源包检查 / 更新进行中：串行下载替换，避免同时写 resourcepacks 与 options.txt。</summary>
+    private bool _resourcePackUpdateBusy;
+
+    /// <summary>在 Modrinth 上按 SHA1 查一遍 resourcepacks 里的 .zip，结果显示到「可更新的资源包」区域。</summary>
+    private async void CheckResourcePackUpdates_Click(object sender, RoutedEventArgs e)
+    {
+        if (_resourcePackUpdateBusy) return;
+        var instance = _instance;
+        if (instance is null)
+        {
+            ResourcePackStatus.Text = "当前没有选中版本，无法检查资源包更新。";
+            return;
+        }
+
+        var dir = ResourcePacksDir(instance);
+        if (!Directory.Exists(dir))
+        {
+            ResetResourcePackUpdates();
+            ResourcePackStatus.Text = "这个版本还没有 resourcepacks 文件夹，先把资源包放进目录再检查更新。";
+            return;
+        }
+
+        var gameVersion = instance.Version;
+        var channel = _store.Settings.ModUpdateChannel;
+        SetResourcePackUpdateBusy(true);
+        ResourcePackStatus.Text = "正在检查资源包更新…";
+        try
+        {
+            // 只查 .zip：解压后的文件夹没有稳定的 SHA1；文件枚举、SHA1 计算与网络请求都放到后台线程。
+            var paths = await Task.Run(() => Directory.EnumerateFiles(dir)
+                .Where(path => path.EndsWith(".zip", StringComparison.OrdinalIgnoreCase))
+                .ToList());
+            if (paths.Count == 0)
+            {
+                if (ReferenceEquals(_instance, instance))
+                {
+                    ResetResourcePackUpdates();
+                    ResourcePackStatus.Text = "resourcepacks 目录里没有 .zip 资源包，无法按 SHA1 检查更新（解压后的文件夹不参与检查）。";
+                }
+                return;
+            }
+
+            var updates = await Task.Run(() => AppServices.Modrinth.CheckLocalPackUpdatesAsync(paths, gameVersion, channel));
+            // 等待期间切换了版本：这一批结果已经过时，直接丢弃，不覆盖新版本的界面。
+            if (!ReferenceEquals(_instance, instance)) return;
+
+            _resourcePackUpdates = updates;
+            BindResourcePackUpdates();
+            ResourcePackStatus.Text = updates.Count == 0
+                ? "没有发现可更新的资源包（仅支持 Modrinth 上架且按 SHA1 识别的 .zip；文件夹不参与检查）。"
+                : $"发现 {updates.Count} 个可更新的资源包，可在下方「可更新的资源包」里逐个更新或全部更新。";
+        }
+        catch (Exception ex)
+        {
+            // CheckLocalPackUpdatesAsync 内部已吞掉网络异常；这里兜底，避免 async void 把异常抛给 UI 线程。
+            AppServices.Log("检查资源包更新失败：" + ex);
+            if (ReferenceEquals(_instance, instance))
+            {
+                _resourcePackUpdates = null;
+                BindResourcePackUpdates();
+                ResourcePackStatus.Text = "检查资源包更新失败：" + ex.Message;
+            }
+        }
+        finally
+        {
+            SetResourcePackUpdateBusy(false);
+        }
+    }
+
+    /// <summary>单个资源包更新：确认后下载新文件、按需同步 options.txt 启用项，最后删除旧文件（失败保留旧文件）。</summary>
+    private async void ApplyResourcePackUpdate_Click(object sender, RoutedEventArgs e)
+    {
+        if (_resourcePackUpdateBusy) return;
+        if (sender is not FrameworkElement { Tag: ModUpdate update }) return;
+        var instance = _instance;
+        if (instance is null) return;
+
+        var newName = string.IsNullOrWhiteSpace(update.DownloadFileName) ? update.FileName : update.DownloadFileName;
+        var renameHint = string.Equals(newName, update.FileName, StringComparison.OrdinalIgnoreCase)
+            ? ""
+            : $"\n新文件名为「{newName}」；如果旧包已启用，会把 options.txt 里的启用项同步到新文件名。";
+        if (!MessageDialog.Confirm(Owner, "更新资源包",
+                $"更新「{update.FileName}」到 {update.Version}？\n会下载新版本并替换旧文件；失败时保留旧文件。{renameHint}",
+                "更新", "取消"))
+        {
+            return;
+        }
+
+        SetResourcePackUpdateBusy(true);
+        ResourcePackStatus.Text = $"正在更新资源包 {update.FileName}…";
+        try
+        {
+            var (ok, message) = await ApplyPackUpdateAsync(instance, update, ResourcePacksDir(instance), syncOptions: true, kindLabel: "资源包");
+            if (!ReferenceEquals(_instance, instance)) return;
+            if (!ok)
+            {
+                // 旧文件已经不存在时顺手刷新，把失效条目从列表里清掉。
+                if (!File.Exists(update.FilePath))
+                {
+                    _resourcePackUpdates?.Remove(update);
+                    BindResourcePackUpdates();
+                    await RefreshResourcePacksAsync();
+                    if (!ReferenceEquals(_instance, instance)) return;
+                }
+                ResourcePackStatus.Text = $"更新资源包「{update.FileName}」失败：{message}";
+                return;
+            }
+
+            _resourcePackUpdates?.Remove(update);
+            BindResourcePackUpdates();
+            await RefreshResourcePacksAsync();
+            if (!ReferenceEquals(_instance, instance)) return;
+            ResourcePackStatus.Text = $"已更新资源包「{update.FileName}」"
+                + (string.IsNullOrWhiteSpace(message) ? "。" : "；" + message);
+        }
+        catch (Exception ex)
+        {
+            // ApplyPackUpdateAsync 内部已捕获下载 / 校验 / 写入异常；这里只兜底 UI 线程。
+            AppServices.Log($"更新资源包失败（{update.FileName}）：{ex}");
+            if (ReferenceEquals(_instance, instance)) ResourcePackStatus.Text = "更新资源包失败：" + ex.Message;
+        }
+        finally
+        {
+            SetResourcePackUpdateBusy(false);
+        }
+    }
+
+    /// <summary>资源包全部更新：串行逐个替换，单个失败不中断后面的资源包，最后汇报成功 / 失败数量。</summary>
+    private async void ApplyAllResourcePackUpdates_Click(object sender, RoutedEventArgs e)
+    {
+        if (_resourcePackUpdateBusy) return;
+        var instance = _instance;
+        var pending = _resourcePackUpdates?.ToList();
+        if (instance is null || pending is null || pending.Count == 0) return;
+        if (!MessageDialog.Confirm(Owner, "更新全部资源包",
+                $"依次更新 {pending.Count} 个资源包？\n会逐个下载并替换旧文件；已启用的资源包会同步 options.txt 里的启用项。期间不要关闭启动器，单个失败不会中断后面的更新。",
+                "全部更新", "取消"))
+        {
+            return;
+        }
+
+        SetResourcePackUpdateBusy(true);
+        var dir = ResourcePacksDir(instance);
+        var succeeded = 0;
+        var failed = 0;
+        var lastError = "";
+        try
+        {
+            foreach (var update in pending)
+            {
+                if (!ReferenceEquals(_instance, instance)) break;
+                ResourcePackStatus.Text = $"正在更新资源包 {update.FileName}（{succeeded + failed + 1}/{pending.Count}）…";
+                bool ok;
+                string message;
+                try
+                {
+                    (ok, message) = await ApplyPackUpdateAsync(instance, update, dir, syncOptions: true, kindLabel: "资源包");
+                }
+                catch (Exception ex)
+                {
+                    // 单个资源包出错不影响后面的：记日志后按失败计数。
+                    AppServices.Log($"更新资源包失败（{update.FileName}）：{ex}");
+                    ok = false;
+                    message = ex.Message;
+                }
+                if (!ReferenceEquals(_instance, instance)) break;
+
+                if (ok)
+                {
+                    succeeded++;
+                    _resourcePackUpdates?.Remove(update);
+                }
+                else
+                {
+                    failed++;
+                    lastError = message;
+                }
+                // 每处理完一个就重绑一次：失败的行留在列表里方便重试。
+                BindResourcePackUpdates();
+            }
+
+            if (!ReferenceEquals(_instance, instance)) return;
+            await RefreshResourcePacksAsync();
+            if (!ReferenceEquals(_instance, instance)) return;
+            ResourcePackStatus.Text = $"已更新 {succeeded} 个资源包"
+                + (failed > 0 ? $"，失败 {failed} 个（{lastError}）" : "")
+                + "。";
+        }
+        catch (Exception ex)
+        {
+            AppServices.Log("批量更新资源包失败：" + ex);
+            if (ReferenceEquals(_instance, instance)) ResourcePackStatus.Text = "批量更新资源包失败：" + ex.Message;
+        }
+        finally
+        {
+            SetResourcePackUpdateBusy(false);
+        }
+    }
+
+    /// <summary>「关闭」按钮：只隐藏更新结果区域，不删除任何文件。</summary>
+    private void CloseResourcePackUpdates_Click(object sender, RoutedEventArgs e)
+    {
+        ResourcePackUpdatesCard.Visibility = Visibility.Collapsed;
+    }
+
+    /// <summary>重新绑定资源包更新结果：List 不是可观察集合，先清空 ItemsSource 再赋回同一实例。</summary>
+    private void BindResourcePackUpdates()
+    {
+        var updates = _resourcePackUpdates ?? new List<ModUpdate>();
+        ResourcePackUpdatesList.ItemsSource = null;
+        ResourcePackUpdatesList.ItemsSource = updates;
+        ResourcePackUpdatesSummary.Text = $"{updates.Count} 个";
+        ResourcePackUpdatesCard.Visibility = updates.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    /// <summary>清空资源包更新结果并收起区域；切换版本 / 没有 .zip 资源包时调用。</summary>
+    private void ResetResourcePackUpdates()
+    {
+        _resourcePackUpdates = null;
+        ResourcePackUpdatesList.ItemsSource = null;
+        ResourcePackUpdatesSummary.Text = string.Empty;
+        ResourcePackUpdatesCard.Visibility = Visibility.Collapsed;
+    }
+
+    /// <summary>刷新列表后移除旧文件已经不存在（被删除 / 改名）的更新条目，避免点「更新」才报错。</summary>
+    private void PruneResourcePackUpdates()
+    {
+        var updates = _resourcePackUpdates;
+        if (updates is null || updates.Count == 0) return;
+        if (updates.RemoveAll(update => !File.Exists(update.FilePath)) > 0) BindResourcePackUpdates();
+    }
+
+    /// <summary>检查 / 更新期间禁用相关按钮与列表，防止并发请求或重复点击造成文件互相覆盖。</summary>
+    private void SetResourcePackUpdateBusy(bool busy)
+    {
+        _resourcePackUpdateBusy = busy;
+        CheckResourcePackUpdatesButton.IsEnabled = !busy;
+        RefreshResourcePacksButton.IsEnabled = !busy;
+        ApplyAllResourcePackUpdatesButton.IsEnabled = !busy;
+        ResourcePackUpdatesList.IsEnabled = !busy;
+        ResourcePackList.IsEnabled = !busy;
+    }
+
+    /* ==================== 资源包 / 光影更新公共流程 ==================== */
+
+    /// <summary>
+    /// 本页专用的本地包更新流程（资源包与光影共用）：
+    /// 1. 下载到目标文件（无 SHA1 时先下到临时文件再改名）；2. 校验存在性与 SHA1；
+    /// 3. 资源包且新旧文件名不同时，用 <see cref="ResourcePackOptionsService.RenameEnabled"/> 同步 options.txt 的启用项；
+    /// 4. 最后删除旧文件。任一步失败都保留旧文件；新文件名被其它包占用时不覆盖。
+    /// 返回 Ok + 提示（成功但旧文件删不掉时给出警告）；异常一律转成 (false, 原因)，不抛给 UI。
+    /// </summary>
+    private async Task<(bool Ok, string Message)> ApplyPackUpdateAsync(
+        Instance instance,
+        ModUpdate update,
+        string dir,
+        bool syncOptions,
+        string kindLabel)
+    {
+        var root = SafeFullPath(dir);
+        var oldPath = SafeFullPath(update.FilePath);
+        if (root.Length == 0 || oldPath.Length == 0 || !File.Exists(oldPath))
+            return (false, "旧文件已经不存在，请点「刷新」后重试。");
+        if (!IsSafePackZipTarget(oldPath, root))
+            return (false, $"这个条目不在当前版本的 {(syncOptions ? "resourcepacks" : "shaderpacks")} 目录里，已拒绝更新。");
+        if (string.IsNullOrWhiteSpace(update.DownloadUrl))
+            return (false, "缺少下载地址。");
+
+        var oldName = Path.GetFileName(oldPath);
+        // 没有下载文件名时沿用旧文件名（不做 Trim / 清洗，避免把带空格等特殊字符的旧名意外改掉）。
+        var targetName = string.IsNullOrWhiteSpace(update.DownloadFileName)
+            ? oldName
+            : SanitizePackFileName(update.DownloadFileName, oldName);
+        // 资源包 / 光影必须是 .zip；下载文件名异常时保留旧文件名，避免生成游戏识别不了的文件。
+        if (!targetName.EndsWith(".zip", StringComparison.OrdinalIgnoreCase)) targetName = oldName;
+        var targetPath = SafeFullPath(Path.Combine(root, targetName));
+        if (targetPath.Length == 0 || !IsUnder(targetPath, root) || IsSameDirectory(targetPath, root))
+            return (false, "新文件名无效，已取消更新。");
+
+        var sameTarget = string.Equals(targetPath, oldPath, StringComparison.OrdinalIgnoreCase);
+        var targetExisted = File.Exists(targetPath);
+        // 新文件名已被另一个资源包 / 光影占用时不覆盖用户现有文件；已有同内容文件则视为上次已下载完成，继续收尾。
+        if (!sameTarget && Directory.Exists(targetPath))
+        {
+            return (false, $"新文件名「{targetName}」已被 {(syncOptions ? "resourcepacks" : "shaderpacks")} 目录里的同名文件夹占用，请先重命名或删除它后再更新。");
+        }
+        if (!sameTarget && targetExisted)
+        {
+            var sameContent = !string.IsNullOrEmpty(update.Sha1)
+                              && string.Equals(await Task.Run(() => Downloader.Sha1OfFile(targetPath)), update.Sha1, StringComparison.OrdinalIgnoreCase);
+            if (!sameContent)
+            {
+                return (false, $"新文件名「{targetName}」已被 {(syncOptions ? "resourcepacks" : "shaderpacks")} 目录里的其它文件占用，请先重命名或删除它后再更新。");
+            }
+        }
+
+        // 有 SHA1 时直接下到目标：Downloader 用 .part + 校验通过后才替换，失败不会破坏旧文件，也能断点续传；
+        // 没有 SHA1 时先下到临时文件，校验完成后才改名，避免误把旧的同名文件当成已下载。
+        var useTemp = string.IsNullOrEmpty(update.Sha1);
+        var downloadDest = useTemp
+            ? Path.Combine(root, ".lcl-update-" + Guid.NewGuid().ToString("N") + ".tmp")
+            : targetPath;
+        try
+        {
+            await new Downloader("official", 1).RunAsync(new[]
+            {
+                new DownloadTask
+                {
+                    Url = update.DownloadUrl,
+                    Dest = downloadDest,
+                    Sha1 = string.IsNullOrEmpty(update.Sha1) ? null : update.Sha1,
+                },
+            }, $"更新{kindLabel} {targetName}");
+
+            if (!File.Exists(downloadDest) || new FileInfo(downloadDest).Length == 0)
+                return (false, "下载完成但没有找到有效的新文件，旧文件已保留。");
+            if (!string.IsNullOrEmpty(update.Sha1))
+            {
+                var actualHash = await Task.Run(() => Downloader.Sha1OfFile(downloadDest));
+                if (!string.Equals(actualHash, update.Sha1, StringComparison.OrdinalIgnoreCase))
+                    return (false, "下载文件 SHA1 校验失败，旧文件已保留。");
+            }
+            if (useTemp) File.Move(downloadDest, targetPath, overwrite: true);
+
+            // 下载期间切换了版本：回滚本次新下载的文件（不碰已有文件），旧文件与 options.txt 保持不动。
+            if (!ReferenceEquals(_instance, instance))
+            {
+                if (!sameTarget && !targetExisted)
+                {
+                    try { if (File.Exists(targetPath)) File.Delete(targetPath); } catch { /* 忽略回滚失败 */ }
+                }
+                return (false, "当前版本已切换，已取消更新。");
+            }
+
+            var newName = Path.GetFileName(targetPath);
+            if (syncOptions && !string.Equals(oldName, newName, StringComparison.Ordinal))
+            {
+                var optionsPath = ResourcePackOptionsService.ResolveOptionsFile(_store, instance);
+                var (renameOk, renameError) = await Task.Run(() => ResourcePackOptionsService.RenameEnabled(optionsPath, oldName, newName));
+                if (!renameOk)
+                {
+                    // 启用项没改成功：旧文件保留；刚下载的新文件若原本不存在就回滚，避免出现两个包但对不上启用项。
+                    if (!sameTarget && !targetExisted)
+                    {
+                        try { if (File.Exists(targetPath)) File.Delete(targetPath); } catch { /* 忽略回滚失败 */ }
+                    }
+                    var kept = sameTarget
+                        ? "文件已替换，但 options.txt 的启用项未同步，请到资源包列表确认启用状态。"
+                        : "旧文件已保留，请处理后重试。";
+                    return (false, $"写入 options.txt 失败：{renameError}；{kept}");
+                }
+            }
+
+            var warning = "";
+            if (!sameTarget)
+            {
+                try
+                {
+                    File.Delete(oldPath);
+                }
+                catch (Exception ex)
+                {
+                    AppServices.Log($"删除旧{kindLabel}失败（{oldName}）：{ex.Message}");
+                    warning = $"新文件已就绪，但旧文件「{oldName}」未能删除（可能被游戏占用），请关闭游戏后手动删除。";
+                }
+            }
+            AppServices.Log($"{kindLabel}已更新：{oldName} → {newName}");
+            return (true, warning);
+        }
+        catch (OperationCanceledException)
+        {
+            return (false, "更新已取消，旧文件已保留。");
+        }
+        catch (Exception ex)
+        {
+            AppServices.Log($"更新{kindLabel}失败（{oldName}）：{ex.Message}");
+            return (false, ex.Message);
+        }
+        finally
+        {
+            if (useTemp)
+            {
+                try { if (File.Exists(downloadDest)) File.Delete(downloadDest); } catch { /* 忽略临时文件清理失败 */ }
+                // 无 SHA1 的临时下载失败时，Downloader 可能留下 .part 供断点续传；临时文件名每次随机，直接清掉避免垃圾文件。
+                try { if (File.Exists(downloadDest + ".part")) File.Delete(downloadDest + ".part"); } catch { /* 忽略临时文件清理失败 */ }
+            }
+        }
+    }
+
+    /// <summary>把下载文件名收敛成安全文件名：只取最后一段、替换非法字符、去掉结尾点 / 空格；无效时回退旧文件名。</summary>
+    private static string SanitizePackFileName(string? name, string fallback)
+    {
+        var candidate = Path.GetFileName((name ?? "").Trim());
+        foreach (var invalid in Path.GetInvalidFileNameChars()) candidate = candidate.Replace(invalid, '_');
+        candidate = candidate.Trim().TrimEnd('.');
+        if (candidate.Length == 0 || candidate is "." or "..") return fallback;
+        return candidate;
+    }
+
+    /// <summary>更新目标保险：旧文件必须是当前目录下的 .zip 文件，且不是目录本身。</summary>
+    private static bool IsSafePackZipTarget(string path, string root)
+    {
+        var full = SafeFullPath(path);
+        if (full.Length == 0 || !full.EndsWith(".zip", StringComparison.OrdinalIgnoreCase)) return false;
+        if (root.Length == 0 || !IsUnder(full, root) || IsSameDirectory(full, root)) return false;
+        return !Directory.Exists(full);
+    }
+
+    /* ==================== 光影（本地列表 + 更新检测；光影由游戏内 Iris / OptiFine 选择，不写 options.txt） ==================== */
+
+    /// <summary>最近一次「检查更新」得到的可更新光影包；null 表示还没查过。</summary>
+    private List<ModUpdate>? _shaderUpdates;
+
+    /// <summary>光影检查 / 更新 / 导入进行中：串行操作 shaderpacks，避免文件互相覆盖。</summary>
+    private bool _shaderUpdateBusy;
+
+    /// <summary>当前版本的 shaderpacks 目录。</summary>
+    private string ShaderPacksDir(Instance instance)
+        => Path.Combine(PageUi.InstanceDir(_store, instance), "shaderpacks");
+
+    /// <summary>切换版本 / 重新绑定后清空光影列表与更新面板，避免短暂显示上一个版本的文件。</summary>
+    private void ClearShaders()
+    {
+        // 批次号 +1：让还在后台跑的扫描结果作废，不会写进新版本的列表。
+        _shaderScanVersion++;
+        _shaders.Clear();
+        ResetShaderUpdates();
+        ShaderEmpty.Visibility = Visibility.Collapsed;
+        ShaderStatus.Text = string.Empty;
+        // 光影前置卡片同样属于当前版本：切换版本时先清空旧状态，再由 BindActiveInstance 重新检测。
+        ClearShaderPrerequisite();
+    }
+
+    /* ---------------- 光影前置引导（Iris / Sodium / Fabric API / OptiFine） ---------------- */
+
+    /// <summary>清空「光影前置」卡片：切换版本 / 没有选中版本时调用，避免短暂显示上一个版本的前置状态。</summary>
+    private void ClearShaderPrerequisite()
+    {
+        ShaderPrereqCard.Visibility = Visibility.Collapsed;
+        ShaderPrereqList.ItemsSource = null;
+        ShaderPrereqMetaText.Text = string.Empty;
+        ShaderPrereqGuideText.Text = string.Empty;
+        ShaderPrereqStateText.Text = string.Empty;
+        ShaderPrereqStateBadge.Visibility = Visibility.Collapsed;
+        ShaderPrereqStatus.Text = string.Empty;
+        ShaderPrereqActions.Visibility = Visibility.Collapsed;
+        InstallShaderPrereqButton.Visibility = Visibility.Collapsed;
+        InstallShaderPrereqButton.IsEnabled = false;
+    }
+
+    /// <summary>重新检测当前版本的 mods 与加载器并刷新「光影前置」卡片；只读本地目录，不发起网络请求。</summary>
+    private void RefreshShaderPrerequisite()
+    {
+        var instance = _instance;
+        if (instance is null)
+        {
+            ClearShaderPrerequisite();
+            return;
+        }
+
+        ShaderPrerequisiteReport report;
+        try
+        {
+            report = ShaderPrerequisiteService.Detect(PageUi.InstanceDir(_store, instance), instance.Loader, instance.Version);
+        }
+        catch (Exception ex)
+        {
+            // 检测本身已吞掉目录读取异常；这里只兜底，避免切页 / 绑定阶段把异常抛到 UI 线程。
+            AppServices.Log("检测光影前置失败：" + ex);
+            report = ShaderPrerequisiteService.Detect(string.Empty, instance.Loader, instance.Version);
+        }
+
+        BindShaderPrerequisite(instance, report);
+    }
+
+    /// <summary>把检测报告渲染到卡片：展示项 / 状态徽标 / 引导文案 / 按钮可用性；不改写安装进度状态文本。</summary>
+    private void BindShaderPrerequisite(Instance instance, ShaderPrerequisiteReport report)
+    {
+        ShaderPrereqCard.Visibility = Visibility.Visible;
+        ShaderPrereqMetaText.Text = report.MetaText;
+        ShaderPrereqGuideText.Text = report.GuideText;
+        ShaderPrereqList.ItemsSource = report.Items;
+        ShaderPrereqStateBadge.Visibility = Visibility.Visible;
+        ShaderPrereqStateText.Text = report.StateText;
+        ShaderPrereqStateBadge.SetResourceReference(Border.BackgroundProperty, report.IsReady ? "GreenSoftBrush" : "RedSoftBrush");
+        ShaderPrereqStateText.SetResourceReference(TextBlock.ForegroundProperty, report.IsReady ? "GreenBrush" : "RedBrush");
+
+        ShaderPrereqActions.Visibility = Visibility.Visible;
+        // 只在 Fabric / Quilt 且仍有缺失项时显示「一键安装光影前置」；齐全后收起按钮，只保留手动管理入口。
+        InstallShaderPrereqButton.Visibility = report.AutoInstallSupported && report.MissingAutoInstall.Count > 0
+            ? Visibility.Visible
+            : Visibility.Collapsed;
+        var installingAny = _shaderPrereqInstallingInstanceId.Length > 0;
+        var installingOther = installingAny
+            && !string.Equals(_shaderPrereqInstallingInstanceId, instance.Id, StringComparison.Ordinal);
+        InstallShaderPrereqButton.IsEnabled = report.AutoInstallSupported
+            && !installingAny
+            && report.MissingAutoInstall.Count > 0;
+        OpenShaderPrereqModsButton.IsEnabled = true;
+        OpenShaderPrereqModsFolderButton.IsEnabled = true;
+        // 安装任务属于另一个版本时：禁用本版本的安装按钮并说明原因，等旧任务结束后由 finally 恢复。
+        if (installingOther && string.IsNullOrWhiteSpace(ShaderPrereqStatus.Text))
+        {
+            ShaderPrereqStatus.Text = ShaderPrereqOtherInstallHint;
+        }
+    }
+
+    /// <summary>异步回调的实例校验：等待期间切换了版本（或活动版本变了）就不再更新界面。</summary>
+    private bool IsCurrentShaderInstance(Instance instance)
+        => _instance is not null
+           && string.Equals(_instance.Id, instance.Id, StringComparison.Ordinal)
+           && string.Equals(_store.ActiveInstance?.Id, instance.Id, StringComparison.Ordinal);
+
+    /// <summary>
+    /// 一键安装光影前置（仅 Fabric / Quilt）：按 Iris → Sodium → Fabric API 顺序安装缺失项。
+    /// 每项只取 Modrinth 上可下载的最新 release 版本（没有 release 时回退到任意可下载版本）；
+    /// 安装前复核目录避免重复，任一失败立即停止并给出项目名与原因；异常不抛给 UI 线程。
+    /// </summary>
+    private async void InstallShaderPrereq_Click(object sender, RoutedEventArgs e)
+    {
+        if (_shaderPrereqInstallingInstanceId.Length > 0) return;
+        var instance = _instance;
+        if (instance is null) return;
+
+        var instanceDir = PageUi.InstanceDir(_store, instance);
+        var loaderKey = ShaderPrerequisiteService.NormalizeLoader(instance.Loader);
+        if (!ShaderPrerequisiteService.IsAutoInstallLoader(loaderKey))
+        {
+            ShaderPrereqStatus.Text = "当前加载器不支持自动安装光影前置，请按上方引导手动安装。";
+            return;
+        }
+        if (string.IsNullOrWhiteSpace(instance.Version))
+        {
+            // 没有游戏版本就无法匹配 Modrinth 版本；避免用空筛选装到不兼容的 Iris / Sodium。
+            ShaderPrereqStatus.Text = "这个版本还没有指定 Minecraft 版本，无法匹配光影前置版本；请先到「修改版本」补全游戏版本。";
+            return;
+        }
+
+        // 以磁盘上的最新状态为准重新检测（可能刚在 Mod 管理里启停 / 删除过文件）。
+        var report = ShaderPrerequisiteService.Detect(instanceDir, instance.Loader, instance.Version);
+        BindShaderPrerequisite(instance, report);
+        var pending = report.MissingAutoInstall.ToList();
+        if (pending.Count == 0)
+        {
+            ShaderPrereqStatus.Text = "光影前置已齐全，无需安装。";
+            return;
+        }
+
+        _shaderPrereqInstallingInstanceId = instance.Id;
+
+        var installedNames = new List<string>();
+        var gameVersion = (instance.Version ?? "").Trim();
+        var versionLabel = gameVersion.Length == 0 ? "版本未指定" : gameVersion;
+        var loaderLabel = ShaderPrerequisiteService.LoaderLabel(loaderKey);
+        var ct = CancellationToken.None;
+        try
+        {
+            // 禁用安装按钮，并把状态区切到「正在安装 Iris…」（Bind 本身不改写状态文本）。
+            BindShaderPrerequisite(instance, report);
+            foreach (var item in pending)
+            {
+                // 切换了版本：不再继续修改旧版本的 mods（已完成的部分仍会在 finally 里写回数量与配置）。
+                if (!IsCurrentShaderInstance(instance))
+                {
+                    AppServices.Log($"光影前置安装：当前版本已切换，停止继续安装（{instance.Name}；已完成：{(installedNames.Count == 0 ? "无" : string.Join("、", installedNames))}）");
+                    return;
+                }
+
+                // 安装前再次确认目录里没有同类 jar，避免重复安装。
+                var before = ShaderPrerequisiteService.Detect(instanceDir, instance.Loader, instance.Version);
+                var live = before.Items.FirstOrDefault(entry => string.Equals(entry.Key, item.Key, StringComparison.OrdinalIgnoreCase));
+                if (live is { Installed: true })
+                {
+                    AppServices.Log($"光影前置：{item.Name} 已存在，跳过安装（{instance.Name}）");
+                    continue;
+                }
+
+                if (IsCurrentShaderInstance(instance)) ShaderPrereqStatus.Text = $"正在安装 {item.Name}…";
+                AppServices.Log($"光影前置：开始安装 {item.Name}（{instance.Name} / {versionLabel} / {loaderLabel}）");
+
+                ResourceVersion? version = null;
+                var triedLoaders = new List<string>();
+                foreach (var candidateLoader in ShaderPrerequisiteService.CandidateLoaders(loaderKey, item.ProjectId))
+                {
+                    triedLoaders.Add(candidateLoader);
+                    var versions = await AppServices.Modrinth.GetVersionsAsync(item.ProjectId, instance.Version, candidateLoader, ct);
+                    version = ShaderPrerequisiteService.SelectLatestInstallableVersion(versions);
+                    if (version is not null) break;
+                }
+                if (version is null)
+                {
+                    var loaderHint = triedLoaders.Count > 0 ? string.Join(" / ", triedLoaders) : loaderLabel;
+                    ReportShaderPrereqFailure(instance, installedNames,
+                        $"安装「{item.Name}」失败：未找到适用于 Minecraft {versionLabel} / {loaderHint} 的可下载版本（可能尚未支持该版本，或网络请求失败，详见启动器日志）。");
+                    return;
+                }
+
+                var ok = await AppServices.Modrinth.InstallVersionAsync(item.ProjectId, "mod", instanceDir, version, ct);
+                if (!ok)
+                {
+                    ReportShaderPrereqFailure(instance, installedNames,
+                        $"安装「{item.Name}」失败：下载或写入 mods 目录未完成（请检查网络 / 代理后重试，详见启动器日志）。");
+                    return;
+                }
+
+                // 下载成功后再按同一套规则复核文件名：认不出来时不要假装成功，否则按钮会一直显示缺失。
+                var after = ShaderPrerequisiteService.Detect(instanceDir, instance.Loader, instance.Version);
+                var afterItem = after.Items.FirstOrDefault(entry => string.Equals(entry.Key, item.Key, StringComparison.OrdinalIgnoreCase));
+                if (afterItem is not { Installed: true })
+                {
+                    ReportShaderPrereqFailure(instance, installedNames,
+                        $"安装「{item.Name}」未完成：已下载 {version.FileName}，但 mods 目录里未能识别为 {item.Name}（请检查文件是否被拦截或改为手动安装）。");
+                    return;
+                }
+
+                installedNames.Add(item.Name);
+                AppServices.Log($"光影前置：{item.Name} {version.VersionNumber} 安装完成（{version.FileName} → {instanceDir}）");
+            }
+
+            if (!IsCurrentShaderInstance(instance))
+            {
+                AppServices.Log($"光影前置安装完成（{instance.Name}；{string.Join("、", installedNames)}），当前已切换到其它版本，不刷新界面。");
+                return;
+            }
+
+            await RefreshShadersAsync();
+            if (!IsCurrentShaderInstance(instance)) return;
+
+            if (installedNames.Count == 0)
+            {
+                ShaderPrereqStatus.Text = "光影前置已齐全，无需安装。";
+                return;
+            }
+
+            var restartHint = loaderKey == "quilt"
+                ? "请重启游戏，在游戏内「选项 → 视频设置 → 光影」选择光影包；Quilt 下如遇兼容问题，可在 Mod 管理换用 Quilt 专用版本。"
+                : "请重启游戏，在游戏内「选项 → 视频设置 → 光影」选择光影包；光影由 Iris 加载，首次使用建议确认 Iris / Sodium 与游戏版本匹配。";
+            ShaderPrereqStatus.Text = $"已安装 {string.Join("、", installedNames)}。{restartHint}";
+            MainWindow.ShowToast($"已为「{instance.Name}」安装光影前置：{string.Join("、", installedNames)}");
+        }
+        catch (Exception ex)
+        {
+            AppServices.Log($"安装光影前置失败（{instance.Name}）：{ex}");
+            ReportShaderPrereqFailure(instance, installedNames, "安装光影前置失败：" + ex.Message);
+        }
+        finally
+        {
+            // 部分成功也要回写 mods 计数并保存配置（磁盘上已经有新 jar）。
+            if (installedNames.Count > 0)
+            {
+                try
+                {
+                    instance.ModCount = ShaderPrerequisiteService.CountModJars(instanceDir);
+                    _store.Save();
+                    if (IsCurrentShaderInstance(instance))
+                    {
+                        EnsureVmSelection();
+                        _vm.LoadMods();
+                        UpdateModsState();
+                        _vm.Selected?.Refresh();
+                    }
+                }
+                catch (Exception ex)
+                {
+                    AppServices.Log($"保存光影前置安装结果失败（{instance.Name}）：{ex.Message}");
+                }
+            }
+
+            _shaderPrereqInstallingInstanceId = "";
+            RefreshShaderPrerequisite();
+            // 切到别的版本时，旧任务结束只负责恢复当前版本的按钮；之前显示的「另一个版本正在安装」提示顺手清掉。
+            if (!IsCurrentShaderInstance(instance)
+                && string.Equals(ShaderPrereqStatus.Text, ShaderPrereqOtherInstallHint, StringComparison.Ordinal))
+            {
+                ShaderPrereqStatus.Text = string.Empty;
+            }
+        }
+    }
+
+    /// <summary>安装失败 / 部分成功：写日志；仍是当前版本时把项目名与原因显示在卡片状态里（已装好的项一并说明）。</summary>
+    private void ReportShaderPrereqFailure(Instance instance, IReadOnlyList<string> installedNames, string message)
+    {
+        var versionLabel = string.IsNullOrWhiteSpace(instance.Version) ? "版本未指定" : instance.Version.Trim();
+        AppServices.Log($"光影前置安装：{message}（{instance.Name} / {versionLabel}）");
+        if (!IsCurrentShaderInstance(instance)) return;
+        ShaderPrereqStatus.Text = installedNames.Count > 0
+            ? $"已安装 {string.Join("、", installedNames)}；{message}"
+            : message;
+    }
+
+    /// <summary>「打开 Mod 管理」：切到本页「Mod 管理」分区，方便手动安装 / 启停光影前置。</summary>
+    private void OpenShaderPrereqMods_Click(object sender, RoutedEventArgs e)
+    {
+        AutoSaveCurrentSection();
+        ApplySection(SectionMods, scrollToTop: true);
+    }
+
+    /// <summary>「打开模组目录」：在资源管理器中打开当前版本的 mods 目录（不存在时先创建）。</summary>
+    private void OpenShaderPrereqModsFolder_Click(object sender, RoutedEventArgs e)
+    {
+        if (_instance is null) return;
+        var dir = Path.Combine(PageUi.InstanceDir(_store, _instance), "mods");
+        PageUi.OpenFolder(dir);
+        ShaderPrereqStatus.Text = "已打开模组目录：" + dir;
+    }
+
+    /// <summary>
+    /// 扫描当前版本的 shaderpacks：列出 .zip 光影包与解压后的文件夹（名称 / 大小 / 修改时间）。
+    /// 目录读取与文件夹大小统计放在后台线程；连续刷新时只采用最后一次的结果。
+    /// </summary>
+    private async Task RefreshShadersAsync(bool manual = false)
+    {
+        var instance = _instance;
+        if (instance is null)
+        {
+            _shaders.Clear();
+            ShaderEmpty.Visibility = Visibility.Collapsed;
+            ShaderStatus.Text = "当前没有选中版本，无法读取光影。";
+            return;
+        }
+
+        var dir = ShaderPacksDir(instance);
+        var scanVersion = ++_shaderScanVersion;
+        ShaderStatus.Text = "正在读取光影目录…";
+        var (items, dirExists, error) = await Task.Run(() => ScanShaderPacks(dir));
+
+        // 等待期间切换了版本 / 又刷新了一次：这一批结果已经过时，直接丢弃。
+        if (scanVersion != _shaderScanVersion) return;
+        if (_instance is null || !string.Equals(_instance.Id, instance.Id, StringComparison.Ordinal)) return;
+
+        _shaders.Clear();
+        foreach (var item in items) _shaders.Add(item);
+        // 旧文件已经被删除 / 改名的光影更新条目顺手移除。
+        PruneShaderUpdates();
+
+        var files = items.Count(item => !item.IsFolder);
+        var folders = items.Count - files;
+        var totalBytes = items.Sum(item => item.Bytes);
+        if (!string.IsNullOrWhiteSpace(error))
+        {
+            ShaderStatus.Text = "读取光影目录失败：" + error;
+        }
+        else if (!dirExists)
+        {
+            ShaderStatus.Text = "这个版本还没有 shaderpacks 文件夹：点「导入本地光影…」导入 .zip，或点「打开目录」创建后再放入光影包。";
+        }
+        else if (items.Count == 0)
+        {
+            ShaderStatus.Text = "shaderpacks 目录里还没有光影包：支持 .zip 与解压后的文件夹。";
+        }
+        else
+        {
+            ShaderStatus.Text = $"共 {items.Count} 项（{files} 个 .zip / {folders} 个文件夹）· 合计 {FormatSize(totalBytes)}"
+                + (manual ? " · 已刷新" : "");
+        }
+        ShaderEmpty.Visibility = items.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    /// <summary>后台线程扫描 shaderpacks：只收 .zip 文件与文件夹，文件夹大小递归统计（无权限的项跳过）。</summary>
+    private static (List<ShaderPackItem> Items, bool DirExists, string Error) ScanShaderPacks(string dir)
+    {
+        var items = new List<ShaderPackItem>();
+        try
+        {
+            if (!Directory.Exists(dir)) return (items, false, "");
+
+            foreach (var file in Directory.EnumerateFiles(dir))
+            {
+                if (!file.EndsWith(".zip", StringComparison.OrdinalIgnoreCase)) continue;
+                FileInfo info;
+                try { info = new FileInfo(file); } catch { continue; }
+                if (!info.Exists) continue;
+                items.Add(new ShaderPackItem
+                {
+                    FullPath = info.FullName,
+                    FileName = info.Name,
+                    IsFolder = false,
+                    Bytes = info.Length,
+                    SizeText = FormatSize(info.Length),
+                    TimeText = info.LastWriteTime.ToString("yyyy-MM-dd HH:mm"),
+                });
+            }
+
+            foreach (var folder in Directory.EnumerateDirectories(dir))
+            {
+                DirectoryInfo info;
+                try { info = new DirectoryInfo(folder); } catch { continue; }
+                if (!info.Exists) continue;
+                var bytes = FolderBytes(info);
+                items.Add(new ShaderPackItem
+                {
+                    FullPath = info.FullName,
+                    FileName = info.Name,
+                    IsFolder = true,
+                    Bytes = bytes,
+                    SizeText = FormatSize(bytes),
+                    TimeText = info.LastWriteTime.ToString("yyyy-MM-dd HH:mm"),
+                });
+            }
+        }
+        catch (Exception ex)
+        {
+            return (items, true, ex.Message);
+        }
+
+        items.Sort((left, right) => string.Compare(left.FileName, right.FileName, StringComparison.OrdinalIgnoreCase));
+        return (items, true, "");
+    }
+
+    private void OpenShadersFolder_Click(object sender, RoutedEventArgs e)
+    {
+        if (_instance is null) return;
+        var dir = ShaderPacksDir(_instance);
+        PageUi.OpenFolder(dir);
+        ShaderStatus.Text = "已打开光影目录：" + dir;
+    }
+
+    private void RefreshShaders_Click(object sender, RoutedEventArgs e)
+    {
+        // 更新 / 导入进行中不重复扫描：否则可能把「已删旧文件 / 正在写新文件」的中间状态刷进列表。
+        if (_shaderUpdateBusy) return;
+        // 手动刷新光影时顺带重新检测前置（用户可能刚在资源管理器里放了 / 删了 jar）。
+        RefreshShaderPrerequisite();
+        _ = RefreshShadersAsync(manual: true);
+    }
+
+    /// <summary>导入本地光影：选择一个或多个 .zip 复制到 shaderpacks；重名自动加序号，已在目录里的文件不重复复制。</summary>
+    private async void ImportShader_Click(object sender, RoutedEventArgs e)
+    {
+        if (_shaderUpdateBusy) return;
+        var instance = _instance;
+        if (instance is null)
+        {
+            ShaderStatus.Text = "当前没有选中版本，无法导入光影。";
+            return;
+        }
+
+        var dialog = new Microsoft.Win32.OpenFileDialog
+        {
+            Title = "导入本地光影",
+            Filter = "光影包 (*.zip)|*.zip",
+            Multiselect = true,
+            CheckFileExists = true,
+        };
+        if (dialog.ShowDialog() != true) return;
+
+        var files = dialog.FileNames
+            .Where(path => path.EndsWith(".zip", StringComparison.OrdinalIgnoreCase))
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToList();
+        if (files.Count == 0)
+        {
+            ShaderStatus.Text = "只能导入 .zip 光影包。";
+            return;
+        }
+
+        var dir = ShaderPacksDir(instance);
+        SetShaderUpdateBusy(true);
+        ShaderStatus.Text = files.Count == 1 ? "正在导入光影包…" : $"正在导入 {files.Count} 个光影包…";
+        try
+        {
+            var (succeeded, failed, errors) = await Task.Run(() => ImportShaderFiles(dir, files));
+            if (!ReferenceEquals(_instance, instance)) return;
+            await RefreshShadersAsync();
+            if (!ReferenceEquals(_instance, instance)) return;
+
+            var message = $"已导入 {succeeded} 个光影包";
+            if (failed > 0)
+            {
+                var detail = errors.Count > 0 ? "：" + string.Join("；", errors.Take(2)) : "";
+                message += $"，失败 {failed} 个{detail}";
+            }
+            ShaderStatus.Text = message + "。";
+        }
+        catch (Exception ex)
+        {
+            AppServices.Log("导入光影失败：" + ex);
+            if (ReferenceEquals(_instance, instance)) ShaderStatus.Text = "导入光影失败：" + ex.Message;
+        }
+        finally
+        {
+            SetShaderUpdateBusy(false);
+        }
+    }
+
+    /// <summary>复制导入的光影 .zip 到 shaderpacks（后台线程）：重名追加 “ (2) / (3)…” 序号；目标必须落在目录内。</summary>
+    private static (int Succeeded, int Failed, List<string> Errors) ImportShaderFiles(string dir, IReadOnlyList<string> sources)
+    {
+        var succeeded = 0;
+        var failed = 0;
+        var errors = new List<string>();
+        var root = SafeFullPath(dir);
+        if (root.Length == 0) return (0, sources.Count, new List<string> { "shaderpacks 路径无效" });
+        try
+        {
+            Directory.CreateDirectory(root);
+        }
+        catch (Exception ex)
+        {
+            return (0, sources.Count, new List<string> { ex.Message });
+        }
+
+        foreach (var source in sources)
+        {
+            try
+            {
+                var fullSource = SafeFullPath(source);
+                if (fullSource.Length == 0 || !File.Exists(fullSource)
+                    || !fullSource.EndsWith(".zip", StringComparison.OrdinalIgnoreCase))
+                {
+                    failed++;
+                    errors.Add($"{Path.GetFileName(source)} 不是有效的 .zip 文件");
+                    continue;
+                }
+                // 已经位于 shaderpacks 根目录的文件不重复复制一份（嵌套目录里的 zip 仍允许导入到根目录）。
+                var sourceDir = Path.GetDirectoryName(fullSource) ?? "";
+                if (sourceDir.Length > 0 && IsSameDirectory(sourceDir, root))
+                {
+                    failed++;
+                    errors.Add($"{Path.GetFileName(fullSource)} 已在 shaderpacks 目录里");
+                    continue;
+                }
+
+                var target = UniquePackPath(root, Path.GetFileName(fullSource));
+                var safeTarget = SafeFullPath(target);
+                if (safeTarget.Length == 0 || !IsUnder(safeTarget, root) || IsSameDirectory(safeTarget, root))
+                {
+                    failed++;
+                    errors.Add($"{Path.GetFileName(fullSource)} 的目标路径无效");
+                    continue;
+                }
+                File.Copy(fullSource, safeTarget, overwrite: false);
+                succeeded++;
+            }
+            catch (Exception ex)
+            {
+                failed++;
+                errors.Add($"{Path.GetFileName(source)}：{ex.Message}");
+            }
+        }
+        return (succeeded, failed, errors);
+    }
+
+    /// <summary>shaderpacks 里可用的唯一文件名：重名时在扩展名前追加 “ (2) / (3)…”，同时避开同名文件夹。</summary>
+    private static string UniquePackPath(string dir, string fileName)
+    {
+        var safeName = Path.GetFileName(fileName);
+        foreach (var invalid in Path.GetInvalidFileNameChars()) safeName = safeName.Replace(invalid, '_');
+        safeName = safeName.Trim();
+        if (safeName.Length == 0 || safeName is "." or "..") safeName = "shaderpack.zip";
+        var candidate = Path.Combine(dir, safeName);
+        if (!File.Exists(candidate) && !Directory.Exists(candidate)) return candidate;
+
+        var stem = Path.GetFileNameWithoutExtension(safeName);
+        var extension = Path.GetExtension(safeName);
+        for (var index = 2; index < 10000; index++)
+        {
+            candidate = Path.Combine(dir, $"{stem} ({index}){extension}");
+            if (!File.Exists(candidate) && !Directory.Exists(candidate)) return candidate;
+        }
+        return Path.Combine(dir, $"{stem} ({Guid.NewGuid():N}){extension}");
+    }
+
+    /// <summary>列表里「打开位置」：文件打开所在目录，文件夹直接打开自身。</summary>
+    private void OpenShaderFolder_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not FrameworkElement { Tag: ShaderPackItem item }) return;
+        var dir = item.IsFolder ? item.FullPath : Path.GetDirectoryName(item.FullPath);
+        PageUi.OpenFolder(dir);
+        ShaderStatus.Text = "已打开：" + (string.IsNullOrWhiteSpace(dir) ? item.FullPath : dir);
+    }
+
+    /// <summary>删除光影包：先确认，再删 .zip 或整个文件夹（不可恢复，不进入回收站）；不涉及 options.txt。</summary>
+    private async void DeleteShader_Click(object sender, RoutedEventArgs e)
+    {
+        if (_shaderUpdateBusy) return;
+        if (sender is not FrameworkElement { Tag: ShaderPackItem item }) return;
+        if (_instance is null || !IsSafeShaderTarget(item.FullPath))
+        {
+            ShaderStatus.Text = "这个条目不在当前版本的 shaderpacks 目录里，已拒绝删除。";
+            return;
+        }
+
+        var exists = item.IsFolder ? Directory.Exists(item.FullPath) : File.Exists(item.FullPath);
+        if (!exists)
+        {
+            ShaderStatus.Text = "这个条目已经不存在，列表已刷新。";
+            await RefreshShadersAsync();
+            return;
+        }
+
+        var message = item.IsFolder
+            ? $"删除光影包文件夹「{item.FileName}」？\n\n文件夹里的所有文件都会被删除，且无法恢复（不会进入回收站）。"
+            : $"删除光影包「{item.FileName}」？\n\n删除后无法恢复（不会进入回收站）。";
+        if (!MessageDialog.Confirm(Owner, "删除光影", message, "删除", "取消")) return;
+
+        try
+        {
+            if (item.IsFolder) Directory.Delete(item.FullPath, recursive: true);
+            else File.Delete(item.FullPath);
+        }
+        catch (Exception ex)
+        {
+            ShaderStatus.Text = "删除失败：" + ex.Message;
+            return;
+        }
+
+        await RefreshShadersAsync();
+        ShaderStatus.Text = $"已删除光影包「{item.FileName}」。";
+    }
+
+    /// <summary>删除保险：目标必须严格位于当前版本的 shaderpacks 目录内，且不是目录本身。</summary>
+    private bool IsSafeShaderTarget(string path)
+    {
+        if (_instance is null) return false;
+        var full = SafeFullPath(path);
+        if (full.Length == 0) return false;
+        var dir = SafeFullPath(ShaderPacksDir(_instance));
+        if (dir.Length == 0 || !IsUnder(full, dir)) return false;
+        return !IsSameDirectory(full, dir);
+    }
+
+    /// <summary>在 Modrinth 上按 SHA1 查一遍 shaderpacks 里的 .zip，结果显示到「可更新的光影」区域（不写 options.txt）。</summary>
+    private async void CheckShaderUpdates_Click(object sender, RoutedEventArgs e)
+    {
+        if (_shaderUpdateBusy) return;
+        var instance = _instance;
+        if (instance is null)
+        {
+            ShaderStatus.Text = "当前没有选中版本，无法检查光影更新。";
+            return;
+        }
+
+        var dir = ShaderPacksDir(instance);
+        if (!Directory.Exists(dir))
+        {
+            ResetShaderUpdates();
+            ShaderStatus.Text = "这个版本还没有 shaderpacks 文件夹，先导入光影包再检查更新。";
+            return;
+        }
+
+        var gameVersion = instance.Version;
+        var channel = _store.Settings.ModUpdateChannel;
+        SetShaderUpdateBusy(true);
+        ShaderStatus.Text = "正在检查光影更新…";
+        try
+        {
+            // 只查 .zip：解压后的文件夹没有稳定的 SHA1；与资源包共用 CheckLocalPackUpdatesAsync。
+            var paths = await Task.Run(() => Directory.EnumerateFiles(dir)
+                .Where(path => path.EndsWith(".zip", StringComparison.OrdinalIgnoreCase))
+                .ToList());
+            if (paths.Count == 0)
+            {
+                if (ReferenceEquals(_instance, instance))
+                {
+                    ResetShaderUpdates();
+                    ShaderStatus.Text = "shaderpacks 目录里没有 .zip 光影包，无法按 SHA1 检查更新（解压后的文件夹不参与检查）。";
+                }
+                return;
+            }
+
+            var updates = await Task.Run(() => AppServices.Modrinth.CheckLocalPackUpdatesAsync(paths, gameVersion, channel));
+            if (!ReferenceEquals(_instance, instance)) return;
+
+            _shaderUpdates = updates;
+            BindShaderUpdates();
+            ShaderStatus.Text = updates.Count == 0
+                ? "没有发现可更新的光影包（仅支持 Modrinth 上架且按 SHA1 识别的 .zip；文件夹不参与检查）。"
+                : $"发现 {updates.Count} 个可更新的光影包，可在下方「可更新的光影」里逐个更新或全部更新。";
+        }
+        catch (Exception ex)
+        {
+            AppServices.Log("检查光影更新失败：" + ex);
+            if (ReferenceEquals(_instance, instance))
+            {
+                _shaderUpdates = null;
+                BindShaderUpdates();
+                ShaderStatus.Text = "检查光影更新失败：" + ex.Message;
+            }
+        }
+        finally
+        {
+            SetShaderUpdateBusy(false);
+        }
+    }
+
+    /// <summary>单个光影更新：确认后下载新文件并替换旧文件（不写 options.txt）；失败保留旧文件。</summary>
+    private async void ApplyShaderUpdate_Click(object sender, RoutedEventArgs e)
+    {
+        if (_shaderUpdateBusy) return;
+        if (sender is not FrameworkElement { Tag: ModUpdate update }) return;
+        var instance = _instance;
+        if (instance is null) return;
+
+        if (!MessageDialog.Confirm(Owner, "更新光影",
+                $"更新光影包「{update.FileName}」到 {update.Version}？\n会下载新版本并替换旧文件（不写入 options.txt）；失败时保留旧文件。",
+                "更新", "取消"))
+        {
+            return;
+        }
+
+        SetShaderUpdateBusy(true);
+        ShaderStatus.Text = $"正在更新光影包 {update.FileName}…";
+        try
+        {
+            var (ok, message) = await ApplyPackUpdateAsync(instance, update, ShaderPacksDir(instance), syncOptions: false, kindLabel: "光影");
+            if (!ReferenceEquals(_instance, instance)) return;
+            if (!ok)
+            {
+                if (!File.Exists(update.FilePath))
+                {
+                    _shaderUpdates?.Remove(update);
+                    BindShaderUpdates();
+                    await RefreshShadersAsync();
+                    if (!ReferenceEquals(_instance, instance)) return;
+                }
+                ShaderStatus.Text = $"更新光影包「{update.FileName}」失败：{message}";
+                return;
+            }
+
+            _shaderUpdates?.Remove(update);
+            BindShaderUpdates();
+            await RefreshShadersAsync();
+            if (!ReferenceEquals(_instance, instance)) return;
+            ShaderStatus.Text = $"已更新光影包「{update.FileName}」"
+                + (string.IsNullOrWhiteSpace(message) ? "。" : "；" + message);
+        }
+        catch (Exception ex)
+        {
+            AppServices.Log($"更新光影失败（{update.FileName}）：{ex}");
+            if (ReferenceEquals(_instance, instance)) ShaderStatus.Text = "更新光影失败：" + ex.Message;
+        }
+        finally
+        {
+            SetShaderUpdateBusy(false);
+        }
+    }
+
+    /// <summary>光影全部更新：串行逐个替换，单个失败不中断后面的光影，最后汇报成功 / 失败数量。</summary>
+    private async void ApplyAllShaderUpdates_Click(object sender, RoutedEventArgs e)
+    {
+        if (_shaderUpdateBusy) return;
+        var instance = _instance;
+        var pending = _shaderUpdates?.ToList();
+        if (instance is null || pending is null || pending.Count == 0) return;
+        if (!MessageDialog.Confirm(Owner, "更新全部光影",
+                $"依次更新 {pending.Count} 个光影包？\n会逐个下载并替换旧文件（不写入 options.txt）；光影仍需在游戏内重新选择。期间不要关闭启动器，单个失败不会中断后面的更新。",
+                "全部更新", "取消"))
+        {
+            return;
+        }
+
+        SetShaderUpdateBusy(true);
+        var dir = ShaderPacksDir(instance);
+        var succeeded = 0;
+        var failed = 0;
+        var lastError = "";
+        try
+        {
+            foreach (var update in pending)
+            {
+                if (!ReferenceEquals(_instance, instance)) break;
+                ShaderStatus.Text = $"正在更新光影包 {update.FileName}（{succeeded + failed + 1}/{pending.Count}）…";
+                bool ok;
+                string message;
+                try
+                {
+                    (ok, message) = await ApplyPackUpdateAsync(instance, update, dir, syncOptions: false, kindLabel: "光影");
+                }
+                catch (Exception ex)
+                {
+                    AppServices.Log($"更新光影失败（{update.FileName}）：{ex}");
+                    ok = false;
+                    message = ex.Message;
+                }
+                if (!ReferenceEquals(_instance, instance)) break;
+
+                if (ok)
+                {
+                    succeeded++;
+                    _shaderUpdates?.Remove(update);
+                }
+                else
+                {
+                    failed++;
+                    lastError = message;
+                }
+                BindShaderUpdates();
+            }
+
+            if (!ReferenceEquals(_instance, instance)) return;
+            await RefreshShadersAsync();
+            if (!ReferenceEquals(_instance, instance)) return;
+            ShaderStatus.Text = $"已更新 {succeeded} 个光影包"
+                + (failed > 0 ? $"，失败 {failed} 个（{lastError}）" : "")
+                + "；光影需要在游戏内用 Iris / OptiFine 重新选择。";
+        }
+        catch (Exception ex)
+        {
+            AppServices.Log("批量更新光影失败：" + ex);
+            if (ReferenceEquals(_instance, instance)) ShaderStatus.Text = "批量更新光影失败：" + ex.Message;
+        }
+        finally
+        {
+            SetShaderUpdateBusy(false);
+        }
+    }
+
+    /// <summary>「关闭」按钮：只隐藏光影更新区域，不删除任何文件。</summary>
+    private void CloseShaderUpdates_Click(object sender, RoutedEventArgs e)
+    {
+        ShaderUpdatesCard.Visibility = Visibility.Collapsed;
+    }
+
+    /// <summary>重新绑定光影更新结果：List 不是可观察集合，先清空 ItemsSource 再赋回同一实例。</summary>
+    private void BindShaderUpdates()
+    {
+        var updates = _shaderUpdates ?? new List<ModUpdate>();
+        ShaderUpdatesList.ItemsSource = null;
+        ShaderUpdatesList.ItemsSource = updates;
+        ShaderUpdatesSummary.Text = $"{updates.Count} 个";
+        ShaderUpdatesCard.Visibility = updates.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    /// <summary>清空光影更新结果并收起区域；切换版本 / 没有 .zip 光影包时调用。</summary>
+    private void ResetShaderUpdates()
+    {
+        _shaderUpdates = null;
+        ShaderUpdatesList.ItemsSource = null;
+        ShaderUpdatesSummary.Text = string.Empty;
+        ShaderUpdatesCard.Visibility = Visibility.Collapsed;
+    }
+
+    /// <summary>刷新列表后移除旧文件已经不存在（被删除 / 改名）的更新条目，避免点「更新」才报错。</summary>
+    private void PruneShaderUpdates()
+    {
+        var updates = _shaderUpdates;
+        if (updates is null || updates.Count == 0) return;
+        if (updates.RemoveAll(update => !File.Exists(update.FilePath)) > 0) BindShaderUpdates();
+    }
+
+    /// <summary>检查 / 更新 / 导入期间禁用相关按钮与列表，防止并发操作造成文件互相覆盖。</summary>
+    private void SetShaderUpdateBusy(bool busy)
+    {
+        _shaderUpdateBusy = busy;
+        CheckShaderUpdatesButton.IsEnabled = !busy;
+        RefreshShadersButton.IsEnabled = !busy;
+        ImportShaderButton.IsEnabled = !busy;
+        ApplyAllShaderUpdatesButton.IsEnabled = !busy;
+        ShaderUpdatesList.IsEnabled = !busy;
+        ShaderList.IsEnabled = !busy;
     }
 
     /* ==================== 截图（从工具页移过来，只看本地目录） ==================== */
@@ -2108,6 +3433,13 @@ public partial class InstanceSettingsView : UserControl
 
     /* ==================== 导出 / 高级管理 ==================== */
 
+    /// <summary>打开当前版本的备份与恢复弹层（版本页右键也有同一入口）。</summary>
+    private void OpenBackupManager_Click(object sender, RoutedEventArgs e)
+    {
+        if (_instance is null || MainWindow.Current is not { } main) return;
+        main.ShowModal(new BackupManagerView(_store, _instance), "备份与恢复");
+    }
+
     /// <summary>导出启动脚本：与真实启动共用同一套准备流程，脚本里带账户令牌，导出前后都要提醒。</summary>
     private async void ExportLaunchScript_Click(object sender, RoutedEventArgs e)
     {
@@ -2261,7 +3593,7 @@ public partial class InstanceSettingsView : UserControl
 
     /* ==================== 列表项模型 ==================== */
 
-    /// <summary>「设置」分区的加载器 chip：Key 直接写入 Instance.Loader，IsSelected 控制高亮。</summary>
+    /// <summary>「修改版本」分区的加载器 chip：Key 直接写入 Instance.Loader，IsSelected 控制高亮。</summary>
     public sealed class InstanceLoaderChip : PageVmBase
     {
         public string Key { get; init; } = "vanilla";
@@ -2286,12 +3618,32 @@ public partial class InstanceSettingsView : UserControl
         public long Bytes { get; init; }
         public string SizeText { get; init; } = "";
         public string TimeText { get; init; } = "";
+        /// <summary>是否已写入 options.txt 的 resourcePacks 列表。</summary>
+        public bool IsEnabled { get; set; }
+        public string ToggleLabel => IsEnabled ? "禁用" : "启用";
 
         /// <summary>左侧小图标用的字符：文件夹与压缩包区分开。</summary>
         public string Glyph => IsFolder ? "▤" : "▣";
 
         /// <summary>列表里显示的一行元信息。</summary>
         public string MetaText => $"{(IsFolder ? "文件夹" : "资源包")} · {SizeText} · {TimeText}";
+    }
+
+    /// <summary>光影列表里的一项：.zip 光影包或解压后的文件夹（光影由游戏内 Iris / OptiFine 选择，不维护启用状态）。</summary>
+    public sealed class ShaderPackItem
+    {
+        public string FullPath { get; init; } = "";
+        public string FileName { get; init; } = "";
+        public bool IsFolder { get; init; }
+        public long Bytes { get; init; }
+        public string SizeText { get; init; } = "";
+        public string TimeText { get; init; } = "";
+
+        /// <summary>左侧小图标用的字符：文件夹与压缩包区分开，与资源包列表保持一致。</summary>
+        public string Glyph => IsFolder ? "▤" : "▣";
+
+        /// <summary>列表里显示的一行元信息。</summary>
+        public string MetaText => $"{(IsFolder ? "文件夹" : "光影包")} · {SizeText} · {TimeText}";
     }
 
     /// <summary>截图统计 / 最近截图列表里的一项。</summary>

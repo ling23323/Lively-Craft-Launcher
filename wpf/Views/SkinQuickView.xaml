@@ -2,34 +2,123 @@
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              Background="Transparent">
-    <StackPanel MinWidth="420" MaxWidth="480">
-        <TextBlock Text="皮肤与披风" Style="{StaticResource H1Text}" FontSize="24" />
-        <TextBlock Text="更换当前账户的皮肤与披风；保存后账户头像使用皮肤头部。" Style="{StaticResource MutedText}"
-                   Margin="0,6,0,0" TextWrapping="Wrap" />
+    <UserControl.Resources>
+        <Style x:Key="ActionCard" TargetType="Border" BasedOn="{StaticResource Card}">
+            <Setter Property="Padding" Value="14" />
+        </Style>
+        <Style x:Key="ActionIconTile" TargetType="Border">
+            <Setter Property="Width" Value="36" />
+            <Setter Property="Height" Value="36" />
+            <Setter Property="CornerRadius" Value="11" />
+            <Setter Property="Background" Value="{DynamicResource SurfaceAltBrush}" />
+        </Style>
+        <Style x:Key="ActionIconGlyph" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="14" />
+            <Setter Property="FontWeight" Value="Bold" />
+            <Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}" />
+            <Setter Property="HorizontalAlignment" Value="Center" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+        </Style>
+        <Style x:Key="ActionTitle" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="13.5" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+            <Setter Property="Foreground" Value="{DynamicResource TextBrush}" />
+        </Style>
+    </UserControl.Resources>
 
-        <Border Style="{StaticResource CardTight}" Margin="0,16,0,0" Padding="16">
+    <StackPanel MinWidth="440" MaxWidth="500">
+        <!-- 模态卡片头已经显示「皮肤与披风」，这里不再重复大标题，只留一句说明 -->
+        <TextBlock Text="当前账户" Style="{StaticResource EyebrowText}" />
+        <TextBlock Text="更换当前账户的皮肤与披风；保存后账户头像使用皮肤头部。"
+                   Style="{StaticResource MutedText}" Margin="0,5,0,0" TextWrapping="Wrap" />
+
+        <!-- 账户卡：大头像 + 名称 + 已保存状态 -->
+        <Border Style="{StaticResource Card}" Margin="0,14,0,0" Padding="16">
             <StackPanel Orientation="Horizontal">
-                <Border Width="72" Height="72" CornerRadius="16" ClipToBounds="True"
-                        Background="{DynamicResource SurfaceAltBrush}">
-                    <Image x:Name="AvatarImage" Stretch="UniformToFill" />
-                </Border>
+                <Grid Width="80" Height="80" VerticalAlignment="Center">
+                    <Border CornerRadius="24" Background="{DynamicResource AccentSoftBrush}" />
+                    <TextBlock Text="?" FontSize="26" FontWeight="Bold" Foreground="{DynamicResource AccentTextBrush}"
+                               HorizontalAlignment="Center" VerticalAlignment="Center" />
+                    <Border CornerRadius="22" ClipToBounds="True" Margin="4">
+                        <Image x:Name="AvatarImage" Stretch="UniformToFill"
+                               RenderOptions.BitmapScalingMode="NearestNeighbor" />
+                    </Border>
+                </Grid>
                 <StackPanel Margin="14,0,0,0" VerticalAlignment="Center">
-                    <TextBlock x:Name="AccountNameText" FontSize="17" FontWeight="Bold"
-                               Foreground="{DynamicResource TextBrush}" />
-                    <TextBlock x:Name="SkinInfoText" Style="{StaticResource CaptionText}" Margin="0,4,0,0"
-                               TextWrapping="Wrap" />
+                    <TextBlock x:Name="AccountNameText" FontSize="18" FontWeight="Bold"
+                               Foreground="{DynamicResource TextBrush}" TextTrimming="CharacterEllipsis" MaxWidth="300" />
+                    <Border Style="{StaticResource Badge}" Margin="0,7,0,0" HorizontalAlignment="Left">
+                        <TextBlock x:Name="SkinInfoText" TextWrapping="Wrap" Foreground="{DynamicResource TextSecondaryBrush}" />
+                    </Border>
+                    <TextBlock Text="头像 / 皮肤预览会立即更新，不会影响游戏内已有皮肤。"
+                               Style="{StaticResource CaptionText}" Margin="0,8,0,0" TextWrapping="Wrap" />
                 </StackPanel>
             </StackPanel>
         </Border>
 
-        <StackPanel Orientation="Horizontal" Margin="0,14,0,0">
-            <Button Content="更换皮肤" Style="{StaticResource PrimaryButton}" Height="34" Padding="14,0"
-                    Click="PickSkin_Click" />
-            <Button Content="更换披风" Style="{StaticResource SecondaryButton}" Height="34" Padding="14,0"
-                    Margin="8,0,0,0" Click="PickCape_Click" />
-        </StackPanel>
+        <!-- 两个操作卡片：皮肤 / 披风 -->
+        <Grid Margin="0,12,0,0">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
 
-        <TextBlock x:Name="StatusText" Style="{StaticResource CaptionText}" Margin="0,10,0,0"
-                   TextWrapping="Wrap" />
+            <Border Style="{StaticResource ActionCard}" Margin="0,0,6,0">
+                <StackPanel>
+                    <StackPanel Orientation="Horizontal">
+                        <Border Style="{StaticResource ActionIconTile}" Background="{DynamicResource AccentSoftBrush}">
+                            <TextBlock Text="肤" Style="{StaticResource ActionIconGlyph}"
+                                       Foreground="{DynamicResource AccentTextBrush}" />
+                        </Border>
+                        <StackPanel Margin="9,0,0,0" VerticalAlignment="Center">
+                            <TextBlock Text="皮肤" Style="{StaticResource ActionTitle}" />
+                            <TextBlock Text="64×64 / 64×32 PNG" Style="{StaticResource CaptionText}" />
+                        </StackPanel>
+                    </StackPanel>
+                    <TextBlock Text="选择一张 PNG 作为账户头像与皮肤预览。" Style="{StaticResource MutedText}"
+                               Margin="0,10,0,0" TextWrapping="Wrap" />
+                    <Button Content="更换皮肤" Style="{StaticResource PrimaryButton}" Height="32" Margin="0,12,0,0"
+                            Click="PickSkin_Click" />
+                </StackPanel>
+            </Border>
+
+            <Border Grid.Column="1" Style="{StaticResource ActionCard}" Margin="6,0,0,0">
+                <StackPanel>
+                    <StackPanel Orientation="Horizontal">
+                        <Border Style="{StaticResource ActionIconTile}" Background="{DynamicResource PurpleSoftBrush}">
+                            <TextBlock Text="披" Style="{StaticResource ActionIconGlyph}"
+                                       Foreground="{DynamicResource PurpleBrush}" />
+                        </Border>
+                        <StackPanel Margin="9,0,0,0" VerticalAlignment="Center">
+                            <TextBlock Text="披风" Style="{StaticResource ActionTitle}" />
+                            <TextBlock Text="64×32 PNG" Style="{StaticResource CaptionText}" />
+                        </StackPanel>
+                    </StackPanel>
+                    <TextBlock Text="手动指定本地披风图片，仅用于记录与预览。" Style="{StaticResource MutedText}"
+                               Margin="0,10,0,0" TextWrapping="Wrap" />
+                    <Button Content="更换披风" Style="{StaticResource SecondaryButton}" Height="32" Margin="0,12,0,0"
+                            Click="PickCape_Click" />
+                </StackPanel>
+            </Border>
+        </Grid>
+
+        <!-- 保存反馈 + 说明 -->
+        <Border Margin="0,12,0,0" Padding="12,9" CornerRadius="10"
+                Background="{DynamicResource SurfaceAltBrush}"
+                BorderBrush="{DynamicResource LineBrush}" BorderThickness="1">
+            <StackPanel Orientation="Horizontal">
+                <Ellipse Width="6" Height="6" Fill="{DynamicResource AccentBrush}" VerticalAlignment="Center"
+                         Margin="0,0,8,0" />
+                <TextBlock x:Name="StatusText" Style="{StaticResource CaptionText}" TextWrapping="Wrap"
+                           VerticalAlignment="Center" Text="选择文件后会自动保存到本地数据目录；可在账户页随时重新导入。" />
+            </StackPanel>
+        </Border>
+
+        <Grid Margin="0,14,0,0">
+            <TextBlock Text="更换后立即写入当前账户；关闭弹层即可返回。" Style="{StaticResource CaptionText}"
+                       VerticalAlignment="Center" />
+            <Button Content="完成" Style="{StaticResource SecondaryButton}" Height="32" Padding="18,0"
+                    HorizontalAlignment="Right" Click="Close_Click" />
+        </Grid>
     </StackPanel>
 </UserControl>

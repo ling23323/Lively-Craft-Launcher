@@ -38,7 +38,7 @@ public partial class HomeView : UserControl
         var store = AppServices.Store;
         var instance = store.Instances.FirstOrDefault(i => i.Name == row.Name);
         if (instance is null) return;
-        // 点击最近版本直接启动对应游戏（不再只是跳到版本页）
+        // 点击最近版本直接启动对应游戏
         await _vm.LaunchInstanceAsync(instance);
     }
 
@@ -58,24 +58,7 @@ public partial class HomeView : UserControl
     private void OpenInstances_Click(object sender, RoutedEventArgs e)
         => (Window.GetWindow(this) as MainWindow)?.NavigateTo("instances");
 
-    /// <summary>
-    /// 右上角账户卡片：有账户 → 打开账户页；没有账户 → 在主窗口内置模态层里弹出「添加账户」选择器，
-    /// 添加成功后立即刷新卡片（不必等切页）。
-    /// </summary>
-    private async void Account_Click(object sender, MouseButtonEventArgs e)
-    {
-        if (_vm.HasAccount)
-        {
-            (Window.GetWindow(this) as MainWindow)?.NavigateTo("accounts");
-            return;
-        }
-
-        var added = await AccountPrompt.EnsureAccountAsync(AppServices.Store, Window.GetWindow(this));
-        if (added is null) return;
-        _vm.Refresh();
-    }
-
-    /* 最近存档 / 最近服务器：整行点击直接启动，不再只是跳到游戏页 */
+    /* 最近存档 / 最近服务器：整行点击直接启动 */
 
     private async void RecentSave_Click(object sender, MouseButtonEventArgs e)
     {

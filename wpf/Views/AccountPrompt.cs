@@ -25,8 +25,8 @@ public static class AccountPrompt
         var main = ResolveMainWindow();
         if (main is null)
         {
-            // 没有主窗口（启动早期 / 关闭中）：退回旧的窗口式选择器，保证行为不变。
-            return EnsureAccountWithWindow(store, owner);
+            // 旧的独立「添加账户」窗口已移除；没有主窗口（启动早期 / 关闭中）时按取消处理。
+            return null;
         }
         if (!main.Dispatcher.CheckAccess())
         {
@@ -46,35 +46,6 @@ public static class AccountPrompt
         // 写配置仍然复用 AccountsViewModel 的统一入口（新账户自动设为当前账户）。
         AccountsViewModel.AddAccountToStore(store, account);
         // 通知主窗口刷新状态栏「当前账户」等信息
-        AppServices.NotifySettingsChanged();
-        return account;
-    }
-
-    /// <summary>旧的独立窗口式选择器：只在没有主窗口 / 同步调用时使用。</summary>
-    private static Account? EnsureAccountWithWindow(Store store, Window? owner)
-    {
-        if (Application.Current is null) return null;
-
-        // Owner 必须是已经显示过的窗口；主窗口最小化时对话框可能被一起藏起来，这时退回屏幕居中。
-        var host = owner ?? Application.Current.MainWindow;
-        if (host is not null && (!host.IsLoaded || host.WindowState == WindowState.Minimized))
-        {
-            host = null;
-        }
-
-        var chooser = new AddAccountWindow(store);
-        if (host is not null)
-        {
-            chooser.Owner = host;
-        }
-        else
-        {
-            chooser.WindowStartupLocation = WindowStartupLocation.CenterScreen;
-        }
-
-        if (chooser.ShowDialog() != true || chooser.AddedAccount is not { } account) return null;
-
-        AccountsViewModel.AddAccountToStore(store, account);
         AppServices.NotifySettingsChanged();
         return account;
     }

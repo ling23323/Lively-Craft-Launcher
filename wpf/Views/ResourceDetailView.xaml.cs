@@ -9,9 +9,9 @@ using LivelyCraft.ViewModels;
 namespace LivelyCraft.Views;
 
 /// <summary>
-/// 社区资源详情卡片（内置模态层的 UserControl 版本，内容 / 绑定与旧版资源详情窗口一致）：
+/// 社区资源详情卡片（内置模态层的 UserControl）：
 /// 项目信息、可用版本（按目标版本 / 加载器筛选）、必需前置与指定版本安装，支持 Modrinth 与 CurseForge。
-/// 关闭按钮通过 <see cref="ModalHost.Close"/> 收起卡片；没有主窗口时 <see cref="Show"/> 退回旧的独立窗口。
+/// 关闭按钮通过 <see cref="ModalHost.Close"/> 收起卡片；没有主窗口时不打开（只记日志）。
 /// </summary>
 public partial class ResourceDetailView : UserControl
 {
@@ -47,8 +47,8 @@ public partial class ResourceDetailView : UserControl
     }
 
     /// <summary>
-    /// 在主窗口的内置模态层里打开资源详情；没有主窗口 / 已有别的模态卡片时退回旧的独立窗口，
-    /// 保证入口不会因为宿主不可用而失效。可从任意线程调用。
+    /// 在主窗口的内置模态层里打开资源详情；没有主窗口或已有别的模态卡片时放弃打开并记日志，
+    /// 避免把正在看的内容顶掉。可从任意线程调用。
     /// </summary>
     public static void Show(ModrinthProject project, string kind, Instance? instance)
     {
@@ -68,7 +68,7 @@ public partial class ResourceDetailView : UserControl
             return;
         }
 
-        // 没有主窗口 / 已有模态卡片：退回独立窗口，避免把正在看的内容顶掉。
+        // 没有主窗口 / 已有模态卡片：记录日志，不顶掉当前内容。
         AppServices.Log("无法打开资源详情：主窗口不可用。");
     }
 
@@ -101,6 +101,7 @@ public partial class ResourceDetailView : UserControl
         }
         if (_project.Loaders.Count > 0) meta.Add(string.Join(" / ", _project.Loaders));
         ProjectTypes.Text = string.Join(" · ", meta);
+        ProjectTypesBadge.Visibility = meta.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
         ProjectDescription.Text = string.IsNullOrWhiteSpace(_project.Description) ? "暂无描述" : _project.Description;
         ProjectDescription.ToolTip = ProjectDescription.Text;
 
@@ -194,12 +195,15 @@ public partial class ResourceDetailView : UserControl
         DetailFile.Text = string.IsNullOrWhiteSpace(version.FileName)
             ? ""
             : $"文件：{version.FileName}{(string.IsNullOrWhiteSpace(version.SizeText) ? "" : $"（{version.SizeText}）")}";
+        DetailFileCard.Visibility = string.IsNullOrWhiteSpace(DetailFile.Text) ? Visibility.Collapsed : Visibility.Visible;
         DependencyText.Text = version.DependencyText;
         ChangelogText.Text = string.IsNullOrWhiteSpace(version.Changelog)
             ? ""
             : version.Changelog.Length > 900
                 ? version.Changelog[..900] + "…"
                 : version.Changelog;
+        // 没有更新日志时连标题一起隐藏，避免出现空分区。
+        ChangelogTitle.Visibility = string.IsNullOrWhiteSpace(ChangelogText.Text) ? Visibility.Collapsed : Visibility.Visible;
 
         await ResolveDependencyNamesAsync(version);
     }
@@ -292,13 +296,13 @@ public partial class ResourceDetailView : UserControl
         if (ok)
         {
             if (string.Equals(_kind, "mod", StringComparison.OrdinalIgnoreCase))
-        {
-            var modsDir = System.IO.Path.Combine(PageUi.InstanceDir(AppServices.Store, _instance), "mods");
-            _instance.ModCount = System.IO.Directory.Exists(modsDir)
-                ? System.IO.Directory.GetFiles(modsDir, "*.jar").Length
-                  + System.IO.Directory.GetFiles(modsDir, "*.jar.disabled").Length
-                : 0;
-        }
+            {
+                var modsDir = System.IO.Path.Combine(PageUi.InstanceDir(AppServices.Store, _instance), "mods");
+                _instance.ModCount = System.IO.Directory.Exists(modsDir)
+                    ? System.IO.Directory.GetFiles(modsDir, "*.jar").Length
+                      + System.IO.Directory.GetFiles(modsDir, "*.jar.disabled").Length
+                    : 0;
+            }
             _store.Save();
             StatusText.Text = $"已安装「{version.VersionNumber}」到「{_instance.Name}」。";
         }

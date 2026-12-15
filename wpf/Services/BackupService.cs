@@ -10,10 +10,32 @@ public sealed class BackupInfo
     public string Name { get; init; } = "";
     public DateTime CreatedAt { get; init; }
     public long Size { get; init; }
-    public string SizeText => Size > 1024 * 1024 ? $"{Size / 1024.0 / 1024.0:0.0} MB" : $"{Size / 1024.0:0} KB";
+    public string SizeText => BackupService.FormatSize(Size);
 
     /// <summary>是否为「退出游戏后自动备份」生成的文件（列表里会加标记，清理时只动自动备份）。</summary>
     public bool IsAuto => Name.StartsWith(BackupService.AutoPrefix, StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>是否为「恢复前自动创建的安全备份」生成的文件（文件名带 before-restore- 前缀）。</summary>
+    public bool IsSafety => Name.StartsWith(BackupService.BeforeRestorePrefix, StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>列表里显示的名称：去掉类型前缀与 .zip 后缀，完整文件名 / 路径在工具提示里。</summary>
+    public string DisplayName
+    {
+        get
+        {
+            var name = Name;
+            if (name.EndsWith(".zip", StringComparison.OrdinalIgnoreCase)) name = name[..^4];
+            if (name.StartsWith(BackupService.AutoPrefix, StringComparison.OrdinalIgnoreCase))
+            {
+                name = name[BackupService.AutoPrefix.Length..];
+            }
+            else if (name.StartsWith(BackupService.BeforeRestorePrefix, StringComparison.OrdinalIgnoreCase))
+            {
+                name = name[BackupService.BeforeRestorePrefix.Length..];
+            }
+            return name;
+        }
+    }
 }
 
 /// <summary>版本备份：把 mods / config / saves / options.txt 打包成 zip，可恢复。</summary>
@@ -23,6 +45,33 @@ public sealed class BackupService
 
     /// <summary>自动备份文件名前缀：与手动备份区分，清理时只删自动备份。</summary>
     public const string AutoPrefix = "auto-";
+
+    /// <summary>恢复前安全备份的文件名前缀：不参与自动备份清理，列表里单独标记。</summary>
+    public const string BeforeRestorePrefix = "before-restore-";
+
+    /// <summary>备份根目录：所有版本的备份 zip 都存放在这里。</summary>
+    public static string BackupDirectory => Path.Combine(Paths.Root, "backups");
+
+    /// <summary>把字节数格式化成列表里显示的大小（与旧的 SizeText 输出保持一致）。</summary>
+    public static string FormatSize(long bytes)
+        => bytes > 1024 * 1024 ? $"{bytes / 1024.0 / 1024.0:0.0} MB" : $"{bytes / 1024.0:0} KB";
+
+    /// <summary>路径是否位于备份根目录内（防止对目录外的文件执行删除等操作）。</summary>
+    public static bool IsInsideBackupDirectory(string? path)
+    {
+        if (string.IsNullOrWhiteSpace(path)) return false;
+        try
+        {
+            var root = Path.GetFullPath(BackupDirectory);
+            var prefix = root.EndsWith(Path.DirectorySeparatorChar) ? root : root + Path.DirectorySeparatorChar;
+            var full = Path.GetFullPath(path);
+            return full.StartsWith(prefix, StringComparison.OrdinalIgnoreCase);
+        }
+        catch
+        {
+            return false;
+        }
+    }
 
     public static string InstanceDir(Store store, Instance instance)
     {
@@ -36,7 +85,7 @@ public sealed class BackupService
         var source = InstanceDir(store, instance);
         if (!Directory.Exists(source)) throw new DirectoryNotFoundException("版本目录不存在：" + source);
 
-        var dir = Path.Combine(Paths.Root, "backups");
+        var dir = BackupDirectory;
         Directory.CreateDirectory(dir);
         var stamp = DateTime.Now.ToString("yyyyMMdd-HHmmss");
         var baseName = $"{prefix}{Sanitize(instance.Name)}-{stamp}";
@@ -70,6 +119,13 @@ public sealed class BackupService
     }
 
     /// <summary>
+    /// 创建「恢复前安全备份」：在真正恢复前先给当前版本目录留一份带 before-restore- 前缀的备份。
+    /// 创建失败会抛出异常，调用方应中止恢复（避免没有回退点就覆盖文件）。
+    /// </summary>
+    public BackupInfo CreateBeforeRestore(Store store, Instance instance)
+        => Create(store, instance, BeforeRestorePrefix);
+
+    /// <summary>
     /// 退出游戏后自动备份：打包版本目录，只保留最近 <paramref name="keep"/> 份自动备份。
     /// 任何失败都只写日志，不影响游戏退出流程。
     /// </summary>
@@ -94,7 +150,7 @@ public sealed class BackupService
         try
         {
             if (keep < 1) keep = 1;
-            var dir = Path.Combine(Paths.Root, "backups");
+            var dir = BackupDirectory;
             if (!Directory.Exists(dir)) return;
             var stale = Directory.EnumerateFiles(dir, $"{AutoPrefix}{Sanitize(instanceName)}-*.zip")
                 .OrderByDescending(File.GetLastWriteTimeUtc)
@@ -121,7 +177,7 @@ public sealed class BackupService
 
     public List<BackupInfo> List(Instance instance)
     {
-        var dir = Path.Combine(Paths.Root, "backups");
+        var dir = BackupDirectory;
         if (!Directory.Exists(dir)) return new List<BackupInfo>();
         var name = Sanitize(instance.Name);
         return Directory.EnumerateFiles(dir, "*.zip")
@@ -135,10 +191,28 @@ public sealed class BackupService
             .ToList();
     }
 
-    /// <summary>文件名是否属于该版本的备份（手动 `名-时间.zip` 或自动 `auto-名-时间.zip`）。</summary>
+    /// <summary>文件名是否属于该版本的备份（手动 `名-时间.zip`、自动 `auto-名-时间.zip` 或恢复前安全 `before-restore-名-时间.zip`）。</summary>
     private static bool IsBackupOf(string fileName, string sanitizedName)
         => fileName.StartsWith($"{sanitizedName}-", StringComparison.OrdinalIgnoreCase)
-           || fileName.StartsWith($"{AutoPrefix}{sanitizedName}-", StringComparison.OrdinalIgnoreCase);
+           || fileName.StartsWith($"{AutoPrefix}{sanitizedName}-", StringComparison.OrdinalIgnoreCase)
+           || fileName.StartsWith($"{BeforeRestorePrefix}{sanitizedName}-", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// 删除一份备份：只允许删除备份根目录内的 .zip 文件，避免误删版本目录或其它位置的资料。
+    /// 文件不存在时抛出 <see cref="FileNotFoundException"/>，由调用方决定如何提示。
+    /// </summary>
+    public void Delete(BackupInfo backup)
+    {
+        ArgumentNullException.ThrowIfNull(backup);
+        var path = backup.Path;
+        if (!IsInsideBackupDirectory(path)
+            || !path.EndsWith(".zip", StringComparison.OrdinalIgnoreCase))
+        {
+            throw new InvalidOperationException("只能删除备份目录内的 .zip 备份文件：" + path);
+        }
+        if (!File.Exists(path)) throw new FileNotFoundException("备份文件不存在：" + path, path);
+        File.Delete(path);
+    }
 
     public int Restore(Store store, Instance instance, string zipPath)
     {

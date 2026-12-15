@@ -8,7 +8,7 @@
         <Style TargetType="ScrollBar" BasedOn="{StaticResource ThinScrollBar}" />
 
         <!--
-            版本图标：PCL2 风格 32×32 贴图（Assets/version-icons），按加载器 / 错误状态显示。
+ 版本图标：PCL2 风格像素贴图（Assets/version-icons），按加载器 / 错误状态显示。
             版本有自定义图标（Instance.IconPath）时把图片整块盖住加载器图标；
             路径为空或文件无效时图片不显示，自动露出底下的加载器图标。
         -->
@@ -79,13 +79,13 @@
 
         <!-- ===== 实例卡片网格 ===== -->
         <!--
-            卡片容器：圆角 14 的玻璃卡（Panel 底 + GlassBorder 描边，悬停提亮到 PanelStrong + LineStrong 描边），
-            选中用 AccentSoft 底 + Accent 描边。固定 275×196，由 WrapPanel 自动换行；
-            右侧详情面板占 310，窗口约 1600 宽时一行 3 张卡，窄窗口自动减列。
+            卡片容器：圆角 14 的玻璃卡（Panel 底 + GlassBorder 描边，悬停提亮到 PanelStrong + LineStrong 描边）。
+            左键点击不显示选中框（选中状态仍供批量操作使用）；固定 275×196，由 WrapPanel 自动换行；
+            卡片网格占满整行；详情通过卡片上的「版本设置」进入。
         -->
         <Style x:Key="InstanceCardItem" TargetType="ListBoxItem">
             <Setter Property="Width" Value="275" />
-            <Setter Property="Height" Value="196" />
+            <Setter Property="Height" Value="200" />
             <Setter Property="Margin" Value="0,0,8,12" />
             <Setter Property="Padding" Value="0" />
             <Setter Property="HorizontalContentAlignment" Value="Stretch" />
@@ -98,18 +98,76 @@
                     <ControlTemplate TargetType="ListBoxItem">
                         <Border x:Name="bd" CornerRadius="14" BorderThickness="1" Padding="14,12"
                                 Background="{DynamicResource PanelBrush}"
-                                BorderBrush="{DynamicResource GlassBorderBrush}">
-                            <ContentPresenter />
+                                BorderBrush="{DynamicResource GlassBorderBrush}"
+                                RenderTransformOrigin="0.5,0.5">
+                            <Border.RenderTransform>
+                                <TransformGroup>
+                                    <ScaleTransform x:Name="cardScale" ScaleX="1" ScaleY="1" />
+                                    <TranslateTransform x:Name="cardLift" Y="0" />
+                                </TransformGroup>
+                            </Border.RenderTransform>
+                            <Grid>
+                                <ContentPresenter />
+                                <!-- 当前版本左侧强调条：与「当前版本」徽标一起标出活动版本 -->
+                                <Border x:Name="currentBar" Width="3" Height="46" CornerRadius="2"
+                                        HorizontalAlignment="Left" VerticalAlignment="Center" Margin="-13,0,0,0"
+                                        Background="{DynamicResource AccentBrush}" Visibility="Collapsed"
+                                        IsHitTestVisible="False" />
+                            </Grid>
                         </Border>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">
                                 <Setter TargetName="bd" Property="Background" Value="{DynamicResource PanelStrongBrush}" />
                                 <Setter TargetName="bd" Property="BorderBrush" Value="{DynamicResource LineStrongBrush}" />
+                                <Setter TargetName="bd" Property="Effect">
+                                    <Setter.Value>
+                                        <DropShadowEffect BlurRadius="22" ShadowDepth="6" Direction="270"
+                                                          Color="#44000000" Opacity="0.5" />
+                                    </Setter.Value>
+                                </Setter>
+                                <Trigger.EnterActions>
+                                    <BeginStoryboard x:Name="CardHoverIn" HandoffBehavior="SnapshotAndReplace">
+                                        <Storyboard>
+                                            <DoubleAnimation Storyboard.TargetName="cardScale" Storyboard.TargetProperty="ScaleX"
+                                                             To="1.018" Duration="0:0:0.16">
+                                                <DoubleAnimation.EasingFunction><QuadraticEase EasingMode="EaseOut" /></DoubleAnimation.EasingFunction>
+                                            </DoubleAnimation>
+                                            <DoubleAnimation Storyboard.TargetName="cardScale" Storyboard.TargetProperty="ScaleY"
+                                                             To="1.018" Duration="0:0:0.16">
+                                                <DoubleAnimation.EasingFunction><QuadraticEase EasingMode="EaseOut" /></DoubleAnimation.EasingFunction>
+                                            </DoubleAnimation>
+                                            <DoubleAnimation Storyboard.TargetName="cardLift" Storyboard.TargetProperty="Y"
+                                                             To="-3" Duration="0:0:0.16">
+                                                <DoubleAnimation.EasingFunction><QuadraticEase EasingMode="EaseOut" /></DoubleAnimation.EasingFunction>
+                                            </DoubleAnimation>
+                                        </Storyboard>
+                                    </BeginStoryboard>
+                                </Trigger.EnterActions>
+                                <Trigger.ExitActions>
+                                    <BeginStoryboard x:Name="CardHoverOut" HandoffBehavior="SnapshotAndReplace">
+                                        <Storyboard>
+                                            <DoubleAnimation Storyboard.TargetName="cardScale" Storyboard.TargetProperty="ScaleX"
+                                                             To="1" Duration="0:0:0.14" />
+                                            <DoubleAnimation Storyboard.TargetName="cardScale" Storyboard.TargetProperty="ScaleY"
+                                                             To="1" Duration="0:0:0.14" />
+                                            <DoubleAnimation Storyboard.TargetName="cardLift" Storyboard.TargetProperty="Y"
+                                                             To="0" Duration="0:0:0.14" />
+                                        </Storyboard>
+                                    </BeginStoryboard>
+                                </Trigger.ExitActions>
                             </Trigger>
-                            <Trigger Property="IsSelected" Value="True">
-                                <Setter TargetName="bd" Property="Background" Value="{DynamicResource AccentSoftBrush}" />
+                            <!-- 当前版本：强调色描边 + 强调条 + 轻投影；放在悬停之后，悬停时也保持强调描边 -->
+                            <DataTrigger Binding="{Binding IsCurrent}" Value="True">
+                                <Setter TargetName="bd" Property="Background" Value="{DynamicResource PanelStrongBrush}" />
                                 <Setter TargetName="bd" Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
-                            </Trigger>
+                                <Setter TargetName="currentBar" Property="Visibility" Value="Visible" />
+                                <Setter TargetName="bd" Property="Effect">
+                                    <Setter.Value>
+                                        <DropShadowEffect BlurRadius="18" ShadowDepth="4" Direction="270"
+                                                          Color="#33000000" Opacity="0.4" />
+                                    </Setter.Value>
+                                </Setter>
+                            </DataTrigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
                 </Setter.Value>
@@ -235,12 +293,25 @@
 
         <!-- 页头 -->
         <Grid>
-            <StackPanel VerticalAlignment="Center">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <!-- 页头图标块：与版本卡片 / 设置分区保持同一套圆角方形视觉语言 -->
+            <Border Width="42" Height="42" CornerRadius="13" VerticalAlignment="Center" Margin="0,0,12,0"
+                    Background="{DynamicResource AccentSoftBrush}">
+                <TextBlock Text="&#xE7B8;" FontFamily="Segoe MDL2 Assets" FontSize="18"
+                           Foreground="{DynamicResource AccentTextBrush}"
+                           HorizontalAlignment="Center" VerticalAlignment="Center" />
+            </Border>
+            <StackPanel Grid.Column="1" VerticalAlignment="Center">
                 <TextBlock Text="{Binding Title}" Style="{StaticResource H1Text}" />
                 <TextBlock Text="{Binding Subtitle}" Style="{StaticResource BodyText}" Margin="0,6,0,0" />
             </StackPanel>
-            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
-                <ComboBox x:Name="JavaCombo" Style="{StaticResource GlassComboBox}" Width="180" Height="30" Margin="0,0,10,0"
+            <StackPanel Grid.Column="2" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
+                <TextBlock Text="Java" Style="{StaticResource CaptionText}" VerticalAlignment="Center" Margin="0,0,7,0" />
+                <ComboBox x:Name="JavaCombo" Style="{StaticResource GlassComboBox}" Width="180" Height="32" Margin="0,0,10,0"
                           ItemsSource="{Binding JavaOptions}"
                           ToolTip="选择 Java；默认自动选择">
                     <ComboBox.ItemTemplate>
@@ -250,11 +321,23 @@
                     </ComboBox.ItemTemplate>
                 </ComboBox>
                 <!-- 导入已有版本：不复制文件，只把已有 .minecraft / versions 目录里的版本登记进来 -->
-                <Button Content="导入版本…" Style="{StaticResource SecondaryButton}" Height="36" Padding="14,0"
+                <Button Style="{StaticResource SecondaryButton}" Height="36" Padding="12,0"
                         Margin="0,0,10,0" Click="ImportVersions_Click"
-                        ToolTip="从已有的 .minecraft 目录或其中的 versions 目录导入版本（不复制文件）" />
-                            <Button Content="新建版本" Style="{StaticResource PrimaryButton}" Height="36" Width="112"
-                        Click="New_Click" Visibility="{Binding ShowCreateButton, Converter={StaticResource BoolToVisibility}}" />
+                        ToolTip="从已有的 .minecraft 目录或其中的 versions 目录导入版本（不复制文件）">
+                    <StackPanel Orientation="Horizontal">
+                        <TextBlock Text="&#xE8B7;" FontFamily="Segoe MDL2 Assets" FontSize="12"
+                                   VerticalAlignment="Center" Margin="0,0,6,0" />
+                        <TextBlock Text="导入版本…" VerticalAlignment="Center" />
+                    </StackPanel>
+                </Button>
+                <Button Style="{StaticResource PrimaryButton}" Height="36" Width="120" Click="New_Click"
+                        ToolTip="到下载页新建并安装一个版本">
+                    <StackPanel Orientation="Horizontal">
+                        <TextBlock Text="&#xE710;" FontFamily="Segoe MDL2 Assets" FontSize="12"
+                                   VerticalAlignment="Center" Margin="0,0,6,0" />
+                        <TextBlock Text="新建版本" VerticalAlignment="Center" />
+                    </StackPanel>
+                </Button>
             </StackPanel>
         </Grid>
 
@@ -306,7 +389,15 @@
                         <ColumnDefinition Width="*" />
                         <ColumnDefinition Width="Auto" />
                     </Grid.ColumnDefinitions>
-                    <TextBlock Text="游戏目录" Style="{StaticResource CaptionText}" VerticalAlignment="Center" />
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                        <Border Width="24" Height="24" CornerRadius="7" Margin="0,0,8,0"
+                                Background="{DynamicResource AccentSoftBrush}">
+                            <TextBlock Text="&#xE8B7;" FontFamily="Segoe MDL2 Assets" FontSize="11"
+                                       Foreground="{DynamicResource AccentTextBrush}"
+                                       HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        </Border>
+                        <TextBlock Text="游戏目录" Style="{StaticResource CaptionText}" VerticalAlignment="Center" />
+                    </StackPanel>
                     <ComboBox x:Name="GameDirCombo" Grid.Column="1" Style="{StaticResource GlassComboBox}" Height="30"
                               Margin="10,0,12,0" MaxWidth="420" MinWidth="320" HorizontalAlignment="Left"
                               ItemsSource="{Binding GameDirOptions}"
@@ -366,7 +457,7 @@
                         <Button Content="添加游戏目录…" Style="{StaticResource SecondaryButton}" Height="28" Padding="10,0"
                                 ToolTip="选择包含 versions 的文件夹（或 .minecraft 的父目录），并扫描其中的版本"
                                 Click="AddGameDir_Click" />
-                        <Button Content="打开目录" Style="{StaticResource SecondaryButton}" Height="28" Padding="10,0"
+                        <Button Content="打开目录" Style="{StaticResource GhostButton}" Height="28" Padding="10,0"
                                 Margin="4,0,0,0" Click="OpenGameDir_Click" />
                     </StackPanel>
                 </Grid>
@@ -379,65 +470,102 @@
         </Border>
 
         <Grid Grid.Row="3" Margin="0,16,0,0">
-            <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="*" />
-                <!-- 右侧详情面板固定 310：1600 宽窗口时左侧正好放 3 张 300 宽卡片；
-                     窗口更窄时由 InstancesView.xaml.cs 的响应式逻辑把这一列收为 0，卡片改为整行换行。 -->
-                <ColumnDefinition x:Name="DetailColumn" Width="310" />
-            </Grid.ColumnDefinitions>
 
             <!-- 版本列表 -->
-            <Border Style="{StaticResource PageSurface}" Padding="0,4,18,0" Margin="0,0,18,0">
+            <Border Style="{StaticResource PageSurface}" Padding="0,4,0,0" Margin="0,0,0,0">
                 <Grid>
                     <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
                         <RowDefinition Height="Auto" />
                         <RowDefinition Height="Auto" />
                         <RowDefinition Height="*" />
                     </Grid.RowDefinitions>
 
+                    <!-- 第一行：列表标题 / 数量 + 分组与收藏筛选 -->
                     <Grid>
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="*" />
                             <ColumnDefinition Width="Auto" />
                         </Grid.ColumnDefinitions>
-                        <TextBlock Text="{Binding ListGroupTitle}" Style="{StaticResource EyebrowText}" VerticalAlignment="Center"
-                                   TextTrimming="CharacterEllipsis" Margin="0,0,10,0" />
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                            <Border Width="3" Height="14" CornerRadius="2" VerticalAlignment="Center"
+                                    Margin="0,0,8,0" Background="{DynamicResource AccentBrush}" />
+                            <TextBlock Text="{Binding ListGroupTitle}" Style="{StaticResource EyebrowText}"
+                                       VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                            <Border Style="{StaticResource Badge}" Margin="8,0,0,0">
+                                <TextBlock x:Name="ListCountText" Text="共 0 个" />
+                            </Border>
+                        </StackPanel>
                         <StackPanel Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
+                            <TextBlock Text="分组" Style="{StaticResource CaptionText}" VerticalAlignment="Center"
+                                       Margin="0,0,6,0" />
                             <!-- 分组方式切换：默认「版本分类」（PCL2 风格：可安装 Mod / 常规版本 / 错误的版本）；可切回「游戏目录」 -->
-                            <ComboBox x:Name="GroupModeBox" Width="96" Height="28" Margin="0,0,8,0"
+                            <ComboBox x:Name="GroupModeBox" Width="96" Height="28" Margin="0,0,12,0"
                                       Style="{StaticResource GlassComboBox}"
                                       ItemsSource="{Binding GroupModes}"
                                       SelectedItem="{Binding GroupMode, Mode=TwoWay}"
-                                      ToolTip="切换版本列表的分组方式：按游戏目录 / 按版本分类" />
-                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,8,0">
+                                      ToolTip="切换版本列表的分组方式：按版本分类 / 按游戏目录" />
+                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                                 <ToggleButton x:Name="OnlyFavoriteVersionsBox" Style="{StaticResource Switch}" VerticalAlignment="Center"
                                               Checked="FavoriteVersionsFilter_Changed" Unchecked="FavoriteVersionsFilter_Changed" />
                                 <TextBlock Text="仅看收藏" FontSize="12" VerticalAlignment="Center" Margin="6,0,0,0"
                                            Foreground="{DynamicResource TextSecondaryBrush}" />
                             </StackPanel>
-                            <TextBox Width="180" Height="28" Style="{StaticResource GlassTextBox}"
-                                     Text="{Binding SearchText, UpdateSourceTrigger=PropertyChanged}"
-                                     ToolTip="搜索版本名称 / 版本 / 加载器 / 目录" />
-                            <ComboBox Width="112" Height="28" Margin="6,0,0,0" Style="{StaticResource GlassComboBox}"
-                                      ItemsSource="{Binding SortModes}" SelectedItem="{Binding SortMode}" />
-                            <TextBlock x:Name="ListCountText" Margin="10,0,0,0" VerticalAlignment="Center"
-                                       Style="{StaticResource CaptionText}" Text="共 0 个" />
                         </StackPanel>
                     </Grid>
 
+                    <!-- 第二行：搜索 + 排序（左侧），多选快捷键提示（右侧） -->
+                    <Grid Grid.Row="1" Margin="0,10,0,0">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <Grid Width="280" Height="30">
+                            <TextBox Height="30" Style="{StaticResource GlassTextBox}"
+                                     Padding="30,0,10,0"
+                                     Text="{Binding SearchText, UpdateSourceTrigger=PropertyChanged}"
+                                     ToolTip="搜索版本名称 / 版本 / 加载器 / 目录" />
+                            <TextBlock Text="&#xE721;" FontFamily="Segoe MDL2 Assets" FontSize="11"
+                                       Foreground="{DynamicResource FaintBrush}" IsHitTestVisible="False"
+                                       VerticalAlignment="Center" HorizontalAlignment="Left" Margin="12,0,0,0" />
+                            <TextBlock Text="搜索版本名称 / 版本 / 加载器 / 目录" FontSize="12"
+                                       Foreground="{DynamicResource FaintBrush}" IsHitTestVisible="False"
+                                       VerticalAlignment="Center" HorizontalAlignment="Left" Margin="31,0,0,0"
+                                       TextTrimming="CharacterEllipsis">
+                                <TextBlock.Style>
+                                    <Style TargetType="TextBlock">
+                                        <Setter Property="Visibility" Value="Collapsed" />
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding SearchText}" Value="">
+                                                <Setter Property="Visibility" Value="Visible" />
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </TextBlock.Style>
+                            </TextBlock>
+                        </Grid>
+                        <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center" Margin="10,0,0,0">
+                            <TextBlock Text="排序" Style="{StaticResource CaptionText}" VerticalAlignment="Center"
+                                       Margin="0,0,6,0" />
+                            <ComboBox Width="112" Height="30" Style="{StaticResource GlassComboBox}"
+                                      ItemsSource="{Binding SortModes}" SelectedItem="{Binding SortMode}"
+                                      ToolTip="版本排序方式" />
+                        </StackPanel>
+                        <TextBlock Grid.Column="3" Text="Ctrl / Shift 多选 · Ctrl+A 全选" Style="{StaticResource CaptionText}"
+                                   VerticalAlignment="Center" Margin="12,0,0,0" />
+                    </Grid>
+
                     <!-- 多选批量操作条：列表里选中版本后出现（Ctrl / Shift 扩展选择） -->
-                    <Border Grid.Row="1" Margin="0,10,0,0" Padding="10,6" CornerRadius="11"
+                    <Border Grid.Row="2" Margin="0,10,0,0" Padding="10,6" CornerRadius="11"
                             Background="{DynamicResource AccentSoftBrush}"
                             BorderBrush="{DynamicResource AccentBrush}" BorderThickness="1"
-                    Visibility="{Binding HasMultipleSelection, Converter={StaticResource BoolToVisibility}}">
+                            Visibility="{Binding HasMultipleSelection, Converter={StaticResource BoolToVisibility}}">
                         <Grid>
                             <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                                 <TextBlock Text="{Binding MultiSelectionText}" FontSize="11.5" FontWeight="SemiBold"
                                            Foreground="{DynamicResource AccentTextBrush}" VerticalAlignment="Center" />
-                                <TextBlock Text="Ctrl / Shift 多选 · Ctrl+A 全选" Style="{StaticResource CaptionText}"
-                                           Foreground="{DynamicResource MutedBrush}"
-                                           Margin="8,0,0,0" VerticalAlignment="Center"
-                                           Visibility="{Binding HasMultipleSelection, Converter={StaticResource NotBoolToVisibility}}" />
                             </StackPanel>
                             <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
                                 <Button Content="批量启动" Style="{StaticResource GhostButton}" Height="26" Padding="10,0"
@@ -462,7 +590,7 @@
                         卡片按可视宽度自动换行（配合 InstanceList 样式里的 HorizontalScrollBarVisibility=Disabled，
                         否则 WrapPanel 会被无限宽度测量、永不换行）。版本量级（几十个）下性能足够。
                     -->
-                    <ListBox x:Name="InstanceList" Grid.Row="2" Style="{StaticResource InstanceList}" Margin="0,12,0,0"
+                    <ListBox x:Name="InstanceList" Grid.Row="3" Style="{StaticResource InstanceList}" Margin="0,12,0,0"
                              ScrollViewer.CanContentScroll="False"
                              VirtualizingPanel.IsVirtualizing="False"
                              SelectionMode="Extended" SelectionChanged="InstanceList_SelectionChanged"
@@ -511,34 +639,95 @@
                         </ListBox.GroupStyle>
                         <ListBox.ItemTemplate>
                             <DataTemplate>
-                                <Grid ToolTip="右键：启动 / 设为当前 / 目录 / 备份 / 克隆 / 导出">
+                                <Grid ToolTip="右键：启动 / 设为当前 / 目录 / 备份与恢复 / 克隆 / 导出">
                                     <!-- 卡片右键菜单：每个菜单项用 Tag 携带当前卡片；DataTemplate 里的 ContextMenu
                                          可能继承到旧数据，由 InstanceList_ContextMenuOpening 显式对齐（与下载页的做法一致）。 -->
                                     <Grid.ContextMenu>
                                         <ContextMenu>
-                                            <MenuItem Header="启动游戏" Tag="{Binding}" Click="RowLaunch_Click" />
-                                            <MenuItem Header="设为当前版本" Tag="{Binding}" Click="RowSetActive_Click" />
+                                            <MenuItem Header="{Binding Name}" InputGestureText="{Binding VersionText}"
+                                                      Style="{StaticResource ContextMenuHeaderItem}" />
                                             <Separator />
-                                            <MenuItem Header="打开版本目录" Tag="{Binding}" Click="RowOpenFolder_Click" />
-                                            <MenuItem Header="打开 Mod 目录" Tag="{Binding}" Click="RowOpenModsFolder_Click" />
+                                            <MenuItem Header="启动游戏" Tag="{Binding}" Click="RowLaunch_Click">
+                                                <MenuItem.Icon>
+                                                    <TextBlock Text="&#xE768;" FontFamily="Segoe MDL2 Assets" FontSize="13" />
+                                                </MenuItem.Icon>
+                                            </MenuItem>
+                                            <MenuItem Header="打开版本设置" Tag="{Binding}" Click="RowOpenSettings_Click">
+                                                <MenuItem.Icon>
+                                                    <TextBlock Text="&#xE713;" FontFamily="Segoe MDL2 Assets" FontSize="13" />
+                                                </MenuItem.Icon>
+                                            </MenuItem>
+                                            <MenuItem Header="{Binding FavoriteActionText}" Tag="{Binding}" Click="RowFavorite_Click">
+                                                <MenuItem.Icon>
+                                                    <TextBlock Text="{Binding FavoriteMenuGlyph}" FontFamily="Segoe MDL2 Assets" FontSize="13" />
+                                                </MenuItem.Icon>
+                                            </MenuItem>
+                                            <MenuItem Header="设为当前版本" Tag="{Binding}" Click="RowSetActive_Click">
+                                                <MenuItem.Icon>
+                                                    <TextBlock Text="&#xE73E;" FontFamily="Segoe MDL2 Assets" FontSize="13" />
+                                                </MenuItem.Icon>
+                                            </MenuItem>
                                             <Separator />
-                                            <MenuItem Header="备份当前版本" Tag="{Binding}" Click="RowBackup_Click" />
+                                            <MenuItem Header="打开版本目录" Tag="{Binding}" Click="RowOpenFolder_Click">
+                                                <MenuItem.Icon>
+                                                    <TextBlock Text="&#xE838;" FontFamily="Segoe MDL2 Assets" FontSize="13" />
+                                                </MenuItem.Icon>
+                                            </MenuItem>
+                                            <MenuItem Header="打开 Mod 目录" Tag="{Binding}" Click="RowOpenModsFolder_Click">
+                                                <MenuItem.Icon>
+                                                    <TextBlock Text="&#xE8B7;" FontFamily="Segoe MDL2 Assets" FontSize="13" />
+                                                </MenuItem.Icon>
+                                            </MenuItem>
+                                            <Separator />
+                                            <MenuItem Header="检查并修复" Tag="{Binding}" Click="RepairInstance_Click">
+                                                <MenuItem.Icon>
+                                                    <TextBlock Text="&#xE90F;" FontFamily="Segoe MDL2 Assets" FontSize="13" />
+                                                </MenuItem.Icon>
+                                            </MenuItem>
+                                            <MenuItem Header="备份当前版本" Tag="{Binding}" Click="RowBackup_Click">
+                                                <MenuItem.Icon>
+                                                    <TextBlock Text="&#xE74E;" FontFamily="Segoe MDL2 Assets" FontSize="13" />
+                                                </MenuItem.Icon>
+                                            </MenuItem>
+                                            <MenuItem Header="备份与恢复…" Tag="{Binding}" Click="RowBackupManager_Click"
+                                                      ToolTip="查看这个版本已有的备份，可恢复、删除或再创建备份">
+                                                <MenuItem.Icon>
+                                                    <TextBlock Text="&#xE81C;" FontFamily="Segoe MDL2 Assets" FontSize="13" />
+                                                </MenuItem.Icon>
+                                            </MenuItem>
                                             <MenuItem Header="克隆版本" Tag="{Binding}" Click="RowClone_Click"
                                                       IsEnabled="{Binding CanClone}"
                                                       ToolTip="{Binding CloneHint}"
-                                                      ToolTipService.ShowOnDisabled="True" />
-                                            <MenuItem Header="导出整合包" Tag="{Binding}" Click="RowExportModpack_Click" />
+                                                      ToolTipService.ShowOnDisabled="True">
+                                                <MenuItem.Icon>
+                                                    <TextBlock Text="&#xE8C8;" FontFamily="Segoe MDL2 Assets" FontSize="13" />
+                                                </MenuItem.Icon>
+                                            </MenuItem>
+                                            <MenuItem Header="导出整合包" Tag="{Binding}" Click="RowExportModpack_Click">
+                                                <MenuItem.Icon>
+                                                    <TextBlock Text="&#xE7B8;" FontFamily="Segoe MDL2 Assets" FontSize="13" />
+                                                </MenuItem.Icon>
+                                            </MenuItem>
                                             <MenuItem Header="导出启动脚本…" Tag="{Binding}" Click="RowExportLaunchScript_Click"
-                                                      ToolTip="导出可直接运行的 .bat 启动脚本（含账户令牌，请勿分享）" />
+                                                      ToolTip="导出可直接运行的 .bat 启动脚本（含账户令牌，请勿分享）">
+                                                <MenuItem.Icon>
+                                                    <TextBlock Text="&#xE756;" FontFamily="Segoe MDL2 Assets" FontSize="13" />
+                                                </MenuItem.Icon>
+                                            </MenuItem>
                                             <Separator />
                                             <MenuItem Header="删除（不删文件）" Tag="{Binding}" Click="RowDelete_Click"
-                                                      Foreground="{DynamicResource RedBrush}" />
+                                                      Foreground="{DynamicResource RedBrush}">
+                                                <MenuItem.Icon>
+                                                    <TextBlock Text="&#xE74D;" FontFamily="Segoe MDL2 Assets" FontSize="13" />
+                                                </MenuItem.Icon>
+                                            </MenuItem>
                                         </ContextMenu>
                                     </Grid.ContextMenu>
                                     <Grid.RowDefinitions>
                                         <RowDefinition Height="Auto" />
                                         <RowDefinition Height="Auto" />
                                         <RowDefinition Height="*" />
+                                        <RowDefinition Height="Auto" />
                                         <RowDefinition Height="Auto" />
                                     </Grid.RowDefinitions>
 
@@ -559,11 +748,17 @@
                                             <TextBlock Text="{Binding Name}" FontSize="14.5" FontWeight="SemiBold"
                                                        Foreground="{DynamicResource TextBrush}"
                                                        TextTrimming="CharacterEllipsis" ToolTip="{Binding Name}" />
-                                            <Border Style="{StaticResource StatusBadge}" Margin="0,4,0,0"
-                                                    HorizontalAlignment="Left"
-                                                    Visibility="{Binding ShowStatus, Converter={StaticResource BoolToVisibility}}">
-                                                <TextBlock Text="{Binding StatusLabel}" />
-                                            </Border>
+                                            <StackPanel Orientation="Horizontal" Margin="0,5,0,0">
+                                                <!-- 当前版本徽标：与左侧强调条一起强调活动版本 -->
+                                                <Border Style="{StaticResource AccentBadge}" Margin="0,0,4,0"
+                                                        Visibility="{Binding IsCurrent, Converter={StaticResource BoolToVisibility}}">
+                                                    <TextBlock Text="当前版本" />
+                                                </Border>
+                                                <Border Style="{StaticResource StatusBadge}"
+                                                        Visibility="{Binding ShowStatus, Converter={StaticResource BoolToVisibility}}">
+                                                    <TextBlock Text="{Binding StatusLabel}" />
+                                                </Border>
+                                            </StackPanel>
                                         </StackPanel>
                                         <Button Grid.Column="2" Content="{Binding FavoriteGlyph}" VerticalAlignment="Top"
                                                 Style="{StaticResource CardStarButton}" Tag="{Binding}"
@@ -571,35 +766,47 @@
                                     </Grid>
 
                                     <!-- 第二行：版本 / 加载器 · 模组数量 -->
-                                    <StackPanel Grid.Row="1" Margin="0,9,0,0">
+                                    <StackPanel Grid.Row="1" Margin="0,8,0,0">
                                         <TextBlock Text="{Binding VersionText}" FontSize="12.5"
                                                    Foreground="{DynamicResource TextSecondaryBrush}"
                                                    TextTrimming="CharacterEllipsis" ToolTip="{Binding VersionText}" />
                                         <TextBlock Text="{Binding MetaText}" Style="{StaticResource CaptionText}"
-                                                   Margin="0,3,0,0" TextTrimming="CharacterEllipsis" />
+                                                   Margin="0,3,0,0" TextTrimming="CharacterEllipsis"
+                                                   ToolTip="{Binding MetaText}" />
                                     </StackPanel>
 
                                     <!-- 第三行（弹性行）：最近游玩；操作行固定贴在卡片底部 -->
-                                    <StackPanel Grid.Row="2" Orientation="Horizontal" VerticalAlignment="Bottom" Margin="0,8,0,0">
+                                    <StackPanel Grid.Row="2" Orientation="Horizontal" VerticalAlignment="Bottom" Margin="0,6,0,0">
+                                        <TextBlock Text="&#xE823;" FontFamily="Segoe MDL2 Assets" FontSize="9.5"
+                                                   Foreground="{DynamicResource FaintBrush}" VerticalAlignment="Center"
+                                                   Margin="0,0,5,0" />
                                         <TextBlock Text="最近游玩" Style="{StaticResource CaptionText}" VerticalAlignment="Center" />
                                         <TextBlock Text="{Binding LastPlayedText}" FontSize="11.5" Margin="6,0,0,0"
                                                    Foreground="{DynamicResource MutedBrush}" VerticalAlignment="Center"
                                                    TextTrimming="CharacterEllipsis" />
                                     </StackPanel>
 
-                                    <!-- 第四行：启动 + 打开目录 / 修复 / 删除 -->
-                                    <Grid Grid.Row="3" Margin="0,8,0,0">
+                                    <!-- 底部分隔线 + 操作行：启动 + 版本设置 / 修复 / 删除 -->
+                                    <Border Grid.Row="3" Height="1" Margin="0,6,0,0"
+                                            Background="{DynamicResource LineBrush}" />
+                                    <Grid Grid.Row="4" Margin="0,6,0,0">
                                         <Grid.ColumnDefinitions>
                                             <ColumnDefinition Width="*" />
                                             <ColumnDefinition Width="Auto" />
                                             <ColumnDefinition Width="Auto" />
                                             <ColumnDefinition Width="Auto" />
                                         </Grid.ColumnDefinitions>
-                                        <Button Content="启动" Style="{StaticResource PrimaryButton}" Height="28" Padding="12,0"
+                                        <Button Style="{StaticResource PrimaryButton}" Height="28" Padding="10,0"
                                                 FontSize="11.5" HorizontalAlignment="Stretch"
-                                                Tag="{Binding}" Click="RowLaunch_Click" ToolTip="启动这个版本" />
-                                        <Button Grid.Column="1" Content="目录" Style="{StaticResource CardActionGhost}"
-                                                Tag="{Binding}" Click="RowOpenFolder_Click" ToolTip="打开版本目录" />
+                                                Tag="{Binding}" Click="RowLaunch_Click" ToolTip="启动这个版本">
+                                            <StackPanel Orientation="Horizontal">
+                                                <TextBlock Text="&#xE768;" FontFamily="Segoe MDL2 Assets" FontSize="9.5"
+                                                           VerticalAlignment="Center" Margin="0,0,5,0" />
+                                                <TextBlock Text="启动" VerticalAlignment="Center" />
+                                            </StackPanel>
+                                        </Button>
+                                        <Button Grid.Column="1" Content="版本设置" Style="{StaticResource CardActionGhost}"
+                                                Tag="{Binding}" Click="RowOpenSettings_Click" ToolTip="打开这个版本的设置页" />
                                         <Button Grid.Column="2" Content="修复" Style="{StaticResource CardActionGhost}"
                                                 Tag="{Binding}" Click="RepairInstance_Click"
                                                 ToolTip="重新安装缺失的版本文件"
@@ -614,289 +821,68 @@
                         </ListBox.ItemTemplate>
                     </ListBox>
 
-                    <!-- 空态 -->
-                    <Border Grid.Row="2" CornerRadius="12" BorderThickness="1" BorderBrush="{DynamicResource LineBrush}"
-                            Padding="26,22" VerticalAlignment="Center" HorizontalAlignment="Center"
+                    <!-- 空态：列表里一个版本都没有 -->
+                    <Border Grid.Row="3" Style="{StaticResource Card}" Padding="30,26"
+                            VerticalAlignment="Center" HorizontalAlignment="Center" MaxWidth="460"
                             Visibility="{Binding ShowEmpty, Converter={StaticResource BoolToVisibility}}">
                         <StackPanel>
-                            <Border Width="46" Height="46" CornerRadius="14" HorizontalAlignment="Center"
-                                    Background="{DynamicResource SurfaceAltBrush}">
-                                <TextBlock Text="▣" FontSize="17" HorizontalAlignment="Center" VerticalAlignment="Center"
-                                           Foreground="{DynamicResource FaintBrush}" />
+                            <Border Width="54" Height="54" CornerRadius="16" HorizontalAlignment="Center"
+                                    Background="{DynamicResource AccentSoftBrush}">
+                                <TextBlock Text="&#xE7B8;" FontFamily="Segoe MDL2 Assets" FontSize="20"
+                                           Foreground="{DynamicResource AccentTextBrush}"
+                                           HorizontalAlignment="Center" VerticalAlignment="Center" />
                             </Border>
                             <TextBlock Text="{Binding EmptyTitle}" Style="{StaticResource H2Text}" HorizontalAlignment="Center"
-                                       Margin="0,12,0,0" />
+                                       Margin="0,14,0,0" />
                             <TextBlock Text="{Binding EmptyHint}" Style="{StaticResource MutedText}" HorizontalAlignment="Center"
+                                       Margin="0,7,0,0" TextWrapping="Wrap" MaxWidth="330" TextAlignment="Center"
+                                       LineHeight="18" />
+                            <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,16,0,0">
+                                <Button Style="{StaticResource PrimaryButton}" Height="34" Padding="16,0" Click="New_Click"
+                                        ToolTip="到下载页新建并安装一个版本">
+                                    <StackPanel Orientation="Horizontal">
+                                        <TextBlock Text="&#xE710;" FontFamily="Segoe MDL2 Assets" FontSize="11"
+                                                   VerticalAlignment="Center" Margin="0,0,6,0" />
+                                        <TextBlock Text="新建版本" VerticalAlignment="Center" />
+                                    </StackPanel>
+                                </Button>
+                                <Button Style="{StaticResource SecondaryButton}" Height="34" Padding="14,0"
+                                        Margin="8,0,0,0" Click="ImportVersions_Click"
+                                        ToolTip="从已有的 .minecraft 目录导入版本（不复制文件）">
+                                    <StackPanel Orientation="Horizontal">
+                                        <TextBlock Text="&#xE8B7;" FontFamily="Segoe MDL2 Assets" FontSize="11"
+                                                   VerticalAlignment="Center" Margin="0,0,6,0" />
+                                        <TextBlock Text="导入版本…" VerticalAlignment="Center" />
+                                    </StackPanel>
+                                </Button>
+                            </StackPanel>
+                        </StackPanel>
+                    </Border>
+
+                    <!-- 搜索 / 筛选无结果：列表本身有版本，只是当前条件匹配 0 条（由代码后置按筛选结果切换可见性） -->
+                    <Border x:Name="NoMatchRoot" Grid.Row="3" Style="{StaticResource Card}" Padding="28,24"
+                            VerticalAlignment="Center" HorizontalAlignment="Center" MaxWidth="420"
+                            Visibility="Collapsed">
+                        <StackPanel>
+                            <Border Width="50" Height="50" CornerRadius="15" HorizontalAlignment="Center"
+                                    Background="{DynamicResource AccentSoftBrush}">
+                                <TextBlock Text="&#xE721;" FontFamily="Segoe MDL2 Assets" FontSize="18"
+                                           Foreground="{DynamicResource AccentTextBrush}"
+                                           HorizontalAlignment="Center" VerticalAlignment="Center" />
+                            </Border>
+                            <TextBlock Text="没有匹配的版本" Style="{StaticResource H2Text}" HorizontalAlignment="Center"
+                                       Margin="0,12,0,0" />
+                            <TextBlock Text="换个关键词，或清空搜索与「仅看收藏」筛选后再试。"
+                                       Style="{StaticResource MutedText}" HorizontalAlignment="Center"
                                        Margin="0,6,0,0" TextWrapping="Wrap" MaxWidth="300" TextAlignment="Center" />
-                            <Button Content="新建版本" Style="{StaticResource PrimaryButton}" Height="34" Width="120"
-                                    HorizontalAlignment="Center" Margin="0,14,0,0" Click="New_Click" />
+                            <Button Content="清空搜索与筛选" Style="{StaticResource SecondaryButton}" Height="32"
+                                    Padding="14,0" HorizontalAlignment="Center" Margin="0,14,0,0"
+                                    Click="ClearFilters_Click" />
                         </StackPanel>
                     </Border>
                 </Grid>
             </Border>
 
-            <!-- 右侧：详情 / 新建（选中卡片时显示详情，选中同步由 Selected 绑定驱动） -->
-            <Grid x:Name="DetailPanel" Grid.Column="1">
-                <!-- 详情 -->
-                <Border Style="{StaticResource Card}" Padding="18"
-                        Visibility="{Binding ShowDetail, Converter={StaticResource BoolToVisibility}}">
-                    <Grid>
-                        <!-- 窗口高度不足时详情内容可滚动，避免底部的启动 / 备份按钮被裁掉 -->
-                        <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-                            <StackPanel>
-                            <Grid>
-                                <StackPanel Orientation="Horizontal">
-                                    <!-- 详情面板同样传 InstanceRow（Selected 是行对象），与列表行的图标来源保持一致 -->
-                                    <ContentControl Width="52" Height="52" VerticalAlignment="Center"
-                                                    HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch"
-                                                    Content="{Binding Selected}"
-                                                    ContentTemplate="{StaticResource InstanceLoaderIcon}"
-                                                    ToolTip="{Binding Selected.VersionText}" />
-                                    <StackPanel Margin="12,0,0,0" VerticalAlignment="Center">
-                                        <TextBlock Text="{Binding Selected.Name}" FontSize="18" FontWeight="Bold"
-                                                   Foreground="{DynamicResource TextBrush}" TextTrimming="CharacterEllipsis"
-                                                   MaxWidth="118" ToolTip="{Binding Selected.Name}" />
-                                        <TextBlock Text="{Binding Selected.VersionText}" Style="{StaticResource MutedText}"
-                                                   Margin="0,4,0,0" />
-                                    </StackPanel>
-                                </StackPanel>
-                                <!-- 设置入口：打开版本设置弹窗（版本设置 / 内容 / 管理） -->
-                                <StackPanel HorizontalAlignment="Right" VerticalAlignment="Top">
-                                    <Button Content="⚙ 设置" Style="{StaticResource GhostButton}" Height="30" Padding="10,0"
-                                            ToolTip="打开版本设置弹窗：版本设置 / 内容（模组 · 资源包 · 光影）/ 管理"
-                                            Click="OpenInstanceSettings_Click" />
-                                    <Button Content="{Binding SelectedBestLabel}" Style="{StaticResource GhostButton}"
-                                            Height="28" Padding="10,0" Margin="0,4,0,0"
-                                            Click="Favorite_Click" ToolTip="收藏 / 取消收藏当前版本" />
-                                </StackPanel>
-                            </Grid>
-
-                            <Border Height="1" Background="{DynamicResource LineBrush}" Margin="0,14,0,0" />
-
-                            <!-- 概览信息（设置 / 内容 / 管理都在 ⚙ 设置弹窗里） -->
-                            <Grid Margin="0,12,0,0">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="76" />
-                                    <ColumnDefinition Width="*" />
-                                </Grid.ColumnDefinitions>
-                                <StackPanel>
-                                    <TextBlock Text="最近游玩" Style="{StaticResource CaptionText}" />
-                                    <TextBlock Text="Java" Style="{StaticResource CaptionText}" Margin="0,10,0,0" />
-                                    <TextBlock Text="内存" Style="{StaticResource CaptionText}" Margin="0,10,0,0" />
-                                    <TextBlock Text="创建于" Style="{StaticResource CaptionText}" Margin="0,10,0,0" />
-                                    <TextBlock Text="游戏目录" Style="{StaticResource CaptionText}" Margin="0,10,0,0" />
-                                    <TextBlock Text="目录" Style="{StaticResource CaptionText}" Margin="0,10,0,0" />
-                                </StackPanel>
-                                <StackPanel Grid.Column="1">
-                                    <TextBlock Text="{Binding Selected.LastPlayedText}" Style="{StaticResource MutedText}"
-                                               Foreground="{DynamicResource TextSecondaryBrush}" />
-                                    <TextBlock Text="{Binding Selected.JavaText}" Style="{StaticResource MutedText}" Margin="0,10,0,0"
-                                               Foreground="{DynamicResource TextSecondaryBrush}"
-                                               ToolTip="{Binding Selected.Instance.JavaPath}" />
-                                    <TextBlock Text="{Binding Selected.MemoryText}" Style="{StaticResource MutedText}"
-                                               Margin="0,10,0,0" Foreground="{DynamicResource TextSecondaryBrush}" />
-                                    <TextBlock Text="{Binding Selected.CreatedText}" Style="{StaticResource MutedText}"
-                                               Margin="0,10,0,0" Foreground="{DynamicResource TextSecondaryBrush}" />
-                                    <TextBlock Text="{Binding Selected.GameDir}" Style="{StaticResource MutedText}"
-                                               Margin="0,10,0,0" TextTrimming="CharacterEllipsis"
-                                               ToolTip="{Binding Selected.GameDir}" />
-                                    <TextBlock Text="{Binding Selected.PathText}" Style="{StaticResource MutedText}"
-                                               Margin="0,10,0,0" TextTrimming="CharacterEllipsis"
-                                               ToolTip="{Binding Selected.PathText}" />
-                                </StackPanel>
-                            </Grid>
-
-                            <!-- 进度 -->
-                            <StackPanel Margin="0,14,0,0"
-                                        Visibility="{Binding ShowProgress, Converter={StaticResource BoolToVisibility}}">
-                                <Grid>
-                                    <TextBlock Text="{Binding ProgressStage}" Style="{StaticResource CaptionText}"
-                                               Foreground="{DynamicResource TextSecondaryBrush}" />
-                                    <TextBlock Text="{Binding ProgressPercentText}" Style="{StaticResource CaptionText}"
-                                               HorizontalAlignment="Right" />
-                                </Grid>
-                                <ProgressBar Style="{StaticResource GlassProgressBar}" Margin="0,6,0,0"
-                                             Minimum="0" Maximum="100" Value="{Binding ProgressPercent, Mode=OneWay}" />
-                                <TextBlock Text="{Binding ProgressDetail}" Style="{StaticResource CaptionText}"
-                                           Margin="0,6,0,0" TextTrimming="CharacterEllipsis" />
-                            </StackPanel>
-
-                            <TextBlock Text="{Binding StatusText}" Style="{StaticResource MutedText}" TextWrapping="Wrap"
-                                       Margin="0,12,0,0"
-                                       Visibility="{Binding HasStatus, Converter={StaticResource BoolToVisibility}}" />
-                            <TextBlock Text="{Binding ErrorText}" Style="{StaticResource MutedText}" TextWrapping="Wrap"
-                                       Margin="0,12,0,0" Foreground="{DynamicResource RedBrush}"
-                                       Visibility="{Binding HasError, Converter={StaticResource BoolToVisibility}}" />
-
-                            <Button Content="启动游戏" Style="{StaticResource PrimaryButton}" Height="40" Margin="0,16,0,0"
-                                    Click="Launch_Click" />
-                            <Grid Margin="0,8,0,0">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="*" />
-                                    <ColumnDefinition Width="*" />
-                                </Grid.ColumnDefinitions>
-                                <Button Content="备份版本" Style="{StaticResource GhostButton}" Margin="0,0,4,0"
-                                        Click="Backup_Click" />
-                                <Button Grid.Column="1" Content="打开目录" Style="{StaticResource SecondaryButton}"
-                                        Margin="4,0,0,0" Click="OpenFolder_Click" />
-                            </Grid>
-                            <TextBlock Text="⚙ 设置里的「版本设置 / 内容 / 管理」可以调整内存、Java、模组与导出等选项。"
-                                       Style="{StaticResource CaptionText}" TextWrapping="Wrap"
-                                       Foreground="{DynamicResource FaintBrush}" Margin="0,12,0,0" />
-
-                            </StackPanel>
-                        </ScrollViewer>
-                    </Grid>
-                </Border>
-
-                <!-- 新建 -->
-                <Border Style="{StaticResource Card}" Padding="18" Width="310"
-                        Visibility="{Binding IsCreating, Converter={StaticResource BoolToVisibility}}">
-                    <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-                        <StackPanel>
-                            <TextBlock Text="新建版本" Style="{StaticResource EyebrowText}" />
-                            <TextBlock Text="填写名称、选择版本与加载器，创建后会立即下载该版本的文件。"
-                                       Style="{StaticResource MutedText}" Margin="0,6,0,0" TextWrapping="Wrap" />
-
-                            <TextBlock Text="版本名称" Style="{StaticResource CaptionText}" Margin="0,14,0,0" />
-                            <TextBox Style="{StaticResource GlassTextBox}" Margin="0,6,0,0"
-                                     Text="{Binding NewName, UpdateSourceTrigger=PropertyChanged}" />
-
-                            <TextBlock Text="游戏目录" Style="{StaticResource CaptionText}" Margin="0,12,0,0" />
-                            <ComboBox Style="{StaticResource GlassComboBox}" Height="32" Margin="0,6,0,0"
-                                      ItemsSource="{Binding GameDirOptions}"
-                                      SelectedItem="{Binding SelectedNewGameDir, Mode=TwoWay}"
-                                      ToolTip="新建版本会使用该目录下的 versions 文件夹">
-                                <ComboBox.ItemTemplate>
-                                    <DataTemplate>
-                                        <TextBlock Text="{Binding Display}" TextTrimming="CharacterEllipsis"
-                                                   ToolTip="{Binding Path}" />
-                                    </DataTemplate>
-                                </ComboBox.ItemTemplate>
-                            </ComboBox>
-                            <TextBlock Text="{Binding NewDefaultPathText}" Style="{StaticResource CaptionText}"
-                                       Margin="0,4,0,0" TextTrimming="CharacterEllipsis"
-                                       ToolTip="{Binding NewDefaultPathText}" />
-
-                            <Grid Margin="0,12,0,0">
-                                <TextBlock Text="Minecraft 版本" Style="{StaticResource CaptionText}" VerticalAlignment="Center" />
-                                <TextBlock Text="{Binding SelectedVersionLabel}" Style="{StaticResource CaptionText}"
-                                           HorizontalAlignment="Right" VerticalAlignment="Center"
-                                           TextTrimming="CharacterEllipsis" MaxWidth="160" />
-                            </Grid>
-                            <Grid Margin="0,6,0,0">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="*" />
-                                    <ColumnDefinition Width="Auto" />
-                                </Grid.ColumnDefinitions>
-
-                                <ComboBox Style="{StaticResource GlassComboBox}" Height="32"
-                                          ItemsSource="{Binding VersionOptions}"
-                                          SelectedItem="{Binding SelectedVersionOption, Mode=TwoWay}"
-                                          Visibility="{Binding ShowVersionCombo, Converter={StaticResource BoolToVisibility}}"
-                                          ToolTip="从版本列表中选择 Minecraft 版本">
-                                    <ComboBox.ItemTemplate>
-                                        <DataTemplate>
-                                            <TextBlock Text="{Binding Display}" TextTrimming="CharacterEllipsis" />
-                                        </DataTemplate>
-                                    </ComboBox.ItemTemplate>
-                                </ComboBox>
-
-                                <TextBox Style="{StaticResource GlassTextBox}" Height="32"
-                                         Text="{Binding NewVersion, UpdateSourceTrigger=PropertyChanged}"
-                                         Visibility="{Binding ShowVersionTextInput, Converter={StaticResource BoolToVisibility}}"
-                                         ToolTip="手动输入版本号，例如 1.20.1" />
-
-                                <StackPanel Grid.Column="1" Orientation="Horizontal" Margin="6,0,0,0">
-                                    <Button Content="刷新" Style="{StaticResource GhostButton}" Height="32" Padding="10,0"
-                                            ToolTip="重新获取版本列表" Click="RefreshVersions_Click" />
-                                    <Button Content="{Binding VersionInputToggleText}" Style="{StaticResource GhostButton}"
-                                            Height="32" Padding="10,0" Margin="2,0,0,0"
-                                            Visibility="{Binding ShowVersionToggle, Converter={StaticResource BoolToVisibility}}"
-                                            Click="ToggleManualVersion_Click" />
-                                </StackPanel>
-                            </Grid>
-
-                            <Grid Margin="0,6,0,0" Visibility="{Binding ShowVersionSearch, Converter={StaticResource BoolToVisibility}}">
-                                <TextBox Style="{StaticResource GlassTextBox}" Height="30"
-                                         Text="{Binding VersionSearch, UpdateSourceTrigger=PropertyChanged}"
-                                         ToolTip="输入版本号筛选，例如 1.20" />
-                                <TextBlock Text="按版本号筛选（例如 1.20）" Margin="12,0,0,0"
-                                           VerticalAlignment="Center" IsHitTestVisible="False">
-                                    <TextBlock.Style>
-                                        <Style TargetType="TextBlock" BasedOn="{StaticResource MutedText}">
-                                            <Setter Property="Visibility" Value="Collapsed" />
-                                            <Style.Triggers>
-                                                <DataTrigger Binding="{Binding VersionSearch}" Value="">
-                                                    <Setter Property="Visibility" Value="Visible" />
-                                                </DataTrigger>
-                                            </Style.Triggers>
-                                        </Style>
-                                    </TextBlock.Style>
-                                </TextBlock>
-                            </Grid>
-
-                            <TextBlock Text="正在获取版本列表…" Style="{StaticResource CaptionText}" Margin="0,6,0,0"
-                                       Visibility="{Binding ShowVersionLoading, Converter={StaticResource BoolToVisibility}}" />
-                            <TextBlock Text="{Binding VersionListError}" Style="{StaticResource CaptionText}" Margin="0,6,0,0"
-                                       Foreground="{DynamicResource RedBrush}" TextWrapping="Wrap"
-                                       Visibility="{Binding HasVersionListError, Converter={StaticResource BoolToVisibility}}" />
-
-                            <TextBlock Text="加载器" Style="{StaticResource CaptionText}" Margin="0,12,0,0" />
-                            <WrapPanel Margin="0,6,0,0">
-                                <RadioButton Content="原版" Style="{StaticResource TopNavButton}" GroupName="NewLoader"
-                                             Height="28" Padding="10,0" IsChecked="{Binding LoaderVanilla, Mode=TwoWay}" />
-                                <RadioButton Content="Fabric" Style="{StaticResource TopNavButton}" GroupName="NewLoader"
-                                             Height="28" Padding="10,0" Margin="4,0,0,0" IsChecked="{Binding LoaderFabric, Mode=TwoWay}" />
-                                <RadioButton Content="Forge" Style="{StaticResource TopNavButton}" GroupName="NewLoader"
-                                             Height="28" Padding="10,0" Margin="4,0,0,0" IsChecked="{Binding LoaderForge, Mode=TwoWay}" />
-                                <RadioButton Content="NeoForge" Style="{StaticResource TopNavButton}" GroupName="NewLoader"
-                                             Height="28" Padding="10,0" Margin="4,0,0,0" IsChecked="{Binding LoaderNeoForge, Mode=TwoWay}" />
-                                <RadioButton Content="OptiFine" Style="{StaticResource TopNavButton}" GroupName="NewLoader"
-                                             Height="28" Padding="10,0" Margin="4,0,0,0" IsChecked="{Binding LoaderOptiFine, Mode=TwoWay}" />
-                            </WrapPanel>
-                            <TextBlock Text="{Binding NewLoaderHint}" Style="{StaticResource CaptionText}"
-                                       Margin="0,6,0,0" TextWrapping="Wrap" />
-
-                            <TextBlock Text="存放位置（留空使用上面显示的默认路径）" Style="{StaticResource CaptionText}" Margin="0,12,0,0" />
-                            <Grid Margin="0,6,0,0">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="*" />
-                                    <ColumnDefinition Width="Auto" />
-                                </Grid.ColumnDefinitions>
-                                <TextBox Style="{StaticResource GlassTextBox}"
-                                         Text="{Binding NewPath, UpdateSourceTrigger=PropertyChanged}" />
-                                <Button Grid.Column="1" Content="选择…" Style="{StaticResource SecondaryButton}" Margin="6,0,0,0"
-                                        Click="BrowseInstancePath_Click" />
-                            </Grid>
-
-                            <TextBlock Text="{Binding NewError}" Style="{StaticResource MutedText}" Foreground="{DynamicResource RedBrush}"
-                                       Margin="0,10,0,0" TextWrapping="Wrap"
-                                       Visibility="{Binding HasNewError, Converter={StaticResource BoolToVisibility}}" />
-
-                            <Button Content="创建并安装" Style="{StaticResource PrimaryButton}" Height="38" Margin="0,16,0,0"
-                                    Click="Create_Click" />
-                            <Button Content="取消" Style="{StaticResource GhostButton}" Margin="0,6,0,0" Click="CancelCreate_Click" />
-                        </StackPanel>
-                    </ScrollViewer>
-                </Border>
-
-                <!-- 未选择：没有选中卡片时显示引导（选中卡片后换成上面的详情面板） -->
-                <Border Style="{StaticResource Card}" Padding="24"
-                        Visibility="{Binding ShowEmptyDetail, Converter={StaticResource BoolToVisibility}}">
-                    <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center">
-                        <Border Width="46" Height="46" CornerRadius="14" HorizontalAlignment="Center"
-                                Background="{DynamicResource SurfaceAltBrush}">
-                            <TextBlock Text="◌" FontSize="17" HorizontalAlignment="Center" VerticalAlignment="Center"
-                                       Foreground="{DynamicResource FaintBrush}" />
-                        </Border>
-                        <TextBlock Text="选择一个版本" Style="{StaticResource H2Text}" HorizontalAlignment="Center"
-                                   Margin="0,12,0,0" />
-                        <TextBlock Text="在左侧卡片上点击即可查看详情。" Style="{StaticResource MutedText}"
-                                   HorizontalAlignment="Center" Margin="0,6,0,0" TextAlignment="Center" MaxWidth="240" />
-                    </StackPanel>
-                </Border>
-            </Grid>
         </Grid>
     </Grid>
 </UserControl>

@@ -1,5 +1,6 @@
 using System.IO;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 
 namespace LivelyCraft.Services;
 
@@ -35,6 +36,14 @@ public static class AuthlibServerParser
                             .FirstOrDefault(candidate => candidate.Length > 0);
                         if (NormalizeUrl(line) is { } fromText) return fromText;
                     }
+                    else if (string.Equals(extension, ".url", StringComparison.OrdinalIgnoreCase))
+                    {
+                        // Windows 互联网快捷方式：URL=https://...
+                        var line = File.ReadAllLines(file)
+                            .Select(candidate => candidate.Trim())
+                            .FirstOrDefault(candidate => candidate.StartsWith("URL=", StringComparison.OrdinalIgnoreCase));
+                        if (line is not null && NormalizeAddress(line["URL=".Length..]) is { } fromUrl) return fromUrl;
+                    }
                 }
             }
 
@@ -59,7 +68,14 @@ public static class AuthlibServerParser
         if (raw.Length == 0) return null;
         // 整段 JSON 配置粘贴进来时按字段解析，避免只把它当成「不是地址」的普通文本。
         if (raw[0] == '{' && TryReadJsonText(raw) is { } fromJson) return fromJson;
-        return NormalizeUrl(raw);
+        if (NormalizeUrl(raw) is { } direct) return direct;
+        // 浏览器拖拽时常把链接标题和地址一起塞进 UnicodeText / HTML：从文本里提取第一个 http(s) 地址再规范化。
+        var match = Regex.Match(raw, @"https?://[^\s""'<>]+", RegexOptions.IgnoreCase);
+        if (match.Success)
+        {
+            return NormalizeUrl(match.Value.TrimEnd(')', ']', '}', ',', ';', '，', '。'));
+        }
+        return null;
     }
 
     private static string? TryReadJson(string file)

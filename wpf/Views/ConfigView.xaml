@@ -1,82 +1,57 @@
 <UserControl x:Class="LivelyCraft.Views.ConfigView"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-             xmlns:vm="clr-namespace:LivelyCraft.ViewModels"
              Background="Transparent">
     <UserControl.Resources>
-        <vm:NotBoolToVisibilityConverter x:Key="NotBoolToVisibility" />
         <Style TargetType="ScrollBar" BasedOn="{StaticResource ThinScrollBar}" />
 
-        <Style x:Key="Switch" TargetType="ToggleButton">
-            <Setter Property="Width" Value="44" />
-            <Setter Property="Height" Value="24" />
-            <Setter Property="Cursor" Value="Hand" />
-            <Setter Property="Template">
-                <Setter.Value>
-                    <ControlTemplate TargetType="ToggleButton">
-                        <Grid>
-                            <Border x:Name="track" CornerRadius="12" Background="{DynamicResource LineStrongBrush}" />
-                            <Border x:Name="knob" Width="18" Height="18" CornerRadius="9" Margin="3,0,0,0"
-                                    HorizontalAlignment="Left" Background="{DynamicResource SurfaceBrush}" />
-                        </Grid>
-                        <ControlTemplate.Triggers>
-                            <Trigger Property="IsChecked" Value="True">
-                                <Setter TargetName="track" Property="Background" Value="{DynamicResource AccentGradientBrush}" />
-                                <Setter TargetName="knob" Property="HorizontalAlignment" Value="Right" />
-                                <Setter TargetName="knob" Property="Margin" Value="0,0,3,0" />
-                            </Trigger>
-                            <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="track" Property="Opacity" Value="0.86" />
-                            </Trigger>
-                        </ControlTemplate.Triggers>
-                    </ControlTemplate>
-                </Setter.Value>
-            </Setter>
+        <!-- 与设置页同一套卡片标题 / 说明 / 行提示节奏；Switch、GlassSlider 与 NotBoolToVisibility
+             统一使用 Themes/Styles.xaml 的全局资源，不再在本页重复定义（旧副本缺少动画与禁用态）。 -->
+        <Style x:Key="CardTitle" TargetType="TextBlock" BasedOn="{StaticResource H2Text}">
+            <Setter Property="FontSize" Value="13" />
         </Style>
-
-        <Style x:Key="GlassSlider" TargetType="Slider">
-            <Setter Property="Height" Value="24" />
-            <Setter Property="Cursor" Value="Hand" />
-            <Setter Property="Template">
-                <Setter.Value>
-                    <ControlTemplate TargetType="Slider">
-                        <Grid>
-                            <Border Height="4" CornerRadius="2" VerticalAlignment="Center"
-                                    Background="{DynamicResource LineStrongBrush}" />
-                            <Track x:Name="PART_Track">
-                                <Track.DecreaseRepeatButton>
-                                    <RepeatButton Command="Slider.DecreaseLarge" Focusable="False">
-                                        <RepeatButton.Template>
-                                            <ControlTemplate TargetType="RepeatButton">
-                                                <Border Background="Transparent" Height="20" />
-                                            </ControlTemplate>
-                                        </RepeatButton.Template>
-                                    </RepeatButton>
-                                </Track.DecreaseRepeatButton>
-                                <Track.Thumb>
-                                    <Thumb Width="16" Height="16" Cursor="Hand">
-                                        <Thumb.Template>
-                                            <ControlTemplate TargetType="Thumb">
-                                                <Border CornerRadius="8" Background="{DynamicResource AccentBrush}"
-                                                        BorderBrush="{DynamicResource SurfaceBrush}" BorderThickness="2" />
-                                            </ControlTemplate>
-                                        </Thumb.Template>
-                                    </Thumb>
-                                </Track.Thumb>
-                                <Track.IncreaseRepeatButton>
-                                    <RepeatButton Command="Slider.IncreaseLarge" Focusable="False">
-                                        <RepeatButton.Template>
-                                            <ControlTemplate TargetType="RepeatButton">
-                                                <Border Background="Transparent" Height="20" />
-                                            </ControlTemplate>
-                                        </RepeatButton.Template>
-                                    </RepeatButton>
-                                </Track.IncreaseRepeatButton>
-                            </Track>
-                        </Grid>
-                    </ControlTemplate>
-                </Setter.Value>
-            </Setter>
+        <Style x:Key="CardDesc" TargetType="TextBlock" BasedOn="{StaticResource MutedText}">
+            <Setter Property="Margin" Value="0,4,0,0" />
+            <Setter Property="TextWrapping" Value="Wrap" />
+        </Style>
+        <Style x:Key="RowHint" TargetType="TextBlock" BasedOn="{StaticResource CaptionText}">
+            <Setter Property="Margin" Value="0,3,0,0" />
+            <Setter Property="TextWrapping" Value="Wrap" />
+        </Style>
+        <Style x:Key="CardDivider" TargetType="Border">
+            <Setter Property="Height" Value="1" />
+            <Setter Property="Background" Value="{DynamicResource LineBrush}" />
+            <Setter Property="Margin" Value="0,16,0,0" />
+        </Style>
+        <Style x:Key="CardIcon" TargetType="Border">
+            <Setter Property="Width" Value="32" />
+            <Setter Property="Height" Value="32" />
+            <Setter Property="CornerRadius" Value="10" />
+            <Setter Property="Background" Value="{DynamicResource AccentSoftBrush}" />
+            <Setter Property="VerticalAlignment" Value="Top" />
+            <Setter Property="Margin" Value="0,0,10,0" />
+        </Style>
+        <Style x:Key="CardIconText" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="15" />
+            <Setter Property="HorizontalAlignment" Value="Center" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+        </Style>
+        <!-- 滑块右侧的当前值：强调色、右对齐，一眼能读到当前数值 -->
+        <Style x:Key="ValueText" TargetType="TextBlock" BasedOn="{StaticResource BodyText}">
+            <Setter Property="Foreground" Value="{DynamicResource AccentTextBrush}" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+            <Setter Property="TextAlignment" Value="Right" />
+            <Setter Property="Margin" Value="12,0,0,0" />
+        </Style>
+        <!-- 信息条：目标提示 / 文件路径 / 当前配置目标 -->
+        <Style x:Key="InfoBar" TargetType="Border">
+            <Setter Property="Background" Value="{DynamicResource GlassBrush}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource LineBrush}" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="CornerRadius" Value="10" />
+            <Setter Property="Padding" Value="12,10" />
+            <Setter Property="SnapsToDevicePixels" Value="True" />
         </Style>
     </UserControl.Resources>
 
@@ -84,18 +59,30 @@
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
 
-        <!-- 页头 -->
+        <!-- 页头：小标签 + 标题 + 说明；右侧显示当前编辑目标与打开目录入口 -->
         <Grid>
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
             <StackPanel VerticalAlignment="Center">
-                <TextBlock Text="游戏配置" Style="{StaticResource H1Text}" />
+                <TextBlock Text="OPTIONS.TXT" Style="{StaticResource EyebrowText}" />
+                <TextBlock Text="游戏配置" Style="{StaticResource H1Text}" Margin="0,4,0,0" />
                 <TextBlock Text="选择要编辑的版本或游戏根目录，调整视场角、灵敏度、渲染距离与按键绑定，写入 options.txt；编辑某个版本时可以一键同步到全局默认。"
-                           Style="{StaticResource BodyText}" Margin="0,6,0,0" />
+                           Style="{StaticResource BodyText}" Margin="0,6,0,0" TextWrapping="Wrap"
+                           MaxWidth="680" HorizontalAlignment="Left" />
             </StackPanel>
-            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
-                <Border Style="{StaticResource AccentBadge}" Margin="0,0,8,0" Padding="10,5">
-                    <TextBlock Text="{Binding InstanceName}" />
+            <StackPanel Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center"
+                        Margin="16,0,0,0">
+                <Border Style="{StaticResource AccentBadge}" Margin="0,0,8,0" Padding="10,6" VerticalAlignment="Center">
+                    <StackPanel Orientation="Horizontal">
+                        <Ellipse Width="6" Height="6" Fill="{DynamicResource AccentBrush}" VerticalAlignment="Center" />
+                        <TextBlock Text="{Binding InstanceName}" Margin="6,0,0,0" MaxWidth="220"
+                                   TextTrimming="CharacterEllipsis" ToolTip="{Binding InstanceName}" />
+                    </StackPanel>
                 </Border>
                 <Button Content="打开目录" Style="{StaticResource SecondaryButton}" Height="34" Width="96"
                         Click="OpenFolder_Click" />
@@ -104,20 +91,18 @@
 
         <ScrollViewer Grid.Row="1" Margin="0,18,0,0" VerticalScrollBarVisibility="Auto"
                       HorizontalScrollBarVisibility="Disabled">
-            <StackPanel MaxWidth="880" HorizontalAlignment="Left">
+            <StackPanel x:Name="ContentStack" MaxWidth="880" HorizontalAlignment="Left">
 
                 <!-- 无版本提示：仍然可以编辑游戏根目录的全局配置 -->
                 <Border Style="{StaticResource Card}" Padding="16,12" Margin="0,0,0,14"
                         Visibility="{Binding HasInstance, Converter={StaticResource NotBoolToVisibility}}">
                     <StackPanel Orientation="Horizontal">
-                        <Border Width="36" Height="36" CornerRadius="11" VerticalAlignment="Center"
-                                Background="{DynamicResource SurfaceAltBrush}">
-                            <TextBlock Text="◌" FontSize="15" HorizontalAlignment="Center" VerticalAlignment="Center"
-                                       Foreground="{DynamicResource FaintBrush}" />
+                        <Border Style="{StaticResource CardIcon}" VerticalAlignment="Center">
+                            <TextBlock Text="🗂" FontSize="15" HorizontalAlignment="Center" VerticalAlignment="Center" />
                         </Border>
                         <StackPanel Margin="12,0,0,0" VerticalAlignment="Center">
                             <TextBlock Text="还没有游戏版本" Style="{StaticResource BodyText}"
-                                       Foreground="{DynamicResource TextBrush}" />
+                                       Foreground="{DynamicResource TextBrush}" FontWeight="SemiBold" />
                             <TextBlock Text="当前编辑的是游戏根目录（全局默认）的 options.txt；创建版本后可以在这里选择要编辑的版本。"
                                        Style="{StaticResource MutedText}" Margin="0,3,0,0" TextWrapping="Wrap" />
                         </StackPanel>
@@ -127,11 +112,18 @@
                 <!-- 配置目标 -->
                 <Border Style="{StaticResource Card}" Padding="20">
                     <StackPanel>
-                        <TextBlock Text="配置目标" Style="{StaticResource H2Text}" />
-                        <TextBlock Text="选择要读取和写入哪个版本的 options.txt；也可以直接编辑游戏根目录的全局默认配置。"
-                                   Style="{StaticResource MutedText}" Margin="0,4,0,0" TextWrapping="Wrap" />
+                        <StackPanel Orientation="Horizontal">
+                            <Border Style="{StaticResource CardIcon}">
+                                <TextBlock Text="🎯" Style="{StaticResource CardIconText}" />
+                            </Border>
+                            <StackPanel>
+                                <TextBlock Text="配置目标" Style="{StaticResource CardTitle}" />
+                                <TextBlock Text="选择要读取和写入哪个版本的 options.txt；也可以直接编辑游戏根目录的全局默认配置。"
+                                           Style="{StaticResource CardDesc}" />
+                            </StackPanel>
+                        </StackPanel>
 
-                        <Grid Margin="0,14,0,0">
+                        <Grid Margin="0,16,0,0">
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="200" />
                                 <ColumnDefinition Width="*" />
@@ -139,7 +131,7 @@
                             <StackPanel>
                                 <TextBlock Text="编辑目标" Style="{StaticResource BodyText}"
                                            Foreground="{DynamicResource TextBrush}" />
-                                <TextBlock Text="切换后立即重新读取" Style="{StaticResource CaptionText}" Margin="0,3,0,0" />
+                                <TextBlock Text="切换后立即重新读取" Style="{StaticResource RowHint}" />
                             </StackPanel>
                             <StackPanel Grid.Column="1">
                                 <ComboBox Style="{StaticResource GlassComboBox}" ItemsSource="{Binding Targets}"
@@ -150,38 +142,53 @@
                                         </DataTemplate>
                                     </ComboBox.ItemTemplate>
                                 </ComboBox>
-                                <TextBlock Text="{Binding TargetHint}" Style="{StaticResource MutedText}" Margin="0,8,0,0"
-                                           TextWrapping="Wrap" />
-                                <TextBlock Text="{Binding OptionsPathDisplay}" Style="{StaticResource CaptionText}"
-                                           Margin="0,4,0,0" TextTrimming="CharacterEllipsis" ToolTip="{Binding OptionsPath}" />
+                                <Border Style="{StaticResource InfoBar}" Margin="0,10,0,0">
+                                    <StackPanel>
+                                        <TextBlock Text="{Binding TargetHint}" Style="{StaticResource BodyText}"
+                                                   Foreground="{DynamicResource TextSecondaryBrush}" TextWrapping="Wrap" />
+                                        <TextBlock Text="{Binding OptionsPathDisplay}" Style="{StaticResource CaptionText}"
+                                                   Margin="0,6,0,0" TextTrimming="CharacterEllipsis"
+                                                   ToolTip="{Binding OptionsPath}" />
+                                    </StackPanel>
+                                </Border>
                             </StackPanel>
                         </Grid>
+
                         <!-- 编辑某个具体版本时：把当前版本的值写回游戏根目录的全局默认（不碰该版本自己的文件） -->
-                        <Grid Margin="0,12,0,0"
-                              Visibility="{Binding IsGlobalTarget, Converter={StaticResource NotBoolToVisibility}}">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="200" />
-                                <ColumnDefinition Width="*" />
-                            </Grid.ColumnDefinitions>
-                            <StackPanel>
-                                <TextBlock Text="同步到全局默认" Style="{StaticResource BodyText}" Foreground="{DynamicResource TextBrush}" />
-                                <TextBlock Text="把当前版本正在编辑的值写回游戏根目录的 options.txt；不会修改该版本自己的文件"
-                                           Style="{StaticResource CaptionText}" Margin="0,3,0,0" TextWrapping="Wrap" />
-                            </StackPanel>
-                            <Button Grid.Column="1" Content="同步到全局默认" Style="{StaticResource SecondaryButton}"
-                                    Height="34" Width="132" HorizontalAlignment="Left" VerticalAlignment="Center"
-                                    Click="SyncToGlobal_Click"
-                                    ToolTip="把当前编辑的目标写回游戏根目录（全局默认）的 options.txt" />
-                        </Grid>
+                        <StackPanel Visibility="{Binding IsGlobalTarget, Converter={StaticResource NotBoolToVisibility}}">
+                            <Border Style="{StaticResource CardDivider}" />
+                            <Grid Margin="0,14,0,0">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="200" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <StackPanel>
+                                    <TextBlock Text="同步到全局默认" Style="{StaticResource BodyText}"
+                                               Foreground="{DynamicResource TextBrush}" />
+                                    <TextBlock Text="把当前版本正在编辑的值写回游戏根目录的 options.txt；不会修改该版本自己的文件"
+                                               Style="{StaticResource RowHint}" />
+                                </StackPanel>
+                                <Button Grid.Column="1" Content="同步到全局默认" Style="{StaticResource SecondaryButton}"
+                                        Height="34" Width="132" HorizontalAlignment="Left" VerticalAlignment="Center"
+                                        Click="SyncToGlobal_Click"
+                                        ToolTip="把当前编辑的目标写回游戏根目录（全局默认）的 options.txt" />
+                            </Grid>
+                        </StackPanel>
                     </StackPanel>
                 </Border>
 
                 <!-- 画面 -->
                 <Border Style="{StaticResource Card}" Padding="20" Margin="0,14,0,0">
                     <StackPanel>
-                        <TextBlock Text="画面" Style="{StaticResource H2Text}" />
-                        <TextBlock Text="拖动滑块调整，保存后写入 options.txt。" Style="{StaticResource MutedText}"
-                                   Margin="0,4,0,0" />
+                        <StackPanel Orientation="Horizontal">
+                            <Border Style="{StaticResource CardIcon}">
+                                <TextBlock Text="🎞" Style="{StaticResource CardIconText}" />
+                            </Border>
+                            <StackPanel>
+                                <TextBlock Text="画面" Style="{StaticResource CardTitle}" />
+                                <TextBlock Text="拖动滑块调整，保存后写入 options.txt。" Style="{StaticResource CardDesc}" />
+                            </StackPanel>
+                        </StackPanel>
 
                         <Grid Margin="0,16,0,0">
                             <Grid.ColumnDefinitions>
@@ -190,11 +197,18 @@
                             </Grid.ColumnDefinitions>
                             <StackPanel>
                                 <TextBlock Text="视场角" Style="{StaticResource BodyText}" Foreground="{DynamicResource TextBrush}" />
-                                <TextBlock Text="{Binding FovText}" Style="{StaticResource CaptionText}" Margin="0,3,0,0" />
+                                <TextBlock Text="30–110，默认 70" Style="{StaticResource RowHint}" />
                             </StackPanel>
-                            <Slider Grid.Column="1" Style="{StaticResource GlassSlider}" VerticalAlignment="Center"
-                                    Minimum="30" Maximum="110" SmallChange="1" LargeChange="5"
-                                    TickFrequency="1" IsSnapToTickEnabled="True" Value="{Binding Fov, Mode=TwoWay}" />
+                            <Grid Grid.Column="1" VerticalAlignment="Center">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="84" />
+                                </Grid.ColumnDefinitions>
+                                <Slider Style="{StaticResource GlassSlider}" VerticalAlignment="Center"
+                                        Minimum="30" Maximum="110" SmallChange="1" LargeChange="5"
+                                        TickFrequency="1" IsSnapToTickEnabled="True" Value="{Binding Fov, Mode=TwoWay}" />
+                                <TextBlock Grid.Column="1" Text="{Binding FovText}" Style="{StaticResource ValueText}" />
+                            </Grid>
                         </Grid>
 
                         <Grid Margin="0,14,0,0">
@@ -204,11 +218,18 @@
                             </Grid.ColumnDefinitions>
                             <StackPanel>
                                 <TextBlock Text="鼠标灵敏度" Style="{StaticResource BodyText}" Foreground="{DynamicResource TextBrush}" />
-                                <TextBlock Text="{Binding SensitivityText}" Style="{StaticResource CaptionText}" Margin="0,3,0,0" />
+                                <TextBlock Text="0%–100%，默认 50%" Style="{StaticResource RowHint}" />
                             </StackPanel>
-                            <Slider Grid.Column="1" Style="{StaticResource GlassSlider}" VerticalAlignment="Center"
-                                    Minimum="0" Maximum="100" SmallChange="5" LargeChange="10"
-                                    TickFrequency="5" IsSnapToTickEnabled="True" Value="{Binding Sensitivity, Mode=TwoWay}" />
+                            <Grid Grid.Column="1" VerticalAlignment="Center">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="84" />
+                                </Grid.ColumnDefinitions>
+                                <Slider Style="{StaticResource GlassSlider}" VerticalAlignment="Center"
+                                        Minimum="0" Maximum="100" SmallChange="5" LargeChange="10"
+                                        TickFrequency="5" IsSnapToTickEnabled="True" Value="{Binding Sensitivity, Mode=TwoWay}" />
+                                <TextBlock Grid.Column="1" Text="{Binding SensitivityText}" Style="{StaticResource ValueText}" />
+                            </Grid>
                         </Grid>
 
                         <Grid Margin="0,14,0,0">
@@ -218,11 +239,18 @@
                             </Grid.ColumnDefinitions>
                             <StackPanel>
                                 <TextBlock Text="渲染距离" Style="{StaticResource BodyText}" Foreground="{DynamicResource TextBrush}" />
-                                <TextBlock Text="{Binding RenderDistanceText}" Style="{StaticResource CaptionText}" Margin="0,3,0,0" />
+                                <TextBlock Text="2–32 区块，默认 12" Style="{StaticResource RowHint}" />
                             </StackPanel>
-                            <Slider Grid.Column="1" Style="{StaticResource GlassSlider}" VerticalAlignment="Center"
-                                    Minimum="2" Maximum="32" SmallChange="1" LargeChange="4"
-                                    TickFrequency="1" IsSnapToTickEnabled="True" Value="{Binding RenderDistance, Mode=TwoWay}" />
+                            <Grid Grid.Column="1" VerticalAlignment="Center">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="84" />
+                                </Grid.ColumnDefinitions>
+                                <Slider Style="{StaticResource GlassSlider}" VerticalAlignment="Center"
+                                        Minimum="2" Maximum="32" SmallChange="1" LargeChange="4"
+                                        TickFrequency="1" IsSnapToTickEnabled="True" Value="{Binding RenderDistance, Mode=TwoWay}" />
+                                <TextBlock Grid.Column="1" Text="{Binding RenderDistanceText}" Style="{StaticResource ValueText}" />
+                            </Grid>
                         </Grid>
 
                         <Grid Margin="0,14,0,0">
@@ -232,11 +260,18 @@
                             </Grid.ColumnDefinitions>
                             <StackPanel>
                                 <TextBlock Text="最大帧率" Style="{StaticResource BodyText}" Foreground="{DynamicResource TextBrush}" />
-                                <TextBlock Text="{Binding MaxFpsText}" Style="{StaticResource CaptionText}" Margin="0,3,0,0" />
+                                <TextBlock Text="拉到最右为不限制（260）" Style="{StaticResource RowHint}" />
                             </StackPanel>
-                            <Slider Grid.Column="1" Style="{StaticResource GlassSlider}" VerticalAlignment="Center"
-                                    Minimum="30" Maximum="260" SmallChange="10" LargeChange="30"
-                                    TickFrequency="10" IsSnapToTickEnabled="True" Value="{Binding MaxFps, Mode=TwoWay}" />
+                            <Grid Grid.Column="1" VerticalAlignment="Center">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="84" />
+                                </Grid.ColumnDefinitions>
+                                <Slider Style="{StaticResource GlassSlider}" VerticalAlignment="Center"
+                                        Minimum="30" Maximum="260" SmallChange="10" LargeChange="30"
+                                        TickFrequency="10" IsSnapToTickEnabled="True" Value="{Binding MaxFps, Mode=TwoWay}" />
+                                <TextBlock Grid.Column="1" Text="{Binding MaxFpsText}" Style="{StaticResource ValueText}" />
+                            </Grid>
                         </Grid>
                     </StackPanel>
                 </Border>
@@ -244,7 +279,16 @@
                 <!-- 图形 / 界面 -->
                 <Border Style="{StaticResource Card}" Padding="20" Margin="0,14,0,0">
                     <StackPanel>
-                        <TextBlock Text="图形与界面" Style="{StaticResource H2Text}" />
+                        <StackPanel Orientation="Horizontal">
+                            <Border Style="{StaticResource CardIcon}">
+                                <TextBlock Text="🎨" Style="{StaticResource CardIconText}" />
+                            </Border>
+                            <StackPanel>
+                                <TextBlock Text="图形与界面" Style="{StaticResource CardTitle}" />
+                                <TextBlock Text="画面风格、界面缩放与视角摇晃；选中即生效预览，保存后写入 options.txt。"
+                                           Style="{StaticResource CardDesc}" />
+                            </StackPanel>
+                        </StackPanel>
 
                         <Grid Margin="0,16,0,0">
                             <Grid.ColumnDefinitions>
@@ -253,16 +297,21 @@
                             </Grid.ColumnDefinitions>
                             <StackPanel>
                                 <TextBlock Text="图形模式" Style="{StaticResource BodyText}" Foreground="{DynamicResource TextBrush}" />
-                                <TextBlock Text="{Binding GraphicsLabel}" Style="{StaticResource CaptionText}" Margin="0,3,0,0" />
+                                <TextBlock Text="{Binding GraphicsLabel, StringFormat=当前：{0}}" Style="{StaticResource RowHint}" />
                             </StackPanel>
-                            <StackPanel Grid.Column="1" Orientation="Horizontal">
-                                <RadioButton Content="流畅" Style="{StaticResource TopNavButton}" GroupName="Graphics"
-                                             Height="30" Padding="14,0" IsChecked="{Binding GraphicsFast, Mode=TwoWay}" />
-                                <RadioButton Content="高品质" Style="{StaticResource TopNavButton}" GroupName="Graphics"
-                                             Height="30" Padding="14,0" Margin="6,0,0,0" IsChecked="{Binding GraphicsFancy, Mode=TwoWay}" />
-                                <RadioButton Content="极佳" Style="{StaticResource TopNavButton}" GroupName="Graphics"
-                                             Height="30" Padding="14,0" Margin="6,0,0,0" IsChecked="{Binding GraphicsFabulous, Mode=TwoWay}" />
-                            </StackPanel>
+                            <Border Grid.Column="1" Style="{StaticResource SegmentGroup}" HorizontalAlignment="Left"
+                                    VerticalAlignment="Center">
+                                <StackPanel Orientation="Horizontal">
+                                    <RadioButton Content="流畅" Style="{StaticResource SegmentButton}" GroupName="Graphics"
+                                                 Height="30" Padding="16,0" IsChecked="{Binding GraphicsFast, Mode=TwoWay}" />
+                                    <RadioButton Content="高品质" Style="{StaticResource SegmentButton}" GroupName="Graphics"
+                                                 Height="30" Padding="16,0" Margin="4,0,0,0"
+                                                 IsChecked="{Binding GraphicsFancy, Mode=TwoWay}" />
+                                    <RadioButton Content="极佳" Style="{StaticResource SegmentButton}" GroupName="Graphics"
+                                                 Height="30" Padding="16,0" Margin="4,0,0,0"
+                                                 IsChecked="{Binding GraphicsFabulous, Mode=TwoWay}" />
+                                </StackPanel>
+                            </Border>
                         </Grid>
 
                         <Grid Margin="0,14,0,0">
@@ -272,19 +321,27 @@
                             </Grid.ColumnDefinitions>
                             <StackPanel>
                                 <TextBlock Text="界面缩放" Style="{StaticResource BodyText}" Foreground="{DynamicResource TextBrush}" />
-                                <TextBlock Text="自动会跟随分辨率" Style="{StaticResource CaptionText}" Margin="0,3,0,0" />
+                                <TextBlock Text="自动会跟随分辨率" Style="{StaticResource RowHint}" />
                             </StackPanel>
-                            <WrapPanel Grid.Column="1">
-                                <RadioButton Content="自动" Style="{StaticResource TopNavButton}" GroupName="GuiScale"
-                                             Height="30" Padding="12,0" IsChecked="{Binding GuiScaleAuto, Mode=TwoWay}" />
-                                <RadioButton Content="小" Style="{StaticResource TopNavButton}" GroupName="GuiScale"
-                                             Height="30" Padding="12,0" Margin="6,0,0,0" IsChecked="{Binding GuiScaleSmall, Mode=TwoWay}" />
-                                <RadioButton Content="普通" Style="{StaticResource TopNavButton}" GroupName="GuiScale"
-                                             Height="30" Padding="12,0" Margin="6,0,0,0" IsChecked="{Binding GuiScaleNormal, Mode=TwoWay}" />
-                                <RadioButton Content="大" Style="{StaticResource TopNavButton}" GroupName="GuiScale"
-                                             Height="30" Padding="12,0" Margin="6,0,0,0" IsChecked="{Binding GuiScaleLarge, Mode=TwoWay}" />
-                                <RadioButton Content="超大" Style="{StaticResource TopNavButton}" GroupName="GuiScale"
-                                             Height="30" Padding="12,0" Margin="6,0,0,0" IsChecked="{Binding GuiScaleHuge, Mode=TwoWay}" />
+                            <WrapPanel Grid.Column="1" VerticalAlignment="Center">
+                                <Border Style="{StaticResource SegmentGroup}" HorizontalAlignment="Left">
+                                    <StackPanel Orientation="Horizontal">
+                                        <RadioButton Content="自动" Style="{StaticResource SegmentButton}" GroupName="GuiScale"
+                                                     Height="30" Padding="12,0" IsChecked="{Binding GuiScaleAuto, Mode=TwoWay}" />
+                                        <RadioButton Content="小" Style="{StaticResource SegmentButton}" GroupName="GuiScale"
+                                                     Height="30" Padding="12,0" Margin="4,0,0,0"
+                                                     IsChecked="{Binding GuiScaleSmall, Mode=TwoWay}" />
+                                        <RadioButton Content="普通" Style="{StaticResource SegmentButton}" GroupName="GuiScale"
+                                                     Height="30" Padding="12,0" Margin="4,0,0,0"
+                                                     IsChecked="{Binding GuiScaleNormal, Mode=TwoWay}" />
+                                        <RadioButton Content="大" Style="{StaticResource SegmentButton}" GroupName="GuiScale"
+                                                     Height="30" Padding="12,0" Margin="4,0,0,0"
+                                                     IsChecked="{Binding GuiScaleLarge, Mode=TwoWay}" />
+                                        <RadioButton Content="超大" Style="{StaticResource SegmentButton}" GroupName="GuiScale"
+                                                     Height="30" Padding="12,0" Margin="4,0,0,0"
+                                                     IsChecked="{Binding GuiScaleHuge, Mode=TwoWay}" />
+                                    </StackPanel>
+                                </Border>
                             </WrapPanel>
                         </Grid>
 
@@ -295,54 +352,78 @@
                             </Grid.ColumnDefinitions>
                             <StackPanel>
                                 <TextBlock Text="视角摇晃" Style="{StaticResource BodyText}" Foreground="{DynamicResource TextBrush}" />
-                                <TextBlock Text="走路时镜头的摆动效果" Style="{StaticResource CaptionText}" Margin="0,3,0,0" />
+                                <TextBlock Text="走路时镜头的摆动效果" Style="{StaticResource RowHint}" />
                             </StackPanel>
                             <ToggleButton Grid.Column="1" Style="{StaticResource Switch}" HorizontalAlignment="Left"
-                                          IsChecked="{Binding BobView, Mode=TwoWay}" />
+                                          VerticalAlignment="Center" IsChecked="{Binding BobView, Mode=TwoWay}" />
                         </Grid>
                     </StackPanel>
                 </Border>
 
                 <!-- 游戏语言 -->
                 <Border Style="{StaticResource Card}" Padding="20" Margin="0,14,0,0">
-                    <Grid>
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*" />
-                            <ColumnDefinition Width="Auto" />
-                        </Grid.ColumnDefinitions>
-                        <StackPanel>
-                            <TextBlock Text="游戏语言" Style="{StaticResource H2Text}" />
-                            <TextBlock Text="写入 options.txt 的 lang 项；开启「同步系统语言」后按当前 Windows 显示语言自动选择对应游戏语言（默认开启）。"
-                                       Style="{StaticResource MutedText}" Margin="0,4,0,0" TextWrapping="Wrap" />
-                            <TextBlock Text="{Binding LanguageDisplay, StringFormat=当前语言：{0}}" Style="{StaticResource CaptionText}"
-                                       Margin="0,8,0,0" />
+                    <StackPanel>
+                        <StackPanel Orientation="Horizontal">
+                            <Border Style="{StaticResource CardIcon}">
+                                <TextBlock Text="🌐" Style="{StaticResource CardIconText}" />
+                            </Border>
+                            <StackPanel>
+                                <TextBlock Text="游戏语言" Style="{StaticResource CardTitle}" />
+                                <TextBlock Text="写入 options.txt 的 lang 项；开启「同步系统语言」后按当前 Windows 显示语言自动选择对应游戏语言（默认开启）。"
+                                           Style="{StaticResource CardDesc}" />
+                            </StackPanel>
                         </StackPanel>
-                        <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
-                            <TextBlock Text="同步系统语言" Style="{StaticResource BodyText}" VerticalAlignment="Center" />
-                            <ToggleButton Style="{StaticResource Switch}" Margin="10,0,0,0"
-                                          IsChecked="{Binding SyncGameLanguage, Mode=TwoWay}" ToolTip="默认开启：保存时使用系统语言" />
-                        </StackPanel>
-                    </Grid>
+
+                        <Grid Margin="0,16,0,0">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="200" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <StackPanel>
+                                <TextBlock Text="同步系统语言" Style="{StaticResource BodyText}" Foreground="{DynamicResource TextBrush}" />
+                                <TextBlock Text="开启后保存时使用系统语言；关闭后使用 options.txt 里已有的 lang" Style="{StaticResource RowHint}" />
+                            </StackPanel>
+                            <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                                <ToggleButton Style="{StaticResource Switch}"
+                                              IsChecked="{Binding SyncGameLanguage, Mode=TwoWay}"
+                                              ToolTip="默认开启：保存时使用系统语言" />
+                                <Border Style="{StaticResource AccentBadge}" Margin="12,0,0,0" Padding="9,4"
+                                        VerticalAlignment="Center">
+                                    <TextBlock Text="{Binding LanguageDisplay}" />
+                                </Border>
+                            </StackPanel>
+                        </Grid>
+                    </StackPanel>
                 </Border>
 
                 <!-- 按键绑定 -->
                 <Border Style="{StaticResource Card}" Padding="20" Margin="0,14,0,0">
                     <StackPanel>
                         <Grid>
-                            <StackPanel>
-                                <TextBlock Text="按键绑定" Style="{StaticResource H2Text}" />
-                                <TextBlock Text="点击按键格后按下要绑定的键（Esc 取消），鼠标键也可绑定；输入框显示友好的按键名（如 W、Shift、鼠标左键）。"
-                                           Style="{StaticResource MutedText}" Margin="0,4,0,0" TextWrapping="Wrap" />
-                                <TextBlock x:Name="KeyCaptureHint" Visibility="Collapsed" FontSize="12"
-                                           Foreground="{DynamicResource AccentTextBrush}" Margin="0,6,0,0"
-                                           TextWrapping="Wrap" />
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <StackPanel Orientation="Horizontal">
+                                <Border Style="{StaticResource CardIcon}">
+                                    <TextBlock Text="⌨" Style="{StaticResource CardIconText}" />
+                                </Border>
+                                <StackPanel>
+                                    <TextBlock Text="按键绑定" Style="{StaticResource CardTitle}" />
+                                    <TextBlock Text="点击按键格后按下要绑定的键（Esc 取消），鼠标键也可绑定；输入框显示友好的按键名（如 W、Shift、鼠标左键）。"
+                                               Style="{StaticResource CardDesc}" />
+                                    <TextBlock x:Name="KeyCaptureHint" Visibility="Collapsed" FontSize="12"
+                                               Foreground="{DynamicResource AccentTextBrush}" Margin="0,6,0,0"
+                                               FontWeight="SemiBold" TextWrapping="Wrap" />
+                                </StackPanel>
                             </StackPanel>
-                            <Button Content="恢复默认按键" Style="{StaticResource GhostButton}" Height="30" Width="120"
-                                    HorizontalAlignment="Right" VerticalAlignment="Top"
-                                    Click="ResetKeyBindings_Click" />
+                            <Button Grid.Column="1" Content="恢复默认按键" Style="{StaticResource GhostButton}" Height="30" Width="120"
+                                    Margin="12,0,0,0" HorizontalAlignment="Right" VerticalAlignment="Top"
+                                    Click="ResetKeyBindings_Click"
+                                    ToolTip="把按键恢复为游戏默认值，点击底部「保存」后写入" />
                         </Grid>
 
-                        <ItemsControl ItemsSource="{Binding KeyBindings}" Margin="0,14,0,0">
+                        <ItemsControl ItemsSource="{Binding KeyBindings}" Margin="0,16,0,0">
                             <ItemsControl.ItemsPanel>
                                 <ItemsPanelTemplate>
                                     <UniformGrid Columns="2" />
@@ -352,7 +433,7 @@
                                 <DataTemplate>
                                     <Grid Margin="0,0,12,8">
                                         <Grid.ColumnDefinitions>
-                                            <ColumnDefinition Width="110" />
+                                            <ColumnDefinition Width="104" />
                                             <ColumnDefinition Width="*" />
                                         </Grid.ColumnDefinitions>
                                         <TextBlock Text="{Binding Label}" Style="{StaticResource BodyText}"
@@ -371,32 +452,62 @@
                     </StackPanel>
                 </Border>
 
-                <!-- 文件 -->
+                <!-- 配置文件：只展示当前读写目标；保存 / 重新读取 / 恢复默认固定在页底操作栏 -->
                 <Border Style="{StaticResource Card}" Padding="20" Margin="0,14,0,0">
                     <StackPanel>
-                        <TextBlock Text="配置文件" Style="{StaticResource H2Text}" />
-                        <TextBlock Text="{Binding FileHint}" Style="{StaticResource MutedText}" Margin="0,4,0,0" TextWrapping="Wrap" />
-                        <TextBlock Text="{Binding OptionsPathDisplay}" Style="{StaticResource CaptionText}" Margin="0,8,0,0"
-                                   TextTrimming="CharacterEllipsis" ToolTip="{Binding OptionsPath}" />
-
-                        <StackPanel Orientation="Horizontal" Margin="0,14,0,0">
-                            <Button Content="{Binding SaveButtonText}" Style="{StaticResource PrimaryButton}" Height="36" Width="124"
-                                    Click="Save_Click" />
-                            <Button Content="重新读取" Style="{StaticResource SecondaryButton}" Height="36" Width="104"
-                                    Margin="8,0,0,0" Click="Reload_Click" />
-                            <Button Content="恢复默认" Style="{StaticResource GhostButton}" Height="36" Width="96"
-                                    Margin="8,0,0,0" Click="Reset_Click" />
+                        <StackPanel Orientation="Horizontal">
+                            <Border Style="{StaticResource CardIcon}">
+                                <TextBlock Text="📄" Style="{StaticResource CardIconText}" />
+                            </Border>
+                            <StackPanel>
+                                <TextBlock Text="配置文件" Style="{StaticResource CardTitle}" />
+                                <TextBlock Text="当前编辑目标对应的 options.txt；写入时保留文件中其它未展示的项。"
+                                           Style="{StaticResource CardDesc}" />
+                            </StackPanel>
                         </StackPanel>
-
-                        <TextBlock Text="{Binding StatusText}" Style="{StaticResource MutedText}" Margin="0,12,0,0" TextWrapping="Wrap"
-                                   Foreground="{DynamicResource GreenBrush}"
-                                   Visibility="{Binding HasStatus, Converter={StaticResource BoolToVisibility}}" />
-                        <TextBlock Text="{Binding ErrorText}" Style="{StaticResource MutedText}" Margin="0,10,0,0" TextWrapping="Wrap"
-                                   Foreground="{DynamicResource RedBrush}"
-                                   Visibility="{Binding HasError, Converter={StaticResource BoolToVisibility}}" />
+                        <Border Style="{StaticResource InfoBar}" Margin="0,14,0,0">
+                            <TextBlock Text="{Binding OptionsPathDisplay}" Style="{StaticResource BodyText}"
+                                       Foreground="{DynamicResource TextSecondaryBrush}"
+                                       TextTrimming="CharacterEllipsis" ToolTip="{Binding OptionsPath}" />
+                        </Border>
+                        <TextBlock Style="{StaticResource RowHint}" Margin="0,10,0,0" TextWrapping="Wrap"
+                                   Text="保存只改写界面里的这些项（fov / mouseSensitivity / renderDistance / maxFps / graphicsMode / guiScale / bobView / lang 与按键绑定），options.txt 里其它模组或未展示的项会原样保留。" />
                     </StackPanel>
                 </Border>
             </StackPanel>
         </ScrollViewer>
+
+        <!-- 底部固定操作栏：与内容同宽；保存为主按钮，重新读取次之，恢复默认最弱，状态 / 错误就地显示 -->
+        <Border Grid.Row="2" Style="{StaticResource Card}" Padding="16,12" Margin="0,14,0,0"
+                HorizontalAlignment="Left" Width="{Binding ActualWidth, ElementName=ContentStack}">
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <StackPanel VerticalAlignment="Center" Margin="0,0,12,0">
+                    <TextBlock Text="{Binding FileHint}" Style="{StaticResource BodyText}"
+                               Foreground="{DynamicResource TextBrush}" TextTrimming="CharacterEllipsis"
+                               ToolTip="{Binding OptionsPath}" />
+                    <TextBlock Text="{Binding StatusText}" Style="{StaticResource BodyText}" FontSize="12"
+                               Foreground="{DynamicResource GreenBrush}" Margin="0,4,0,0" TextWrapping="Wrap"
+                               Visibility="{Binding HasStatus, Converter={StaticResource BoolToVisibility}}" />
+                    <TextBlock Text="{Binding ErrorText}" Style="{StaticResource BodyText}" FontSize="12"
+                               Foreground="{DynamicResource RedBrush}" Margin="0,4,0,0" TextWrapping="Wrap"
+                               Visibility="{Binding HasError, Converter={StaticResource BoolToVisibility}}" />
+                </StackPanel>
+                <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                    <Button Content="恢复默认" Style="{StaticResource GhostButton}" Height="36" Width="92"
+                            Click="Reset_Click"
+                            ToolTip="把画面、图形与按键恢复为游戏默认值（不会立刻写入，需点保存）" />
+                    <Button Content="重新读取" Style="{StaticResource SecondaryButton}" Height="36" Width="104"
+                            Margin="8,0,0,0" Click="Reload_Click"
+                            ToolTip="重新从 options.txt 读取当前配置" />
+                    <Button Content="{Binding SaveButtonText}" Style="{StaticResource PrimaryButton}" Height="36"
+                            MinWidth="124" Margin="8,0,0,0" Click="Save_Click"
+                            ToolTip="写入 options.txt，重启游戏后生效" />
+                </StackPanel>
+            </Grid>
+        </Border>
     </Grid>
 </UserControl>

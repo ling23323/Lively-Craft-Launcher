@@ -153,26 +153,55 @@ public sealed class Settings
     /// <summary>版本列表里是否需要显示「修复」按钮（只对状态为需要修复的版本显示）。</summary>
     public bool ShowInstanceRepair { get; set; } = true;
 
-    // ---------- 主页入口 ----------
-    /// <summary>主页是否显示对应的游戏入口（单人存档 / 服务器列表 / 联机 / 多开）。</summary>
+    // ---------- 侧栏 / 游戏页入口 ----------
+    /// <summary>
+    /// 「游戏」分组里单人存档 / 服务器列表 / 联机 / 多开的页面入口开关。
+    /// 字段名沿用旧名（ShowHome*），实际控制的是游戏页入口，不再代表主页模块；
+    /// 主页内容由下方 HomeShow* 字段单独控制。
+    /// </summary>
     public bool ShowHomeSaves { get; set; } = true;
     public bool ShowHomeServers { get; set; } = true;
     public bool ShowHomeJoin { get; set; } = true;
-    public bool ShowHomeMulti { get; set; } = true;
 
     // ---------- 主页（设置 → 外观 → 主页与动效） ----------
     /// <summary>主页问候语；显示为「问候语，账户名」。留空表示主页不显示问候语。</summary>
     public string HomeGreeting { get; set; } = "你好";
-    /// <summary>主页是否显示「当前版本」卡片。</summary>
-    public bool HomeShowCurrentInstance { get; set; } = true;
+    /// <summary>主页 Hero 启动区（当前版本信息 + 启动按钮）开关；由旧版「当前版本」「启动游戏」两个开关合并而来。</summary>
+    public bool HomeShowHero { get; set; } = true;
+    /// <summary>旧版主页「当前版本」「启动游戏」两个开关是否已经合并迁移到 <see cref="HomeShowHero"/>。</summary>
+    public bool HomeHeroMigrated { get; set; }
+    /// <summary>主页是否显示统计条（总游玩时长 / 本周游玩 / 启动次数 / 已安装版本）。</summary>
+    public bool HomeShowStats { get; set; } = true;
     /// <summary>主页是否显示「最近打开的单人游戏」卡片。</summary>
     public bool HomeShowRecentSaves { get; set; } = true;
     /// <summary>主页是否显示「最近服务器」卡片。</summary>
     public bool HomeShowRecentServers { get; set; } = true;
-    /// <summary>主页是否显示 Hero 卡片里的启动按钮。</summary>
-    public bool HomeShowLaunchCard { get; set; } = true;
     /// <summary>主页是否显示「最近版本」卡片。</summary>
     public bool HomeShowRecentInstances { get; set; } = true;
+    /// <summary>最近存档最多显示条数（只接受 3 / 4 / 6 / 8，默认 4）。</summary>
+    public int HomeRecentSavesLimit { get; set; } = 4;
+    /// <summary>最近服务器最多显示条数（只接受 3 / 4 / 6 / 8，默认 4）。</summary>
+    public int HomeRecentServersLimit { get; set; } = 4;
+    /// <summary>旧版主页「当前版本」开关；已并入 <see cref="HomeShowHero"/>，仅保留用于旧配置迁移。</summary>
+    public bool HomeShowCurrentInstance { get; set; } = true;
+    /// <summary>旧版主页「启动游戏」开关；已并入 <see cref="HomeShowHero"/>，仅保留用于旧配置迁移。</summary>
+    public bool HomeShowLaunchCard { get; set; } = true;
+
+    /// <summary>
+    /// 旧版主页把 Hero 拆成「当前版本」「启动游戏」两个开关，新版合并为单一的「Hero 启动区」。
+    /// 首次迁移时只要旧开关任一被关闭过，就把合并后的 Hero 也保持关闭（避免升级后已隐藏的 Hero 又冒出来）；
+    /// 返回 true 表示本次发生了迁移，调用方需要保存配置。
+    /// </summary>
+    public bool MigrateHomeHeroSwitch()
+    {
+        if (HomeHeroMigrated) return false;
+        if (!HomeShowCurrentInstance || !HomeShowLaunchCard) HomeShowHero = false;
+        // 旧开关与新开关对齐，避免旧配置 / 降级读取时两边状态不一致。
+        HomeShowCurrentInstance = HomeShowHero;
+        HomeShowLaunchCard = HomeShowHero;
+        HomeHeroMigrated = true;
+        return true;
+    }
 
     // ---------- 界面动画 ----------
     /// <summary>是否启用界面切换 / 页面入场动画。</summary>
@@ -189,9 +218,7 @@ public sealed class Settings
     public bool AgreementAccepted { get; set; }
 
     // ---------- 功能隐藏 ----------
-    /// <summary>隐藏侧栏导航中的某些入口（主页与设置始终显示）。</summary>
-    public bool HideNavHome { get; set; }
-    public bool HideNavJoin { get; set; }
+    /// <summary>隐藏侧栏导航中的某些入口（「主页」与「设置」始终显示）。</summary>
     public bool HideNavInstances { get; set; }
     public bool HideNavDownload { get; set; }
     public bool HideNavAccounts { get; set; }

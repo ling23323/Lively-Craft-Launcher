@@ -7,7 +7,7 @@ using LivelyCraft.Services;
 namespace LivelyCraft.Views;
 
 /// <summary>
-/// 日志查看器卡片（内置模态层的 UserControl 版本，内容 / 逻辑与 <see cref="LogWindow"/> 一致）：
+/// 日志查看器卡片（内置模态层的 UserControl 版本）：
 /// 启动器日志 / 最新游戏日志 / 自检日志 / 最近崩溃报告，支持刷新、打开目录与复制全部。
 /// </summary>
 public partial class LogView : UserControl
@@ -51,20 +51,9 @@ public partial class LogView : UserControl
         }
 
         var main = MainWindow.Current ?? app.MainWindow as MainWindow;
-        if (main is not null && !main.IsModalOpen && main.ShowModal(new LogView(initialSource), "日志查看器"))
-        {
-            return;
-        }
-
-        // 没有主窗口 / 已有模态卡片：退回独立日志窗口（旧行为）。
-        var window = new LogWindow();
-        var owner = main ?? app.MainWindow;
-        if (owner is not null && owner.IsLoaded) window.Owner = owner;
-        if (initialSource >= 0 && initialSource < window.SourceBox.Items.Count)
-        {
-            window.SourceBox.SelectedIndex = initialSource;
-        }
-        window.Show();
+        // 日志已并入工具页；这里统一用主窗口模态卡片，旧的独立日志窗口已移除。
+        // 如果当前已有模态（例如启动失败报告），直接替换成日志卡片，避免再叠一个窗口。
+        if (main is not null) main.ShowModal(new LogView(initialSource), "日志查看器");
     }
 
     private static string? LatestCrashLog()

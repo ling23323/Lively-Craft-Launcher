@@ -9,32 +9,6 @@ using LivelyCraft.Views;
 
 namespace LivelyCraft.ViewModels;
 
-/// <summary>新建版本面板里「Minecraft 版本」下拉框的一项。</summary>
-public sealed class InstanceVersionOption
-{
-    public string Id { get; init; } = "";
-    public string Type { get; init; } = "release";
-
-    /// <summary>类型的中文标注。</summary>
-    public string TypeLabel => VersionTypeLabel(Type);
-
-    /// <summary>下拉框里显示的文案：版本号 · 类型。</summary>
-    public string Display => $"{Id} · {TypeLabel}";
-
-    public override string ToString() => Display;
-
-    /// <summary>Mojang 版本清单里的 type 字段 → 中文标注。</summary>
-    public static string VersionTypeLabel(string? type) => (type ?? "").Trim().ToLowerInvariant() switch
-    {
-        "release" or "" => "正式版",
-        "snapshot" => "快照",
-        "old_beta" => "远古 Beta",
-        "old_alpha" => "远古 Alpha",
-        "april_fools" => "愚人节版",
-        _ => type ?? "正式版",
-    };
-}
-
 /// <summary>版本页「游戏目录」列表里的一项。</summary>
 public sealed class GameDirOption : PageVmBase
 {
@@ -106,9 +80,19 @@ public sealed class InstanceRow : PageVmBase
     public string JavaText => string.IsNullOrWhiteSpace(Instance.JavaPath)
         ? "自动选择"
         : PageUi.ShortPath(Instance.JavaPath, 36);
-    public string CreatedText => PageUi.FormatPlayed(Instance.CreatedAt, "未知");
     public bool Favorite => Instance.Favorite;
+
+    private bool _isCurrent;
+
+    /// <summary>是否为当前版本（版本卡片据此显示强调描边 / 强调条 / 「当前版本」徽标）。</summary>
+    public bool IsCurrent
+    {
+        get => _isCurrent;
+        set => Set(ref _isCurrent, value);
+    }
+
     public string FavoriteGlyph => Instance.Favorite ? "★" : "☆";
+    public string FavoriteMenuGlyph => Instance.Favorite ? "\uE735" : "\uE734";
     public string FavoriteActionText => Instance.Favorite ? "取消收藏" : "收藏";
 
     /// <summary>只有开启版本隔离的版本才有独立目录可克隆（右键菜单据此禁用「克隆版本」）。</summary>
@@ -173,7 +157,7 @@ public sealed class InstanceRow : PageVmBase
     public string? IconPath => Instance.IconPath;
 
     /// <summary>
-    /// 版本行 / 详情的图标（PCL2 风格 32×32 PNG）：安装出错 → error.png（红石块）；
+    /// 版本行 / 详情的图标（PCL2 风格 PNG 贴图）：安装出错 → error.png（红石块）；
     /// 其余按加载器取 fabric / forge / neoforge / quilt / optifine，原版与未知加载器 → vanilla.png（草方块）。
     /// 静态字典缓存已冻结的 BitmapImage，列表虚拟化反复求值不会重复解码。
     /// </summary>
@@ -250,33 +234,17 @@ public sealed class InstancesViewModel : PageVmBase
 
     // 多选状态（由视图层从 ListBox.SelectedItems 同步；批量操作以它为准）。
     private readonly List<InstanceRow> _multiSelected = new();
-    private bool _isCreating;
     private bool _isBusy;
     /// <summary>「添加账户」选择器打开期间为 true，防止弹窗时重复点击再开一个对话框。</summary>
     private bool _accountPrompting;
-    private string _newName = "";
-    private string _newVersion = "1.20.1";
-    private string _newLoader = "vanilla";
-    private string _newPath = "";
-    private string _newError = "";
     private double _progressPercent;
     private string _progressStage = "";
     private string _progressDetail = "";
     private string _statusText = "";
     private string _errorText = "";
 
-    // ---------- 版本下拉 ----------
-    private readonly List<InstanceVersionOption> _allVersionOptions = new();
-    private bool _isLoadingVersions;
-    private bool _versionsLoaded;
-    private string _versionListError = "";
-    private string _versionSearch = "";
-    private InstanceVersionOption? _selectedVersionOption;
-    private bool _showManualVersionInput;
-
     // ---------- 多游戏目录 ----------
     private GameDirOption? _selectedGameDir;
-    private GameDirOption? _selectedNewGameDir;
 
     // ---------- 版本设置 ----------
     private string _instanceMemoryText = "";
@@ -300,9 +268,6 @@ public sealed class InstancesViewModel : PageVmBase
         SyncGameDirs();
         AutoDetectOfficialMinecraft();
         Reload();
-
-        // 版本列表在后台异步拉取，失败时允许手动输入。
-        _ = EnsureVersionsLoadedAsync();
     }
 
     public ObservableCollection<InstanceRow> Instances { get; } = new();
@@ -484,40 +449,13 @@ public sealed class InstancesViewModel : PageVmBase
                 option.IsCurrent = string.Equals(option.Path, value.Path, StringComparison.OrdinalIgnoreCase);
             }
 
-            // 新建版本面板的目录下拉默认跟随当前目录（与之前「点整行切换」的行为保持一致）；
-            // 用户之后仍可以在新建面板里单独改成别的目录。
-            if (!ReferenceEquals(_selectedNewGameDir, value)) SelectedNewGameDir = value;
-
-            Notify(nameof(GameDirPath), nameof(OptiFineHint), nameof(NewDefaultPathText));
+            Notify(nameof(GameDirPath), nameof(OptiFineHint));
             Reload(); // 分组顺序以当前目录优先，重新计算
-        }
-    }
-
-    /// <summary>「新建版本」面板里选择的游戏目录（默认跟随当前选中的目录）。</summary>
-    public GameDirOption? SelectedNewGameDir
-    {
-        get => _selectedNewGameDir;
-        set
-        {
-            if (!Set(ref _selectedNewGameDir, value)) return;
-            Notify(nameof(NewDefaultPathText));
         }
     }
 
     /// <summary>至少保留一个游戏目录，只剩一个时不能移除。</summary>
     public bool CanRemoveGameDir => GameDirOptions.Count > 1;
-
-    /// <summary>新建版本时使用的默认路径（当前所选目录 + versions + 版本名）。</summary>
-    public string NewDefaultPathText
-    {
-        get
-        {
-            var dir = SelectedNewGameDir?.Path;
-            if (string.IsNullOrWhiteSpace(dir)) dir = Paths.NormalizeGameDir(_store.Settings.GameDir);
-            var name = string.IsNullOrWhiteSpace(NewName) ? "版本名" : NewName.Trim();
-            return System.IO.Path.Combine(dir, "versions", name);
-        }
-    }
 
     /// <summary>
     /// 「游戏目录」列表与主目录对齐：保证主目录在列表里、至少一项、无重复。
@@ -557,11 +495,9 @@ public sealed class InstancesViewModel : PageVmBase
 
         _selectedGameDir = null;
         SelectedGameDir = current;
-        _selectedNewGameDir = null;
-        SelectedNewGameDir = current;
 
-        Notify(nameof(GameDirOptions), nameof(SelectedGameDir), nameof(SelectedNewGameDir),
-            nameof(CanRemoveGameDir), nameof(GameDirPath), nameof(OptiFineHint), nameof(NewDefaultPathText));
+        Notify(nameof(GameDirOptions), nameof(SelectedGameDir),
+            nameof(CanRemoveGameDir), nameof(GameDirPath), nameof(OptiFineHint));
     }
 
     /// <summary>目录的规范形式：展开环境变量、补全绝对路径、去掉结尾分隔符（盘符根目录保留原样）。</summary>
@@ -642,7 +578,7 @@ public sealed class InstancesViewModel : PageVmBase
 
     public bool HasError => !string.IsNullOrWhiteSpace(ErrorText);
 
-    /// <summary>没有选中版本时，页头工具条下方显示操作结果 / 错误（右侧详情面板此时不显示）。</summary>
+    /// <summary>没有选中版本时，页头工具条下方显示操作结果 / 错误。</summary>
     public bool ShowToolbarError => ShowEmptyDetail && HasError;
 
     public bool ShowToolbarStatus => ShowEmptyDetail && !HasError && HasStatus;
@@ -926,32 +862,20 @@ public sealed class InstancesViewModel : PageVmBase
     public InstanceRow? Selected
     {
         get => _selected;
-        set
-        {
-            if (!Set(ref _selected, value)) return;
-            LoadMods();
-            SyncInstanceSettings();
-            Notify(nameof(HasSelection), nameof(SelectedBestLabel), nameof(ShowEmptyDetail), nameof(ShowDetail),
-                nameof(ShowToolbarStatus), nameof(ShowToolbarError), nameof(HasInstanceSettings));
-        }
+          set
+          {
+              if (!Set(ref _selected, value)) return;
+              // 版本设置页直接绑定这些字段：选中变化时必须同步，否则「修改版本」会拿默认值
+              // （例如默认加载器 vanilla）写回配置。这里只同步轻量字段，不扫描 mods 目录。
+              SyncInstanceSettings();
+              Notify(nameof(HasSelection), nameof(SelectedBestLabel), nameof(ShowEmptyDetail),
+                  nameof(ShowToolbarStatus), nameof(ShowToolbarError), nameof(HasInstanceSettings));
+          }
     }
 
     public bool HasSelection => Selected is not null;
 
-    public bool ShowDetail => Selected is not null && !IsCreating;
-
-    public bool ShowEmptyDetail => Selected is null && !IsCreating;
-
-    public bool IsCreating
-    {
-        get => _isCreating;
-        private set
-        {
-            if (!Set(ref _isCreating, value)) return;
-            Notify(nameof(HasSelection), nameof(ShowEmptyDetail), nameof(ShowDetail), nameof(ShowCreateButton),
-                nameof(ShowToolbarStatus), nameof(ShowToolbarError));
-        }
-    }
+    public bool ShowEmptyDetail => Selected is null;
 
     public bool ShowEmpty => Instances.Count == 0;
 
@@ -963,265 +887,9 @@ public sealed class InstancesViewModel : PageVmBase
 
     public string EmptyHint => _sub switch
     {
-        "favorite" => "在版本详情里点「收藏」，就会出现在这里。",
+        "favorite" => "在版本卡片上点星标「收藏」，就会出现在这里。",
         _ => "点右上角「新建版本」下载第一个版本；已有 .minecraft 的话用「导入版本…」或「添加游戏目录…」扫描。",
     };
-
-    public bool ShowCreateButton => !IsCreating;
-
-    // ---------- 新建面板：版本下拉 ----------
-    public ObservableCollection<InstanceVersionOption> VersionOptions { get; } = new();
-
-    public bool HasVersionOptions => VersionOptions.Count > 0;
-
-    /// <summary>显示下拉框（有版本列表且未切到手动输入）。</summary>
-    public bool ShowVersionCombo => HasVersionOptions && !ShowManualVersionInput;
-
-    /// <summary>显示手动输入框（列表加载失败 / 空列表 / 用户主动切到手动输入）。</summary>
-    public bool ShowVersionTextInput => ShowManualVersionInput || !HasVersionOptions;
-
-    /// <summary>显示版本搜索框（只在列表模式下有意义）。</summary>
-    public bool ShowVersionSearch => HasVersionOptions && !ShowManualVersionInput;
-
-    /// <summary>显示「手动输入 / 从列表选择」切换按钮。</summary>
-    public bool ShowVersionToggle => HasVersionOptions;
-
-    public string VersionInputToggleText => ShowManualVersionInput ? "从列表选择" : "手动输入";
-
-    public bool IsLoadingVersions
-    {
-        get => _isLoadingVersions;
-        private set
-        {
-            if (!Set(ref _isLoadingVersions, value)) return;
-            Notify(nameof(ShowVersionLoading), nameof(ShowVersionCombo), nameof(ShowVersionTextInput), nameof(ShowVersionSearch));
-        }
-    }
-
-    public bool ShowVersionLoading => IsLoadingVersions && !HasVersionOptions;
-
-    public string VersionListError
-    {
-        get => _versionListError;
-        private set { if (Set(ref _versionListError, value)) Notify(nameof(HasVersionListError)); }
-    }
-
-    public bool HasVersionListError => !string.IsNullOrWhiteSpace(VersionListError);
-
-    public string VersionSearch
-    {
-        get => _versionSearch;
-        set
-        {
-            if (!Set(ref _versionSearch, value ?? "")) return;
-            ApplyVersionFilter();
-        }
-    }
-
-    public InstanceVersionOption? SelectedVersionOption
-    {
-        get => _selectedVersionOption;
-        set
-        {
-            if (!Set(ref _selectedVersionOption, value)) return;
-            if (value is null) return;
-            if (!string.Equals(_newVersion, value.Id, StringComparison.Ordinal))
-            {
-                _newVersion = value.Id;
-                OnPropertyChanged(nameof(NewVersion));
-                OnPropertyChanged(nameof(SelectedVersionLabel));
-            }
-        }
-    }
-
-    public string SelectedVersionLabel => string.IsNullOrWhiteSpace(NewVersion)
-        ? "尚未选择版本"
-        : $"已选版本：{NewVersion.Trim()}";
-
-    private bool ShowManualVersionInput
-    {
-        get => _showManualVersionInput;
-        set
-        {
-            if (!Set(ref _showManualVersionInput, value)) return;
-            Notify(nameof(ShowVersionCombo), nameof(ShowVersionTextInput), nameof(ShowVersionSearch),
-                nameof(VersionInputToggleText));
-        }
-    }
-
-    /// <summary>切换「列表选择 / 手动输入」。</summary>
-    public void ToggleManualVersionInput() => ShowManualVersionInput = !ShowManualVersionInput;
-
-    /// <summary>重新拉取版本清单（下拉框的「刷新」）。</summary>
-    public async Task RefreshVersionsAsync()
-    {
-        _versionsLoaded = false;
-        await EnsureVersionsLoadedAsync().ConfigureAwait(true);
-    }
-
-    private async Task EnsureVersionsLoadedAsync()
-    {
-        if (IsLoadingVersions || _versionsLoaded) return;
-        IsLoadingVersions = true;
-        VersionListError = "";
-        try
-        {
-            var list = await AppServices.Launcher.GetVersionsAsync("all");
-            _allVersionOptions.Clear();
-            foreach (var version in list)
-            {
-                if (string.IsNullOrWhiteSpace(version.Id)) continue;
-                _allVersionOptions.Add(new InstanceVersionOption
-                {
-                    Id = version.Id.Trim(),
-                    Type = string.IsNullOrWhiteSpace(version.Type) ? "release" : version.Type.Trim(),
-                });
-            }
-
-            _versionsLoaded = _allVersionOptions.Count > 0;
-            ApplyVersionFilter();
-
-            // 当前输入值能在列表里找到时同步选中（手动输入的版本号保持原样）。
-            var current = (NewVersion ?? "").Trim();
-            var match = _allVersionOptions.FirstOrDefault(option => string.Equals(option.Id, current, StringComparison.OrdinalIgnoreCase));
-            if (match is not null) SelectedVersionOption = match;
-
-            if (_allVersionOptions.Count == 0)
-            {
-                VersionListError = "版本列表为空，可直接手动输入版本号。";
-            }
-        }
-        catch (Exception ex)
-        {
-            VersionListError = "获取版本列表失败：" + ex.Message + "。可直接手动输入版本号。";
-            AppServices.Log(VersionListError);
-            ShowManualVersionInput = true;
-        }
-        finally
-        {
-            IsLoadingVersions = false;
-            Notify(nameof(HasVersionOptions), nameof(ShowVersionCombo), nameof(ShowVersionTextInput),
-                nameof(ShowVersionSearch), nameof(ShowVersionToggle), nameof(ShowVersionLoading));
-        }
-    }
-
-    private void ApplyVersionFilter()
-    {
-        var query = (VersionSearch ?? "").Trim();
-        var keep = _selectedVersionOption;
-
-        VersionOptions.Clear();
-        foreach (var option in _allVersionOptions)
-        {
-            if (query.Length > 0
-                && option.Id.IndexOf(query, StringComparison.OrdinalIgnoreCase) < 0
-                && !ReferenceEquals(option, keep))
-            {
-                continue;
-            }
-            VersionOptions.Add(option);
-        }
-
-        // 过滤掉当前选中项时把它留在列表里，避免下拉框选中状态被清空。
-        if (keep is not null && !VersionOptions.Contains(keep)) VersionOptions.Insert(0, keep);
-
-        if (keep is not null && VersionOptions.Contains(keep) && !ReferenceEquals(_selectedVersionOption, keep))
-        {
-            _selectedVersionOption = null;
-            SelectedVersionOption = keep;
-        }
-
-        Notify(nameof(HasVersionOptions), nameof(ShowVersionCombo), nameof(ShowVersionTextInput),
-            nameof(ShowVersionSearch), nameof(ShowVersionToggle), nameof(ShowVersionLoading));
-    }
-
-    // ---------- 新建面板 ----------
-    public string NewPath
-    {
-        get => _newPath;
-        set => Set(ref _newPath, value);
-    }
-
-    public string NewName
-    {
-        get => _newName;
-        set
-        {
-            if (Set(ref _newName, value)) OnPropertyChanged(nameof(NewDefaultPathText));
-        }
-    }
-
-    public string NewVersion
-    {
-        get => _newVersion;
-        set
-        {
-            var text = value ?? "";
-            if (!Set(ref _newVersion, text)) return;
-
-            var trimmed = text.Trim();
-            if (_selectedVersionOption is not null
-                && !string.Equals(_selectedVersionOption.Id, trimmed, StringComparison.OrdinalIgnoreCase))
-            {
-                _selectedVersionOption = null;
-                OnPropertyChanged(nameof(SelectedVersionOption));
-            }
-            OnPropertyChanged(nameof(SelectedVersionLabel));
-        }
-    }
-
-    public string NewError
-    {
-        get => _newError;
-        private set { if (Set(ref _newError, value)) Notify(nameof(HasNewError)); }
-    }
-
-    public bool HasNewError => !string.IsNullOrWhiteSpace(NewError);
-
-    public bool LoaderVanilla
-    {
-        get => _newLoader == "vanilla";
-        set { if (value) SetLoader("vanilla"); }
-    }
-
-    public bool LoaderFabric
-    {
-        get => _newLoader == "fabric";
-        set { if (value) SetLoader("fabric"); }
-    }
-
-    public bool LoaderForge
-    {
-        get => _newLoader == "forge";
-        set { if (value) SetLoader("forge"); }
-    }
-
-    public bool LoaderNeoForge
-    {
-        get => _newLoader == "neoforge";
-        set { if (value) SetLoader("neoforge"); }
-    }
-
-    public bool LoaderOptiFine
-    {
-        get => _newLoader == "optifine";
-        set { if (value) SetLoader("optifine"); }
-    }
-
-    public string NewLoaderHint => _newLoader switch
-    {
-        "optifine" => "OptiFine 需要手动安装：创建后会先按原版安装，随后请在版本设置里运行 OptiFine 安装器。",
-        "vanilla" => "只安装原版客户端，不附加加载器。",
-        _ => $"将安装 {InstanceRow.LoaderText(_newLoader)} 加载器；需要联网解析加载器版本。",
-    };
-
-    private void SetLoader(string loader)
-    {
-        if (_newLoader == loader) return;
-        _newLoader = loader;
-        Notify(nameof(LoaderVanilla), nameof(LoaderFabric), nameof(LoaderForge), nameof(LoaderNeoForge),
-            nameof(LoaderOptiFine), nameof(NewLoaderHint));
-    }
 
     public string SelectedBestLabel => Selected?.Favorite == true ? "取消收藏" : "收藏";
 
@@ -1251,18 +919,6 @@ public sealed class InstancesViewModel : PageVmBase
     // ---------- 加载器 ----------
     private string _instanceLoader = "vanilla";
     private string _instanceLoaderVersion = "";
-
-    public sealed record LoaderOption(string Key, string Label);
-
-    public IReadOnlyList<LoaderOption> InstanceLoaderOptions { get; } = new[]
-    {
-        new LoaderOption("vanilla", "原版"),
-        new LoaderOption("fabric", "Fabric"),
-        new LoaderOption("forge", "Forge"),
-        new LoaderOption("neoforge", "NeoForge"),
-        new LoaderOption("quilt", "Quilt"),
-        new LoaderOption("optifine", "OptiFine"),
-    };
 
     public string InstanceLoader
     {
@@ -1333,7 +989,7 @@ public sealed class InstancesViewModel : PageVmBase
 
     public string OptiFineHint => $"OptiFine 需要手动安装。安装时请把目标目录选为：{OwnerDirFor(Selected?.Instance)}";
 
-    private void SyncInstanceSettings()
+    public void SyncInstanceSettings()
     {
         var instance = Selected?.Instance;
         _instanceMemoryText = instance?.MemoryMb is { } mb ? mb.ToString() : "";
@@ -1414,30 +1070,6 @@ public sealed class InstancesViewModel : PageVmBase
         Reload();
     }
 
-        public void ResetInstanceSettings()
-    {
-        var row = Selected;
-        var instance = row?.Instance;
-        if (instance is null)
-        {
-            ErrorText = "请先选择一个版本。";
-            return;
-        }
-
-        instance.MemoryMb = null;
-        instance.JavaPath = "";
-        instance.JvmArgs = "";
-        instance.GameArgs = "";
-        instance.PreLaunchCommand = "";
-        instance.PostExitCommand = "";
-        _store.Save();
-
-        ErrorText = "";
-        StatusText = $"「{instance.Name}」的内存 / Java / 参数已恢复为跟随全局设置。";
-        SyncInstanceSettings();
-        row?.Refresh();
-    }
-
     /// <summary>
     /// 版本隔离开启时的版本目录：已有的独立目录保留；共用游戏根目录 / 空路径则换成
     /// 该版本所属游戏目录下的 versions/&lt;版本名&gt;（多游戏目录时不再固定用主目录）。
@@ -1489,6 +1121,8 @@ public sealed class InstancesViewModel : PageVmBase
         SyncSelection(Array.Empty<InstanceRow>());
         var previousId = _selected?.Id;
         var mainDir = CanonicalGameDir(_store.Settings.GameDir);
+        // 当前版本以 Store.ActiveInstance 为准（配置里没写 id 时它会回退到第一个版本）。
+        var activeId = _store.ActiveInstance?.Id;
         // 分组顺序 = 游戏目录列表顺序（当前目录优先），未登记目录排在最后。
         var ranks = GameDirOptions
             .Select((option, index) => (Path: option.Path, Rank: index))
@@ -1497,7 +1131,10 @@ public sealed class InstancesViewModel : PageVmBase
 
         var rows = _store.Instances
             .Where(Filter)
-            .Select(instance => new InstanceRow(instance, Paths.OwnerGameDir(instance.Path, mainDir), _store.Settings.ShowInstanceRepair))
+            .Select(instance => new InstanceRow(instance, Paths.OwnerGameDir(instance.Path, mainDir), _store.Settings.ShowInstanceRepair)
+            {
+                IsCurrent = string.Equals(instance.Id, activeId, StringComparison.Ordinal),
+            })
             .OrderBy(row => ranks.TryGetValue(row.GameDir, out var rank) ? rank : int.MaxValue)
             .ThenBy(row => row.GameDir, StringComparer.OrdinalIgnoreCase)
             .ThenByDescending(row => row.Instance.LastPlayed ?? 0)
@@ -1593,72 +1230,6 @@ public sealed class InstancesViewModel : PageVmBase
     }
 
     // ---------- 命令 ----------
-    public void CancelCreate()
-    {
-        IsCreating = false;
-        NewError = "";
-    }
-
-    public async Task CreateAsync()
-    {
-        if (IsBusy) return;
-        var name = (NewName ?? "").Trim();
-        var version = (NewVersion ?? "").Trim();
-        if (name.Length == 0)
-        {
-            NewError = "请输入版本名称。";
-            return;
-        }
-        var nameError = PageUi.InstanceNameError(name);
-        if (nameError.Length > 0)
-        {
-            NewError = nameError;
-            return;
-        }
-        if (version.Length == 0)
-        {
-            NewError = "请输入或选择 Minecraft 版本，例如 1.20.1。";
-            return;
-        }
-
-        var unique = UniqueInstanceName(name);
-
-        // 新建版本放在「新建面板」选中的游戏目录下：<目录>/versions/<版本名>。
-        var targetDir = SelectedNewGameDir?.Path;
-        if (string.IsNullOrWhiteSpace(targetDir)) targetDir = Paths.NormalizeGameDir(_store.Settings.GameDir);
-
-        var instance = new Instance
-        {
-            Name = unique,
-            Version = version,
-            Loader = _newLoader,
-            Path = string.IsNullOrWhiteSpace(_newPath)
-                ? Path.Combine(targetDir, "versions", unique)
-                : _newPath.Trim(),
-            MemoryMb = null, // 默认跟随全局设置
-            // 新建版本沿用 设置 → 启动 → 版本隔离 的默认值（旧实现固定为 true，那个设置等于摆设）
-            VersionIsolation = !string.Equals(_store.Settings.VersionIsolation, "不隔离", StringComparison.Ordinal),
-            Status = "installing",
-            CreatedAt = DateTimeOffset.Now.ToUnixTimeMilliseconds(),
-        };
-        _store.Instances.Add(instance);
-        _store.Data.ActiveInstanceId = instance.Id;
-        _store.Save();
-
-        NewError = "";
-        IsCreating = false;
-        Reload();
-        Selected = Instances.FirstOrDefault(r => r.Id == instance.Id) ?? Selected;
-
-        await InstallAsync(instance);
-
-        // 安装完成后用页面顶部的内联提示反馈，不弹阻塞对话框。
-        ShowNotice(instance.Status == "ready"
-                ? $"已创建版本「{instance.Name}」（{instance.Version} · {InstanceRow.LoaderText(instance.Loader)}）"
-                : $"版本「{instance.Name}」已创建，但安装未完成，可稍后点「修复」重试。",
-            warning: instance.Status != "ready");
-    }
-
     public async Task InstallAsync(Instance instance)
     {
         IsBusy = true;
@@ -1817,6 +1388,11 @@ public sealed class InstancesViewModel : PageVmBase
                 var now = DateTimeOffset.Now.ToUnixTimeMilliseconds();
                 instance.LastPlayed = now;
                 _store.Data.ActiveInstanceId = instance.Id;
+                // 列表不整体重建：只把「当前版本」标记挪到刚启动的这一行。
+                foreach (var row in Instances)
+                {
+                    row.IsCurrent = ReferenceEquals(row.Instance, instance);
+                }
                 // 启动次数 / 最近启动时间由 LauncherService 统一累加，这里不要再加一次（会导致每次启动 +2）。
                 _store.Save();
                 ProgressPercent = 100;
@@ -2216,7 +1792,7 @@ public sealed class InstancesViewModel : PageVmBase
             nameof(CanBatchLaunch));
     }
 
-    /// <summary>「清空选择」：清除多选并收回详情面板。</summary>
+    /// <summary>「清空选择」：清除多选与当前选中项。</summary>
     public void ClearSelection()
     {
         SyncSelection(Array.Empty<InstanceRow>());
@@ -2385,8 +1961,6 @@ public sealed class InstancesViewModel : PageVmBase
             }
 
             var root = ResolveGameRoot(folder);
-            var profiles = HasLauncherProfiles(folder)
-                           || (root is not null && HasLauncherProfiles(root));
 
             if (root is null)
             {
@@ -2395,9 +1969,8 @@ public sealed class InstancesViewModel : PageVmBase
                 Directory.CreateDirectory(Path.Combine(root, "versions"));
             }
 
-                        var full = Path.GetFullPath(root);
+            var full = Path.GetFullPath(root);
             ApplyGameDir(full); // 加入游戏目录列表并设为当前目录
-            IsCreating = false;
 
             ScanVersions(full, out var found, out var addedNames, out var existing, out var snapshots);
             if (string.IsNullOrWhiteSpace(_store.Data.ActiveInstanceId))
@@ -2407,19 +1980,10 @@ public sealed class InstancesViewModel : PageVmBase
             _store.Save();
             Reload();
 
-            var added = addedNames.Count;
-            var message = added > 0
-                ? $"已添加 {added} 个版本：{NoticeNameList(addedNames)}"
-                : found > 0
-                    ? $"目录已在列表中，已刷新（发现 {found} 个版本，已有 {existing} 个版本）"
-                    : "已加入游戏目录列表，但没有在 versions 里找到可用版本。";
-            if (added > 0 && snapshots > 0) message += $"（其中 {snapshots} 个为快照 / 旧版）";
-            if (profiles) message += " 检测到 profiles.json：仅按 versions 目录识别版本。";
-
             ErrorText = "";
-            StatusText = message;
-            ShowNotice(message, warning: added == 0);
-            AppServices.Log($"添加游戏目录：{full}，发现 {found} 个版本，新增 {added} 个，已有 {existing} 个。");
+            StatusText = "";
+            // 添加目录后不再弹出内联提示条（用户反馈这一行文字多余），只记录日志；错误仍会提示。
+            AppServices.Log($"添加游戏目录：{full}，发现 {found} 个版本，新增 {addedNames.Count} 个，已有 {existing} 个。");
         }
         catch (Exception ex)
         {
@@ -2497,8 +2061,6 @@ public sealed class InstancesViewModel : PageVmBase
             var source = resolved.Value;
             var versionsDir = source.VersionsDir;
             var gameRoot = source.GameRoot;
-            // 导入期间收起新建面板，避免右侧同时开着两个面板。
-            IsCreating = false;
             var addedInstances = new List<Instance>();
             var addedNames = new List<string>();
             var skippedNames = new List<string>();
@@ -3091,21 +2653,6 @@ public sealed class InstancesViewModel : PageVmBase
         }
         return candidate;
     }
-
-    /// <summary>游戏目录里是否有官方启动器 / 第三方启动器留下的配置文件（只用于提示）。</summary>
-    private static bool HasLauncherProfiles(string folder)
-    {
-        try
-        {
-            return File.Exists(Path.Combine(folder, "profiles.json"))
-                   || File.Exists(Path.Combine(folder, "launcher_profiles.json"));
-        }
-        catch
-        {
-            return false;
-        }
-    }
-
 
     // ---------- 自动检测官方 Minecraft 路径 ----------
     /// <summary>

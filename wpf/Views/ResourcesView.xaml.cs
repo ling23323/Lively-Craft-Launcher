@@ -1,6 +1,7 @@
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
+using System.Windows.Threading;
 using LivelyCraft.Services;
 using LivelyCraft.ViewModels;
 
@@ -41,9 +42,9 @@ public partial class ResourcesView : UserControl
     }
 
     /// <summary>Shell 复用页面时刷新目标版本列表（新建 / 删除版本后保持一致）。</summary>
-    public void RefreshData() => _vm.ReloadInstances();
+    public void RefreshData() => _vm.Refresh();
 
-        private void Refresh_Click(object sender, RoutedEventArgs e) => Search_Click(sender, e);
+    private void Refresh_Click(object sender, RoutedEventArgs e) => Search_Click(sender, e);
 
     private async void Search_Click(object sender, RoutedEventArgs e) => await _vm.SearchAsync();
 
@@ -54,6 +55,77 @@ public partial class ResourcesView : UserControl
         if (e.Key != Key.Enter) return;
         e.Handled = true;
         await _vm.SearchAsync();
+    }
+
+    /// <summary>展开版本下拉：清空上次的搜索词，等弹层显示后把焦点放到搜索框并滚动到当前选中版本。</summary>
+    private void VersionFilterToggle_Checked(object sender, RoutedEventArgs e)
+    {
+        _vm.PrepareVersionPicker();
+        Dispatcher.BeginInvoke(new Action(() =>
+        {
+            try
+            {
+                if (!VersionFilterPopup.IsOpen) return;
+                VersionSearchBox.Focus();
+                if (VersionFilterList.SelectedItem is { } selected) VersionFilterList.ScrollIntoView(selected);
+            }
+            catch
+            {
+                // 弹层刚打开就关闭时元素可能尚未就绪，忽略即可。
+            }
+        }), DispatcherPriority.Input);
+    }
+
+    /// <summary>版本下拉搜索框：回车应用（精确匹配 → 第一个匹配 → 按输入值筛选），Esc 关闭弹层。</summary>
+    private void VersionSearchBox_KeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key == Key.Escape)
+        {
+            VersionFilterToggle.IsChecked = false;
+            e.Handled = true;
+            return;
+        }
+        if (e.Key != Key.Enter) return;
+        e.Handled = true;
+        _vm.CommitVersionSearch();
+        VersionFilterToggle.IsChecked = false;
+    }
+
+    /// <summary>版本弹层内任意位置按 Esc 都关闭弹层，并把焦点还给版本筛选按钮。</summary>
+    private void VersionFilterPopup_PreviewKeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key != Key.Escape) return;
+        e.Handled = true;
+        VersionFilterToggle.IsChecked = false;
+        VersionFilterToggle.Focus();
+    }
+
+    /// <summary>
+    /// 版本下拉列表鼠标点选：选中项已通过 SelectedVersionOption 双向绑定应用并触发重搜，
+    /// 这里只负责关闭弹层；分组标题不可点（IsHitTestVisible=False），点到滚动条等位置不处理。
+    /// </summary>
+    private void VersionFilterList_MouseLeftButtonUp(object sender, MouseButtonEventArgs e)
+    {
+        if (e.ChangedButton != MouseButton.Left) return;
+        if ((e.OriginalSource as FrameworkElement)?.DataContext is not VersionFilterOption { IsGroupHeader: false } option) return;
+        if (!ReferenceEquals(_vm.SelectedVersionOption, option)) _vm.SelectedVersionOption = option;
+        VersionFilterToggle.IsChecked = false;
+    }
+
+    /// <summary>版本下拉列表键盘操作：Esc 关闭；回车应用当前高亮项。</summary>
+    private void VersionFilterList_KeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key == Key.Escape)
+        {
+            VersionFilterToggle.IsChecked = false;
+            e.Handled = true;
+            return;
+        }
+        if (e.Key != Key.Enter) return;
+        if (VersionFilterList.SelectedItem is not VersionFilterOption { IsGroupHeader: false } option) return;
+        if (!ReferenceEquals(_vm.SelectedVersionOption, option)) _vm.SelectedVersionOption = option;
+        VersionFilterToggle.IsChecked = false;
+        e.Handled = true;
     }
 
     private async void Install_Click(object sender, RoutedEventArgs e)

@@ -1,7 +1,9 @@
 using System.IO;
+using System.IO.Compression;
 using LivelyCraft.Models;
 using LivelyCraft.Services;
 using LivelyCraft.ViewModels;
+using LivelyCraft.Views;
 
 // 极简自检：不依赖测试框架，失败即以非 0 退出码结束。
 // 覆盖那些「一旦回归就会丢数据 / 装错文件」的纯逻辑：NBT、路径安全、镜像映射、servers.dat、强调色映射。
@@ -203,10 +205,12 @@ finally
 
 var authlibJson = Path.Combine(Path.GetTempPath(), $"lcl-check-authlib-{Guid.NewGuid():N}.json");
 var authlibTxt = Path.Combine(Path.GetTempPath(), $"lcl-check-authlib-{Guid.NewGuid():N}.txt");
+var authlibUrl = Path.Combine(Path.GetTempPath(), $"lcl-check-authlib-{Guid.NewGuid():N}.url");
 try
 {
     File.WriteAllText(authlibJson, """{"apiRoot":"https://littleskin.cn/api/yggdrasil"}""");
     File.WriteAllText(authlibTxt, "  \n https://example.com/api/yggdrasil \n");
+    File.WriteAllText(authlibUrl, "[InternetShortcut]\r\nURL=https://littleskin.cn/");
     CheckEqual("authlib JSON 文件解析 apiRoot", "https://littleskin.cn/api/yggdrasil",
         AuthlibServerParser.Extract(new[] { authlibJson }, null) ?? "");
     CheckEqual("authlib txt 文件解析首行地址", "https://example.com/api/yggdrasil",
@@ -225,11 +229,18 @@ CheckEqual("authlib 裸域名补全协议", "https://littleskin.cn/api/yggdrasil
         AuthlibServerParser.Extract(null, "https://littleskin.cn/api/yggdrasil/") ?? "");
     CheckEqual("authlib 普通站点根地址不补全", "https://example.com",
         AuthlibServerParser.Extract(null, "https://example.com/") ?? "");
+    CheckEqual("authlib .url 快捷方式解析", "https://littleskin.cn/api/yggdrasil",
+        AuthlibServerParser.Extract(new[] { authlibUrl }, null) ?? "");
+    CheckEqual("authlib 文本中夹带标题仍能提取链接", "https://littleskin.cn/api/yggdrasil",
+        AuthlibServerParser.Extract(null, "LittleSkin 官网 https://littleskin.cn/ 欢迎使用") ?? "");
+    CheckEqual("authlib HTML 片段提取链接", "https://littleskin.cn/api/yggdrasil",
+        AuthlibServerParser.Extract(null, """<a href="https://littleskin.cn/">LittleSkin</a>""") ?? "");
 }
 finally
 {
     try { File.Delete(authlibJson); } catch { /* 忽略 */ }
     try { File.Delete(authlibTxt); } catch { /* 忽略 */ }
+    try { File.Delete(authlibUrl); } catch { /* 忽略 */ }
 }
 
 /* ---------------- 拖拽整合包识别：PackKind ---------------- */
@@ -382,6 +393,36 @@ try
     Check("自动备份按保留份数清理", autoFiles.Count == 1, $"实际 {autoFiles.Count} 份");
     Check("清理自动备份时不动手动备份", File.Exists(manualBackup) && File.Exists(otherBackup));
     Check("自动备份 zip 内容非空", new FileInfo(autoFiles[0]).Length > 0);
+
+    // 恢复前安全备份：带 before-restore- 前缀、单独识别、不参与自动清理；恢复后可回退到恢复前内容。
+    var safety = service.CreateBeforeRestore(null!, demoInstance);
+    var safetyListed = service.List(demoInstance).FirstOrDefault(item => item.Name == safety.Name);
+    Check("安全备份：出现在列表并识别为安全备份", safetyListed?.IsSafety == true && safetyListed?.IsAuto == false);
+    Check("安全备份：显示名去掉前缀", safetyListed?.DisplayName.StartsWith("BackupDemo-", StringComparison.Ordinal) == true,
+        safetyListed?.DisplayName ?? "null");
+    Check("安全备份：位于备份目录内", BackupService.IsInsideBackupDirectory(safety.Path));
+    Check("安全备份：备份根目录本身不算目录内", !BackupService.IsInsideBackupDirectory(backupsDir));
+
+    service.CreateAuto(null!, demoInstance, keep: 1);
+    Check("自动清理不删除恢复前安全备份", File.Exists(safety.Path));
+    Check("自动清理不删除手动备份", File.Exists(manualBackup));
+
+    File.WriteAllText(Path.Combine(demoInstance.Path, "options.txt"), "fov:99\n");
+    service.Restore(null!, demoInstance, safety.Path);
+    CheckEqual("恢复安全备份：回到恢复前内容", "fov:85\n", File.ReadAllText(Path.Combine(demoInstance.Path, "options.txt")));
+
+    service.Delete(safety);
+    Check("删除备份：文件被移除且列表不再包含", !File.Exists(safety.Path) && service.List(demoInstance).All(item => item.Name != safety.Name));
+    var outsideDeleteRejected = false;
+    try
+    {
+        service.Delete(new BackupInfo { Path = Path.Combine(Path.GetTempPath(), "not-a-backup.zip"), Name = "not-a-backup.zip" });
+    }
+    catch (InvalidOperationException)
+    {
+        outsideDeleteRejected = true;
+    }
+    Check("删除备份：拒绝备份目录之外的路径", outsideDeleteRejected);
 }
 finally
 {
@@ -393,9 +434,43 @@ finally
     {
         try { File.Delete(path); } catch { /* 忽略 */ }
     }
+    foreach (var path in Directory.EnumerateFiles(backupsDir, $"{BackupService.BeforeRestorePrefix}BackupDemo-*.zip").ToList())
+    {
+        try { File.Delete(path); } catch { /* 忽略 */ }
+    }
     try { Directory.Delete(demoInstance.Path, recursive: true); } catch { /* 忽略 */ }
 }
 
+/* ---------------- 备份恢复闭环 ---------------- */
+
+var restoreDir = Path.Combine(Path.GetTempPath(), $"lcl-restore-{Guid.NewGuid():N}");
+Directory.CreateDirectory(Path.Combine(restoreDir, "config"));
+var restoreInstance = new Instance { Name = "RestoreDemo", Path = restoreDir };
+var restoreOptions = Path.Combine(restoreDir, "options.txt");
+var restoreConfig = Path.Combine(restoreDir, "config", "test.cfg");
+var restoreExtra = Path.Combine(restoreDir, "newer-file.txt");
+BackupInfo? restoreBackup = null;
+try
+{
+    File.WriteAllText(restoreOptions, "fov:85\n");
+    File.WriteAllText(restoreConfig, "a=1\n");
+    var backupService = new BackupService();
+    restoreBackup = backupService.Create(null!, restoreInstance);
+    Check("备份恢复：备份文件存在", File.Exists(restoreBackup.Path));
+    File.WriteAllText(restoreOptions, "fov:120\n");
+    File.WriteAllText(restoreConfig, "a=2\n");
+    File.WriteAllText(restoreExtra, "newer");
+    var restoredCount = backupService.Restore(null!, restoreInstance, restoreBackup.Path);
+    CheckEqual("备份恢复：options.txt 恢复为备份内容", "fov:85\n", File.ReadAllText(restoreOptions));
+    CheckEqual("备份恢复：config 恢复为备份内容", "a=1\n", File.ReadAllText(restoreConfig));
+    Check("备份恢复：不删除备份中没有的较新文件", File.Exists(restoreExtra));
+    Check("备份恢复：恢复文件数大于 0", restoredCount >= 2, $"实际 {restoredCount}");
+}
+finally
+{
+    try { if (restoreBackup is not null) File.Delete(restoreBackup.Path); } catch { /* 忽略 */ }
+    try { Directory.Delete(restoreDir, recursive: true); } catch { /* 忽略 */ }
+}
 /* ---------------- 整合包更新：来源元数据与无网络分支 ---------------- */
 
 Check("普通实例没有整合包来源", !new Instance { Name = "Plain", Version = "1.20.1" }.HasModpackSource);
@@ -451,6 +526,472 @@ Check("textures 非法 JSON 返回 false", !YggdrasilAuth.TryParseTextureValue(B
 Check("textures 非 http 地址被忽略",
     !YggdrasilAuth.TryParseTextureValue(Base64Of("""{"textures":{"SKIN":{"url":"ftp://x/y.png"}}}"""), out _, out _));
 Check("textures 空字符串返回 false", !YggdrasilAuth.TryParseTextureValue("", out _, out _));
+
+/* ---------------- 模组冲突扫描：嵌套 jar / Forge 依赖 / 损坏判断 ---------------- */
+
+byte[] MakeJar(params (string Name, string Text)[] entries)
+{
+    using var ms = new MemoryStream();
+    using (var zip = new ZipArchive(ms, ZipArchiveMode.Create, leaveOpen: true))
+    {
+        foreach (var (name, text) in entries)
+        {
+            var entry = zip.CreateEntry(name);
+            using var writer = new StreamWriter(entry.Open(), System.Text.Encoding.UTF8);
+            writer.Write(text);
+        }
+    }
+    return ms.ToArray();
+}
+
+var scanRoot = Path.Combine(Path.GetTempPath(), "lcl-scan-" + Guid.NewGuid().ToString("N"));
+try
+{
+    var modsDir = Path.Combine(scanRoot, "mods");
+    Directory.CreateDirectory(modsDir);
+
+    // 模拟 Fabric API：外层只有 id=fabric-api，真正的模块在 META-INF/jars 里
+    var nestedJar = MakeJar(
+        ("fabric.mod.json", """{"id":"nested-module","version":"1.0.0"}"""));
+    var outerPath = Path.Combine(modsDir, "fabric-like.jar");
+    using (var fs = File.Create(outerPath))
+    using (var zip = new ZipArchive(fs, ZipArchiveMode.Create))
+    {
+        var modJson = zip.CreateEntry("fabric.mod.json");
+        using (var sw = new StreamWriter(modJson.Open(), System.Text.Encoding.UTF8))
+            sw.Write("""{"id":"fabric-like","version":"1.0.0","provides":["fabric"]}""");
+        var nested = zip.CreateEntry("META-INF/jars/nested-module.jar");
+        using var ns = nested.Open();
+        ns.Write(nestedJar, 0, nestedJar.Length);
+    }
+    File.WriteAllBytes(Path.Combine(modsDir, "depends-on-module.jar"), MakeJar(
+        ("fabric.mod.json", """{"id":"dependent","version":"1.0.0","depends":{"minecraft":"*","fabricloader":">=0.14","nested-module":"*"}}""")));
+    var nestedIssues = ModScanner.Scan(scanRoot);
+    Check("冲突扫描：嵌套 jar 内模块算已安装", nestedIssues.Count == 0,
+        string.Join(" | ", nestedIssues.Select(i => i.Title)));
+    Check("冲突扫描：正常可启动包不误报缺失前置", nestedIssues.All(i => !i.Title.StartsWith("缺少前置")),
+        string.Join(" | ", nestedIssues.Select(i => i.Title)));
+
+    // 重复模组仍应报出
+    File.Copy(outerPath, Path.Combine(modsDir, "fabric-like-copy.jar"), overwrite: true);
+    var duplicateIssues = ModScanner.Scan(scanRoot);
+    Check("冲突扫描：重复模组仍报错", duplicateIssues.Any(i => i.Title.StartsWith("重复模组：fabric-like")),
+        string.Join(" | ", duplicateIssues.Select(i => i.Title)));
+    File.Delete(Path.Combine(modsDir, "fabric-like-copy.jar"));
+
+    // Forge：mandatory 缺省(true) 应报缺失；type=optional 不报
+    var forgeRoot = Path.Combine(scanRoot, "forge");
+    var forgeMods = Path.Combine(forgeRoot, "mods");
+    Directory.CreateDirectory(forgeMods);
+    File.WriteAllBytes(Path.Combine(forgeMods, "forge-required.jar"), MakeJar(
+        ("META-INF/mods.toml", """
+modLoader="javafml"
+[[mods]]
+modId="forge_required"
+displayName="Required Mod"
+version="1.0"
+[[dependencies.forge_required]]
+modId="missing_core"
+versionRange="[1,)"
+""" )));
+    var forgeIssues = ModScanner.Scan(forgeRoot);
+    Check("冲突扫描：Forge 缺省 mandatory 缺前置会报", forgeIssues.Any(i => i.Title.Contains("missing_core")),
+        string.Join(" | ", forgeIssues.Select(i => i.Title)));
+    File.Delete(Path.Combine(forgeMods, "forge-required.jar"));
+    File.WriteAllBytes(Path.Combine(forgeMods, "forge-optional.jar"), MakeJar(
+        ("META-INF/mods.toml", """
+modLoader="javafml"
+[[mods]]
+modId="forge_optional"
+displayName="Optional Mod"
+version="1.0"
+[[dependencies.forge_optional]]
+modId="missing_core"
+mandatory=false
+""" )));
+    var forgeOptionalIssues = ModScanner.Scan(forgeRoot);
+    Check("冲突扫描：Forge optional 依赖不误报", forgeOptionalIssues.Count == 0,
+        string.Join(" | ", forgeOptionalIssues.Select(i => i.Title)));
+
+    // 损坏文件：只有真的不是 zip 才报；没有模组元数据的普通 jar 不报
+    File.WriteAllText(Path.Combine(modsDir, "broken.jar"), "not a zip");
+    File.WriteAllBytes(Path.Combine(modsDir, "plain-lib.jar"), MakeJar(("hello.txt", "hi")));
+    var damagedIssues = ModScanner.Scan(scanRoot);
+    Check("冲突扫描：损坏 jar 报 warn", damagedIssues.Any(i => i.Title == "文件损坏" && i.Detail.Contains("broken.jar")),
+        string.Join(" | ", damagedIssues.Select(i => i.Title)));
+    Check("冲突扫描：无元数据的普通 jar 不报损坏", damagedIssues.All(i => !i.Detail.Contains("plain-lib.jar")),
+        string.Join(" | ", damagedIssues.Select(i => i.Title)));
+}
+finally
+{
+    try { Directory.Delete(scanRoot, true); } catch { /* 忽略 */ }
+}
+
+/* ---------------- 资源包启用状态（options.txt） ---------------- */
+
+var rpRoot = Path.Combine(Path.GetTempPath(), "lcl-rp-" + Guid.NewGuid().ToString("N"));
+try
+{
+    Directory.CreateDirectory(rpRoot);
+    var options = Path.Combine(rpRoot, "options.txt");
+    File.WriteAllLines(options, new[] { "lang:zh_cn", """resourcePacks:["vanilla"]""", "fov:0.0" }, new System.Text.UTF8Encoding(false));
+
+    var (enableOk, enableError) = ResourcePackOptionsService.SetEnabled(options, "测试资源包.zip", true);
+    Check("资源包启用：写入成功", enableOk, enableError);
+    var (enabledNames, readError) = ResourcePackOptionsService.ReadEnabled(options);
+    Check("资源包启用：读取到本地资源包", enabledNames.Contains("测试资源包.zip"), readError + " / " + string.Join(",", enabledNames));
+    var lines = File.ReadAllLines(options);
+    Check("资源包启用：保留其它选项与内置包", lines.Contains("lang:zh_cn") && lines.Contains("fov:0.0")
+        && lines.Any(line => line.StartsWith("resourcePacks:") && line.Contains("\"vanilla\"")),
+        string.Join(" | ", lines));
+
+    var (disableOk, disableError) = ResourcePackOptionsService.SetEnabled(options, "测试资源包.zip", false);
+    Check("资源包禁用：移除成功", disableOk, disableError);
+    Check("资源包禁用：列表不再包含", !ResourcePackOptionsService.ReadEnabled(options).Enabled.Contains("测试资源包.zip"));
+
+    // 资源包更新：文件名变化时启用项在原地跟着改名，其它顺序不变；未启用 / 非法名保持安全。
+    File.WriteAllLines(options, new[] { "lang:zh_cn", """resourcePacks:["vanilla","file/旧包.zip","file/其它.zip"]""", "fov:0.0" }, new System.Text.UTF8Encoding(false));
+    var (renameOk, renameError) = ResourcePackOptionsService.RenameEnabled(options, "旧包.zip", "新包.zip");
+    Check("资源包重命名：写入成功", renameOk, renameError);
+    var renameLine = File.ReadAllLines(options).First(line => line.StartsWith("resourcePacks:", StringComparison.Ordinal));
+    Check("资源包重命名：替换为新文件名", renameLine.Contains("\"file/新包.zip\"") && !renameLine.Contains("\"file/旧包.zip\""), renameLine);
+    Check("资源包重命名：保留内置包与其它顺序",
+        renameLine.IndexOf("\"vanilla\"", StringComparison.Ordinal) < renameLine.IndexOf("\"file/新包.zip\"", StringComparison.Ordinal)
+        && renameLine.IndexOf("\"file/新包.zip\"", StringComparison.Ordinal) < renameLine.IndexOf("\"file/其它.zip\"", StringComparison.Ordinal), renameLine);
+    var beforeNoOp = File.ReadAllText(options);
+    var (noOpOk, noOpError) = ResourcePackOptionsService.RenameEnabled(options, "未启用.zip", "任意.zip");
+    Check("资源包重命名：未启用包 no-op 成功且不改文件", noOpOk && noOpError.Length == 0 && File.ReadAllText(options) == beforeNoOp);
+    var (badNameOk, badNameError) = ResourcePackOptionsService.RenameEnabled(options, "新包.zip", "../逃逸.zip");
+    Check("资源包重命名：拒绝带路径的名称", !badNameOk && badNameError.Length > 0 && File.ReadAllText(options) == beforeNoOp);
+    File.WriteAllLines(options, new[] { """resourcePacks:["file/A.zip","file/B.zip"]""" }, new System.Text.UTF8Encoding(false));
+    ResourcePackOptionsService.RenameEnabled(options, "A.zip", "B.zip");
+    var dedupLine = File.ReadAllLines(options).First(line => line.StartsWith("resourcePacks:", StringComparison.Ordinal));
+    Check("资源包重命名：目标名已存在时去重",
+        !dedupLine.Contains("\"file/A.zip\"") && dedupLine.Split("file/B.zip").Length - 1 == 1, dedupLine);
+
+    File.WriteAllText(options, "resourcePacks:not-json");
+    var (badOk, badError) = ResourcePackOptionsService.SetEnabled(options, "x.zip", true);
+    Check("资源包启用：损坏的 resourcePacks 保持原样", !badOk && badError.Length > 0, badError);
+    Check("资源包启用：受损文件内容未改写", File.ReadAllText(options) == "resourcePacks:not-json");
+}
+finally
+{
+    try { Directory.Delete(rpRoot, true); } catch { /* 忽略 */ }
+}
+
+/* ---------------- 版本展示名去重 ---------------- */
+
+CheckEqual("版本展示名：名称已包含版本与加载器时不重复",
+    "26.4 Fabric",
+    PageUi.InstanceDisplayName(new Instance { Name = "26.4 Fabric", Version = "26.4", Loader = "fabric" }));
+CheckEqual("版本展示名：缺少版本与加载器时补全",
+    "我的世界 · 1.20.1 · Forge",
+    PageUi.InstanceDisplayName(new Instance { Name = "我的世界", Version = "1.20.1", Loader = "forge" }));
+
+/* ---------------- 主页设置迁移 ---------------- */
+
+var homeSettings = new Settings { HomeShowCurrentInstance = false };
+Check("主页设置迁移：旧开关关闭时 Hero 保持关闭", homeSettings.MigrateHomeHeroSwitch() && !homeSettings.HomeShowHero);
+Check("主页设置迁移：迁移后标记完成且不重复执行", !homeSettings.MigrateHomeHeroSwitch() && homeSettings.HomeHeroMigrated);
+var defaultHomeSettings = new Settings();
+defaultHomeSettings.MigrateHomeHeroSwitch();
+Check("主页设置默认：Hero 与统计条默认显示", defaultHomeSettings.HomeShowHero && defaultHomeSettings.HomeShowStats);
+
+/* ---------------- 本地资源包 / 光影更新模型 ---------------- */
+
+var sameNameUpdate = new ModrinthClient.ModUpdate
+{
+    FilePath = Path.Combine("mods", "demo.zip"),
+    Version = "2.0",
+    DownloadFileName = "demo.zip",
+};
+Check("本地包更新：同名时目标文件回退原文件名", sameNameUpdate.TargetFileName == "demo.zip");
+Check("本地包更新：同名时不显示改名提示", sameNameUpdate.RenameHint.Length == 0, sameNameUpdate.RenameHint);
+var renamedUpdate = new ModrinthClient.ModUpdate
+{
+    FilePath = Path.Combine("resourcepacks", "Demo 1.0.zip"),
+    Version = "2.0",
+    DownloadFileName = "Demo 2.0.zip",
+};
+Check("本地包更新：新文件名不同时给出目标名", renamedUpdate.TargetFileName == "Demo 2.0.zip");
+Check("本地包更新：改名提示包含新文件名", renamedUpdate.RenameHint.Contains("Demo 2.0.zip", StringComparison.Ordinal), renamedUpdate.RenameHint);
+var packClient = new ModrinthClient();
+var emptyPackUpdates = packClient.CheckLocalPackUpdatesAsync(Array.Empty<string>(), "1.21.4").GetAwaiter().GetResult();
+Check("本地包更新：空文件列表直接返回空结果", emptyPackUpdates.Count == 0);
+
+/* ---------------- 世界管理增强（搜索 / 重命名 / 复制 / 导出） ---------------- */
+
+Check("存档搜索：按名称匹配", GamesView.MatchesSaveQuery("生存世界", "测试 Fabric", @"C:\saves\生存世界", "生存"));
+Check("存档搜索：按版本匹配", GamesView.MatchesSaveQuery("生存世界", "测试 Fabric", @"C:\saves\生存世界", "fabric"));
+Check("存档搜索：按路径匹配", GamesView.MatchesSaveQuery("生存世界", "测试 Fabric", @"D:\worlds\生存世界", "worlds"));
+Check("存档搜索：空关键词匹配全部", GamesView.MatchesSaveQuery("生存世界", "测试 Fabric", @"C:\saves\生存世界", "  "));
+Check("存档搜索：不匹配返回 false", !GamesView.MatchesSaveQuery("生存世界", "测试 Fabric", @"C:\saves\生存世界", "创造"));
+Check("存档保留名：CON 被识别", GamesView.IsReservedSaveName("CON"));
+Check("存档保留名：nul.txt 被识别", GamesView.IsReservedSaveName("nul.txt"));
+Check("存档保留名：普通名称放行", !GamesView.IsReservedSaveName("生存世界"));
+CheckEqual("存档副本命名：第一份", "生存世界 - 副本", GamesView.DuplicateSaveName("生存世界", 1));
+CheckEqual("存档副本命名：第二份", "生存世界 - 副本 (2)", GamesView.DuplicateSaveName("生存世界", 2));
+
+var saveTestRoot = Path.Combine(Path.GetTempPath(), "lcl-savetest-" + Guid.NewGuid().ToString("N"));
+try
+{
+    var savesDir = Path.Combine(saveTestRoot, "saves");
+    var oldWorld = Path.Combine(savesDir, "World");
+    Directory.CreateDirectory(Path.Combine(oldWorld, "region"));
+    File.WriteAllText(Path.Combine(oldWorld, "level.dat"), "level-data");
+    File.WriteAllText(Path.Combine(oldWorld, "region", "r.0.0.mca"), "region-data");
+
+    // 校验：合法、非法字符、保留名、同名、已存在、仅大小写变化
+    var error = GamesView.ValidateSaveName("新的世界", oldWorld, out var newTarget, out var caseOnly);
+    Check("存档重命名：合法名称通过", error is null && newTarget.EndsWith("新的世界", StringComparison.Ordinal) && !caseOnly, error ?? "null");
+    Check("存档重命名：空名称拒绝", GamesView.ValidateSaveName("   ", oldWorld, out _, out _) is not null);
+    Check("存档重命名：非法字符拒绝", GamesView.ValidateSaveName("a/b", oldWorld, out _, out _) is not null);
+    Check("存档重命名：尾部点拒绝", GamesView.ValidateSaveName("世界.", oldWorld, out _, out _) is not null);
+    Check("存档重命名：保留名拒绝", GamesView.ValidateSaveName("CON", oldWorld, out _, out _) is not null);
+    Check("存档重命名：同名提示未变化", GamesView.ValidateSaveName("World", oldWorld, out _, out _) is not null);
+    Directory.CreateDirectory(Path.Combine(savesDir, "已存在"));
+    Check("存档重命名：目标已存在拒绝", GamesView.ValidateSaveName("已存在", oldWorld, out _, out _) is not null);
+    var caseError = GamesView.ValidateSaveName("world", oldWorld, out var caseTarget, out var caseFlag);
+    Check("存档重命名：仅大小写变化放行", caseError is null && caseFlag && caseTarget.EndsWith("world", StringComparison.Ordinal), caseError ?? "null");
+
+    // 路径同步：收藏 / 隐藏列表更新并去重
+    var paths = new List<string> { oldWorld, Path.Combine(savesDir, "其它"), oldWorld, caseTarget };
+    var replacedPaths = GamesView.ReplacePathInList(paths, oldWorld, caseTarget);
+    Check("存档重命名：收藏/隐藏路径同步", replacedPaths == 3 && paths.Count == 2
+        && paths.Contains(caseTarget, StringComparer.OrdinalIgnoreCase) && paths.Contains(Path.Combine(savesDir, "其它")),
+        string.Join(" | ", paths));
+    Check("存档重命名：同步后新路径只保留一条", paths.Count(p => string.Equals(p, caseTarget, StringComparison.OrdinalIgnoreCase)) == 1, string.Join(" | ", paths));
+
+    // 仅大小写重命名：先改到临时目录再改目标，内容保留
+    GamesView.MoveSaveDirectory(oldWorld, caseTarget, caseOnlyChange: true);
+    var worldDirs = Directory.EnumerateDirectories(savesDir, "*", SearchOption.TopDirectoryOnly)
+        .Where(dir => string.Equals(Path.GetFileName(dir), "world", StringComparison.OrdinalIgnoreCase)).ToList();
+    Check("存档重命名：仅大小写变化后目录与内容存在",
+        Directory.Exists(caseTarget) && File.Exists(Path.Combine(caseTarget, "level.dat"))
+        && worldDirs.Count == 1 && string.Equals(Path.GetFileName(worldDirs[0]), "world", StringComparison.Ordinal)
+        && !Directory.EnumerateDirectories(savesDir, ".lcl-rename-*").Any());
+
+    // 复制：生成「原名 - 副本」，内容完整，源不受影响
+    var copyTarget = GamesView.ResolveDuplicateTargetDir(savesDir, "world");
+    Check("存档复制：副本目录名", Path.GetFileName(copyTarget) == "world - 副本", copyTarget);
+    var skipped = GamesView.CopySaveDirectory(caseTarget, copyTarget);
+    Check("存档复制：文件完整且无跳过",
+        skipped == 0 && File.ReadAllText(Path.Combine(copyTarget, "region", "r.0.0.mca")) == "region-data"
+        && File.Exists(Path.Combine(caseTarget, "level.dat")));
+    var secondCopy = GamesView.ResolveDuplicateTargetDir(savesDir, "world");
+    CheckEqual("存档复制：第二份副本名", "world - 副本 (2)", Path.GetFileName(secondCopy));
+
+    // 导出 zip：level.dat 在根，可再用现有导入逻辑读取
+    var exportZip = Path.Combine(saveTestRoot, "导出世界.zip");
+    var (exportedFiles, exportSkipped) = GamesView.ExportSaveToZip(caseTarget, exportZip);
+    using (var zip = ZipFile.OpenRead(exportZip))
+    {
+        Check("存档导出：zip 根目录包含 level.dat",
+            exportedFiles == 2 && exportSkipped == 0 && zip.Entries.Any(e => e.FullName == "level.dat"));
+    }
+    var insideExportRejected = false;
+    try { GamesView.ExportSaveToZip(caseTarget, Path.Combine(caseTarget, "out.zip")); }
+    catch (Exception) { insideExportRejected = true; }
+    Check("存档导出：拒绝导出到存档目录内部", insideExportRejected);
+}
+finally
+{
+    try { Directory.Delete(saveTestRoot, recursive: true); } catch { /* 忽略 */ }
+}
+
+/* ---------------- 光影前置检测与版本选择 ---------------- */
+
+Check("光影前置：iris.jar 为启用 jar", ShaderPrerequisiteService.IsActiveJarName("iris.jar"));
+Check("光影前置：大写扩展名也算 jar", ShaderPrerequisiteService.IsActiveJarName("IRIS.JAR"));
+Check("光影前置：.disabled 不算启用", !ShaderPrerequisiteService.IsActiveJarName("iris.jar.disabled"));
+Check("光影前置：非 jar 不算", !ShaderPrerequisiteService.IsActiveJarName("iris.txt"));
+Check("光影前置：识别 Iris", ShaderPrerequisiteService.IsIrisJar("iris-fabric-1.8.0.jar"));
+Check("光影前置：Sodium 须以 sodium 开头", ShaderPrerequisiteService.IsSodiumJar("sodium-fabric-0.6.0.jar")
+    && !ShaderPrerequisiteService.IsSodiumJar("extrasodium-1.0.jar"));
+Check("光影前置：识别 Fabric API", ShaderPrerequisiteService.IsFabricApiJar("fabric-api-0.100.0.jar")
+    && ShaderPrerequisiteService.IsFabricApiJar("fabric_api-0.100.jar"));
+Check("光影前置：识别 OptiFine", ShaderPrerequisiteService.IsOptiFineJar("OptiFine_1.21.4_HD_U_J1.jar"));
+
+var shaderTestRoot = Path.Combine(Path.GetTempPath(), "lcl-shadertest-" + Guid.NewGuid().ToString("N"));
+try
+{
+    var modsDir = Path.Combine(shaderTestRoot, "mods");
+    Directory.CreateDirectory(modsDir);
+    var fabricEmpty = ShaderPrerequisiteService.Detect(shaderTestRoot, "fabric", "1.21.4");
+    Check("光影前置：Fabric 缺三项时可自动安装",
+        fabricEmpty.AutoInstallSupported && fabricEmpty.MissingAutoInstall.Count == 3 && !fabricEmpty.IsReady
+        && fabricEmpty.StateText == "缺少 3 项", fabricEmpty.StateText);
+    Check("光影前置：Fabric 缺失项顺序 Iris→Sodium→Fabric API",
+        string.Join(",", fabricEmpty.MissingAutoInstall.Select(i => i.Key)) == "iris,sodium,fabric-api",
+        string.Join(",", fabricEmpty.MissingAutoInstall.Select(i => i.Key)));
+    Check("光影前置：Fabric 缺失项为必需红标", fabricEmpty.Items.All(i => i.Required && !i.Installed));
+
+    File.WriteAllText(Path.Combine(modsDir, "iris-fabric-1.8.0.jar"), "x");
+    File.WriteAllText(Path.Combine(modsDir, "sodium-fabric-0.6.0.jar"), "x");
+    File.WriteAllText(Path.Combine(modsDir, "iris-old.jar.disabled"), "x");
+    var fabricTwo = ShaderPrerequisiteService.Detect(shaderTestRoot, "fabric", "1.21.4");
+    Check("光影前置：已装 Iris + Sodium，仅缺 Fabric API",
+        !fabricTwo.IsReady && fabricTwo.MissingAutoInstall.Count == 1 && fabricTwo.MissingAutoInstall[0].Key == "fabric-api",
+        string.Join(",", fabricTwo.MissingAutoInstall.Select(i => i.Key)));
+    Check("光影前置：禁用文件不参与检测", ShaderPrerequisiteService.CountModJars(shaderTestRoot) == 2);
+
+    File.WriteAllText(Path.Combine(modsDir, "fabric-api-0.100.0.jar"), "x");
+    var fabricReady = ShaderPrerequisiteService.Detect(shaderTestRoot, "fabric", "1.21.4");
+    Check("光影前置：Fabric 三项齐全即就绪",
+        fabricReady.IsReady && fabricReady.MissingAutoInstall.Count == 0 && fabricReady.StateText == "前置齐全", fabricReady.StateText);
+    Check("光影前置：读取启用 jar 排序", ShaderPrerequisiteService.ReadActiveJarNames(shaderTestRoot).SequenceEqual(
+        new[] { "fabric-api-0.100.0.jar", "iris-fabric-1.8.0.jar", "sodium-fabric-0.6.0.jar" }));
+
+    var emptyShaderDir = Path.Combine(shaderTestRoot, "empty-instance");
+    Directory.CreateDirectory(Path.Combine(emptyShaderDir, "mods"));
+    var forgeReport = ShaderPrerequisiteService.Detect(emptyShaderDir, "forge", "1.21.4");
+    Check("光影前置：Forge 不自动安装且需引导", !forgeReport.AutoInstallSupported && !forgeReport.IsReady
+        && forgeReport.Items.Any(i => i.Key == "optifine"));
+    var neoforgeReport = ShaderPrerequisiteService.Detect(emptyShaderDir, "neoforge", "1.21.4");
+    Check("光影前置：NeoForge 不自动安装", !neoforgeReport.AutoInstallSupported && !neoforgeReport.IsReady);
+    var vanillaReport = ShaderPrerequisiteService.Detect(emptyShaderDir, "vanilla", "1.21.4");
+    Check("光影前置：原版需先装加载器", !vanillaReport.AutoInstallSupported && !vanillaReport.IsReady
+        && vanillaReport.StateText.Contains("加载器", StringComparison.Ordinal), vanillaReport.StateText);
+    var optifineReport = ShaderPrerequisiteService.Detect(shaderTestRoot, "optifine", "1.21.4");
+    Check("光影前置：OptiFine 加载器视为已就绪", optifineReport.IsReady
+        && optifineReport.Items.First(i => i.Key == "optifine").Installed, optifineReport.StateText);
+
+    Check("光影前置：Fabric 查询加载器", ShaderPrerequisiteService.CandidateLoaders("fabric", "iris").SequenceEqual(new[] { "fabric" }));
+    Check("光影前置：Quilt 项目先 quilt 后 fabric", ShaderPrerequisiteService.CandidateLoaders("quilt", "iris").SequenceEqual(new[] { "quilt", "fabric" }));
+    Check("光影前置：Quilt 的 Fabric API 先 fabric", ShaderPrerequisiteService.CandidateLoaders("quilt", "fabric-api").SequenceEqual(new[] { "fabric", "quilt" }));
+    Check("光影前置：Forge 不返回自动安装加载器", ShaderPrerequisiteService.CandidateLoaders("forge", "iris").Count == 0);
+
+    ResourceVersion V(string type, string date, string url = "https://example.com/a.jar")
+        => new() { VersionId = Guid.NewGuid().ToString("N")[..8], VersionNumber = type + "-" + date, VersionType = type, DownloadUrl = url, DatePublished = date };
+    var releaseOld = V("release", "2025-01-01T00:00:00Z");
+    var releaseNew = V("release", "2026-01-01T00:00:00Z");
+    var betaNewer = V("beta", "2026-06-01T00:00:00Z");
+    var betaOld = V("beta", "2025-06-01T00:00:00Z");
+    Check("光影前置：优先选最新 release",
+        ReferenceEquals(ShaderPrerequisiteService.SelectLatestInstallableVersion(new[] { betaNewer, releaseOld, releaseNew }), releaseNew));
+    Check("光影前置：无 release 回退到最新 beta",
+        ReferenceEquals(ShaderPrerequisiteService.SelectLatestInstallableVersion(new[] { betaOld, betaNewer }), betaNewer));
+    Check("光影前置：过滤空下载地址",
+        ShaderPrerequisiteService.SelectLatestInstallableVersion(new[] { V("beta", "2026-02-01T00:00:00Z", ""), releaseOld }) == releaseOld);
+    var noDateFirst = V("release", "");
+    Check("光影前置：无日期保持列表顺序",
+        ReferenceEquals(ShaderPrerequisiteService.SelectLatestInstallableVersion(new[] { noDateFirst, V("release", "") }), noDateFirst));
+    Check("光影前置：空列表返回 null", ShaderPrerequisiteService.SelectLatestInstallableVersion(Array.Empty<ResourceVersion>()) is null);
+}
+finally
+{
+    try { Directory.Delete(shaderTestRoot, recursive: true); } catch { /* 忽略 */ }
+}
+
+/* ---------------- 世界数据包管理 ---------------- */
+
+var dpRoot = Path.Combine(Path.GetTempPath(), "lcl-dptest-" + Guid.NewGuid().ToString("N"));
+try
+{
+    var worldDir = Path.Combine(dpRoot, "world");
+    var worldDp = WorldDatapackService.DatapacksDir(worldDir);
+    var instDir = Path.Combine(dpRoot, "instance");
+    var poolDir = WorldDatapackService.DatapacksDir(instDir);
+    Directory.CreateDirectory(worldDp);
+    Directory.CreateDirectory(poolDir);
+    Directory.CreateDirectory(Path.Combine(worldDp, "FolderPack"));
+    File.WriteAllText(Path.Combine(worldDp, "FolderPack", "pack.mcmeta"), "{}");
+    File.WriteAllText(Path.Combine(worldDp, "a.zip"), "world-a");
+    File.WriteAllText(Path.Combine(worldDp, "notes.txt"), "ignore");
+    File.WriteAllText(Path.Combine(poolDir, "a.zip"), "pool-a");
+    File.WriteAllText(Path.Combine(poolDir, "pool.zip"), "pool-only");
+    Directory.CreateDirectory(Path.Combine(poolDir, "PoolFolder"));
+    File.WriteAllText(Path.Combine(poolDir, "PoolFolder", "data.json"), "{}");
+
+    Check("数据包路径：根目录拼接", WorldDatapackService.DatapacksDir(worldDir).EndsWith("datapacks", StringComparison.OrdinalIgnoreCase));
+    Check("数据包路径：合法顶层名", WorldDatapackService.SafeTargetPath(worldDp, "new.zip") is not null);
+    Check("数据包路径：拒绝 ../ 越界", WorldDatapackService.SafeTargetPath(worldDp, "../evil.zip") is null);
+    Check("数据包路径：拒绝子目录分隔符", WorldDatapackService.SafeTargetPath(worldDp, "sub/new.zip") is null);
+    Check("数据包路径：拒绝保留名", WorldDatapackService.SafeTargetPath(worldDp, "CON.zip") is null);
+    Check("数据包路径：拒绝 . 与 ..", WorldDatapackService.SafeTargetPath(worldDp, "..") is null);
+    Check("数据包删除：拒绝目录外路径",
+        !WorldDatapackService.DeleteDatapack(worldDp, Path.Combine(poolDir, "pool.zip"), out _));
+
+    var scan = WorldDatapackService.ScanDatapacks(worldDp);
+    Check("数据包扫描：识别 zip 与文件夹并忽略杂项",
+        scan.DirExists && scan.Items.Count == 2
+        && scan.Items.Any(i => i.Name == "a.zip" && !i.IsDirectory)
+        && scan.Items.Any(i => i.Name == "FolderPack" && i.IsDirectory),
+        string.Join(",", scan.Items.Select(i => i.Name)));
+    Check("数据包扫描：目录缺失不抛异常",
+        WorldDatapackService.ScanDatapacks(Path.Combine(dpRoot, "missing")).Items.Count == 0);
+    CheckEqual("数据包唯一名：zip 冲突加序号", "a (2).zip", WorldDatapackService.UniqueTargetName(worldDp, "a.zip"));
+    CheckEqual("数据包唯一名：文件夹冲突加序号", "FolderPack (2)", WorldDatapackService.UniqueTargetName(worldDp, "FolderPack"));
+    CheckEqual("数据包文件名清洗：非法字符", "a_b.zip", WorldDatapackService.SafeUpdateFileName("a*b.zip", "old.zip"));
+    CheckEqual("数据包文件名清洗：非 zip 回退旧名", "old.zip", WorldDatapackService.SafeUpdateFileName("new.jar", "old.zip"));
+
+    // 版本池：排除世界已有同名项，导入只复制不删池文件
+    var pool = WorldDatapackService.ScanPoolDatapacks(worldDp, poolDir);
+    Check("数据包池：排除世界已有同名项", pool.Items.Count == 2 && pool.Items.All(i => i.Name != "a.zip"),
+        string.Join(",", pool.Items.Select(i => i.Name)));
+    var poolItems = pool.Items.ToList();
+    var poolImport = WorldDatapackService.ImportPoolItems(worldDp, poolDir, poolItems);
+    Check("数据包池：导入 zip 与文件夹", poolImport.Imported == 2 && poolImport.Failed == 0
+        && File.Exists(Path.Combine(worldDp, "pool.zip"))
+        && File.Exists(Path.Combine(worldDp, "PoolFolder", "data.json")),
+        $"imported={poolImport.Imported} failed={poolImport.Failed} {string.Join(",", poolImport.Errors)}");
+    Check("数据包池：导入不删除池文件", File.Exists(Path.Combine(poolDir, "pool.zip")) && File.Exists(Path.Combine(poolDir, "a.zip")));
+    Check("数据包池：导入后池列表清空", WorldDatapackService.ScanPoolDatapacks(worldDp, poolDir).Items.Count == 0);
+    var poolImportAgain = WorldDatapackService.ImportPoolItems(worldDp, poolDir, poolItems);
+    Check("数据包池：重复导入被跳过", poolImportAgain.Imported == 0 && poolImportAgain.Failed == 0, $"imported={poolImportAgain.Imported}");
+
+    // 本地导入：同名同内容跳过，同名不同内容加序号
+    var importSourceDir = Path.Combine(dpRoot, "downloads");
+    Directory.CreateDirectory(importSourceDir);
+    var srcSame = Path.Combine(importSourceDir, "pool.zip");
+    File.Copy(Path.Combine(worldDp, "pool.zip"), srcSame);
+    var srcDiff = Path.Combine(importSourceDir, "new.zip");
+    File.WriteAllText(srcDiff, "new-pack");
+    File.WriteAllText(Path.Combine(importSourceDir, "new (2).zip"), "new-pack-copy");
+    var localImport = WorldDatapackService.ImportLocalZips(worldDp, new[] { srcSame, srcDiff, srcDiff });
+    Check("数据包本地导入：同内容跳过、同名不同内容加序号",
+        localImport.Imported >= 1 && localImport.Skipped >= 1
+        && File.Exists(Path.Combine(worldDp, "new.zip"))
+        && WorldDatapackService.SameFileContent(srcSame, Path.Combine(worldDp, "pool.zip")),
+        $"imported={localImport.Imported} skipped={localImport.Skipped} failed={localImport.Failed}");
+    Check("数据包本地导入：非 zip 失败", WorldDatapackService.ImportLocalZips(worldDp, new[] { Path.Combine(importSourceDir, "missing.zip") }).Failed == 1);
+
+    // 更新目标校验：同名可替换、异名新目标、冲突拒绝、越界拒绝
+    var oldZip = Path.Combine(worldDp, "a.zip");
+    var sameTarget = WorldDatapackService.ResolveUpdateTarget(worldDp, oldZip, "a.zip");
+    Check("数据包更新：同名目标允许", sameTarget.Ok && string.Equals(Path.GetFullPath(sameTarget.TargetPath), Path.GetFullPath(oldZip), StringComparison.OrdinalIgnoreCase));
+    var renamedTarget = WorldDatapackService.ResolveUpdateTarget(worldDp, oldZip, "a-v2.zip");
+    Check("数据包更新：异名目标落到新文件", renamedTarget.Ok && renamedTarget.TargetName == "a-v2.zip");
+    var conflictTarget = WorldDatapackService.ResolveUpdateTarget(worldDp, oldZip, "pool.zip");
+    Check("数据包更新：新名被其它文件占用时拒绝", !conflictTarget.Ok);
+    Check("数据包更新：非法新名拒绝", !WorldDatapackService.ResolveUpdateTarget(worldDp, oldZip, "../a.zip").Ok);
+    Check("数据包更新：旧文件不在 datapacks 拒绝", !WorldDatapackService.ResolveUpdateTarget(worldDp, Path.Combine(poolDir, "a.zip"), "a.zip").Ok);
+
+    // 删除：仅删除世界 datapacks 顶层项
+    var deleteOk = WorldDatapackService.DeleteDatapack(worldDp, oldZip, out var deleteError);
+    Check("数据包删除：删除世界顶层 zip", deleteOk && !File.Exists(oldZip) && deleteError.Length == 0, deleteError);
+    var deleteFolderOk = WorldDatapackService.DeleteDatapack(worldDp, Path.Combine(worldDp, "FolderPack"), out _);
+    Check("数据包删除：删除世界顶层文件夹", deleteFolderOk && !Directory.Exists(Path.Combine(worldDp, "FolderPack")));
+}
+finally
+{
+    try { Directory.Delete(dpRoot, recursive: true); } catch { /* 忽略 */ }
+}
+
+/* ---------------- 日志分享上传解析 ---------------- */
+
+var shareOk = LogShareService.ParseUploadResponse("""{"success":true,"url":"https://mclo.gs/AbCdEf"}""");
+Check("日志分享：解析成功响应", shareOk.Ok && shareOk.Url == "https://mclo.gs/AbCdEf", shareOk.Error);
+var shareBadHost = LogShareService.ParseUploadResponse("""{"success":true,"url":"https://evil.example/AbCdEf"}""");
+Check("日志分享：拒绝非 mclo.gs 链接", !shareBadHost.Ok && shareBadHost.Error.Length > 0);
+var shareHttp = LogShareService.ParseUploadResponse("""{"success":true,"url":"http://mclo.gs/AbCdEf"}""");
+Check("日志分享：拒绝非 https 链接", !shareHttp.Ok);
+var shareFail = LogShareService.ParseUploadResponse("""{"success":false,"error":"Rate limited"}""");
+Check("日志分享：保留服务端错误原因", !shareFail.Ok && shareFail.Error.Contains("Rate limited", StringComparison.Ordinal), shareFail.Error);
+var shareInvalid = LogShareService.ParseUploadResponse("not-json");
+Check("日志分享：非法 JSON 给出可读错误", !shareInvalid.Ok && shareInvalid.Error.Length > 0);
+var tooLarge = LogShareService.UploadAsync(new string('x', LogShareService.MaxContentBytes + 1)).GetAwaiter().GetResult();
+Check("日志分享：超过大小上限时不发请求", !tooLarge.Ok && tooLarge.Error.Contains("过大", StringComparison.Ordinal), tooLarge.Error);
 
 /* ---------------- 结果 ---------------- */
 

@@ -15,15 +15,24 @@
             <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
 
-        <ScrollViewer MaxHeight="420" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-            <TextBlock x:Name="MessageText" Style="{StaticResource BodyText}" TextWrapping="Wrap" LineHeight="20" />
-        </ScrollViewer>
+        <!-- 正文放在浅色玻璃块里：与模态卡片背景拉开层次，长文本也不会糊成一片 -->
+        <Border CornerRadius="12" Padding="14,12"
+                Background="{DynamicResource SurfaceAltBrush}"
+                BorderBrush="{DynamicResource LineBrush}" BorderThickness="1">
+            <ScrollViewer MaxHeight="400" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                <TextBlock x:Name="MessageText" Style="{StaticResource BodyText}" TextWrapping="Wrap" LineHeight="21" />
+            </ScrollViewer>
+        </Border>
 
-        <StackPanel Grid.Row="1" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,18,0,0">
-            <Button x:Name="NoButton" Content="取消" Style="{StaticResource SecondaryButton}"
-                    Height="32" MinWidth="88" Padding="16,0" Visibility="Collapsed" Click="No_Click" />
-            <Button x:Name="OkButton" Content="确定" Style="{StaticResource PrimaryButton}"
-                    Height="32" MinWidth="88" Padding="16,0" Margin="8,0,0,0" Click="Ok_Click" />
-        </StackPanel>
+        <Grid Grid.Row="1" Margin="0,16,0,0">
+            <TextBlock Text="Enter 确定 · Esc 关闭" Style="{StaticResource CaptionText}"
+                       VerticalAlignment="Center" />
+            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                <Button x:Name="NoButton" Content="取消" Style="{StaticResource SecondaryButton}"
+                        Height="32" MinWidth="88" Padding="16,0" Visibility="Collapsed" Click="No_Click" />
+                <Button x:Name="OkButton" Content="确定" Style="{StaticResource PrimaryButton}"
+                        Height="32" MinWidth="88" Padding="16,0" Margin="8,0,0,0" Click="Ok_Click" />
+            </StackPanel>
+        </Grid>
     </Grid>
 </UserControl>

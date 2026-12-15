@@ -33,7 +33,6 @@ public sealed class CrashReport
     public string Summary { get; init; } = "";
     public List<CrashSection> Sections { get; init; } = new();
     public List<string> Suggestions { get; init; } = new();
-    public string? RawLogPath { get; init; }
     public int? ExitCode { get; init; }
 }
 

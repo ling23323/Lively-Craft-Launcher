@@ -2,23 +2,44 @@
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              Background="Transparent">
-    <StackPanel MinWidth="440" MaxWidth="520">
-        <TextBlock Text="运行中的版本" Style="{StaticResource H1Text}" FontSize="24" />
-        <TextBlock Text="点击停止可关闭对应版本的游戏进程。" Style="{StaticResource MutedText}"
-                   Margin="0,6,0,0" TextWrapping="Wrap" />
+    <StackPanel MinWidth="440" MaxWidth="540">
+        <StackPanel Orientation="Horizontal">
+            <Border Style="{StaticResource IconTile}" Width="38" Height="38" CornerRadius="11">
+                <TextBlock Text="&#xE768;" FontFamily="Segoe MDL2 Assets" FontSize="14"
+                           Foreground="{DynamicResource AccentTextBrush}"
+                           HorizontalAlignment="Center" VerticalAlignment="Center" />
+            </Border>
+            <StackPanel Margin="11,0,0,0" VerticalAlignment="Center">
+                <TextBlock Text="运行中的版本" Style="{StaticResource H1Text}" FontSize="22" />
+                <TextBlock Text="点击「停止」可关闭对应版本的游戏进程；不影响存档与模组。" Style="{StaticResource MutedText}"
+                           Margin="0,3,0,0" TextWrapping="Wrap" />
+            </StackPanel>
+        </StackPanel>
 
-        <ItemsControl x:Name="List" Margin="0,14,0,0">
+        <ItemsControl x:Name="List" Margin="0,16,0,0">
             <ItemsControl.ItemTemplate>
                 <DataTemplate>
                     <Border Style="{StaticResource CardTight}" Margin="0,0,0,8">
                         <Grid>
-                            <StackPanel VerticalAlignment="Center">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <Border Grid.Column="0" Width="32" Height="32" CornerRadius="10"
+                                    Background="{DynamicResource GreenSoftBrush}" VerticalAlignment="Center">
+                                <TextBlock Text="&#xE768;" FontFamily="Segoe MDL2 Assets" FontSize="12"
+                                           Foreground="{DynamicResource GreenBrush}"
+                                           HorizontalAlignment="Center" VerticalAlignment="Center" />
+                            </Border>
+                            <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="10,0,10,0">
                                 <TextBlock Text="{Binding Name}" FontSize="13" FontWeight="SemiBold"
-                                           Foreground="{DynamicResource TextBrush}" />
-                                <TextBlock Text="{Binding Detail}" Style="{StaticResource CaptionText}" Margin="0,3,0,0" />
+                                           Foreground="{DynamicResource TextBrush}" TextTrimming="CharacterEllipsis" />
+                                <TextBlock Text="{Binding Detail}" Style="{StaticResource CaptionText}" Margin="0,3,0,0"
+                                           TextTrimming="CharacterEllipsis" />
                             </StackPanel>
                             <Button Content="停止" Style="{StaticResource GhostButton}" Height="28" Padding="12,0"
-                                    HorizontalAlignment="Right" VerticalAlignment="Center"
+                                    Grid.Column="2" HorizontalAlignment="Right" VerticalAlignment="Center"
                                     Foreground="{DynamicResource RedBrush}" Tag="{Binding Id}"
                                     Click="Stop_Click" />
                         </Grid>
@@ -27,12 +48,17 @@
             </ItemsControl.ItemTemplate>
         </ItemsControl>
 
-        <TextBlock x:Name="EmptyText" Text="当前没有运行中的版本。" Style="{StaticResource MutedText}"
-                   Margin="0,10,0,0" Visibility="Collapsed" />
+        <Border x:Name="EmptyText" Style="{StaticResource CardTight}" Margin="0,2,0,0" Visibility="Collapsed">
+            <StackPanel Orientation="Horizontal">
+                <TextBlock Text="&#xE73E;" FontFamily="Segoe MDL2 Assets" FontSize="13"
+                           Foreground="{DynamicResource MutedBrush}" VerticalAlignment="Center" />
+                <TextBlock Text="当前没有运行中的版本。" Style="{StaticResource MutedText}" Margin="8,0,0,0" />
+            </StackPanel>
+        </Border>
 
         <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,14,0,0">
-            <Button Content="关闭" Style="{StaticResource GhostButton}" Height="34" Click="Close_Click" />
-            <Button Content="全部停止" Style="{StaticResource SecondaryButton}" Height="34" Margin="8,0,0,0"
+            <Button Content="全部停止" Style="{StaticResource SecondaryButton}" Height="34"
+                    Width="108" Foreground="{DynamicResource RedBrush}"
                     Click="StopAll_Click" />
         </StackPanel>
     </StackPanel>

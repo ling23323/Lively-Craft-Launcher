@@ -18,6 +18,7 @@ public partial class SettingsView : UserControl
     private bool _windowHooked;
     /// <summary>主窗口正在关闭：不再把「页面卸载」当成切页处理，避免重复询问。</summary>
     private bool _windowClosing;
+    private ToolsView? _dataTools;
 
     public SettingsView(Store store, string sub)
     {
@@ -233,6 +234,7 @@ public partial class SettingsView : UserControl
             ("LaunchAdvancedPanel", "LaunchAdvancedToggle"),
             ("DownloadAdvancedPanel", "DownloadAdvancedToggle"),
             ("AppearanceAdvancedPanel", "AppearanceAdvancedToggle"),
+            ("GameEntryAdvancedPanel", "GameEntryAdvancedToggle"),
         })
         {
             if (FindName(panelName) is FrameworkElement panel) panel.Visibility = Visibility.Collapsed;
@@ -260,9 +262,6 @@ public partial class SettingsView : UserControl
             case "view-logs": LogView.Show(); break;
             case "data-dir": _vm.OpenDataDir(); break;
             case "game-dir": _vm.OpenGameDir(); break;
-            // 账户 / 联机设置已从侧栏移到帮助页：卡片里的入口直接打开原来的设置分区。
-            case "account-settings": OpenHiddenSettingsSection("account"); break;
-            case "join-settings": OpenHiddenSettingsSection("join"); break;
         }
     }
 
@@ -273,27 +272,53 @@ public partial class SettingsView : UserControl
 
     private void ClearHelpSearch_Click(object sender, RoutedEventArgs e) => _vm.ClearHelpSearch();
 
-    /* ---------------- 已从设置侧栏移到页内的分区：账户 / 联机 / 游戏日志 / 清理 ---------------- */
+    /* ---------------- 数据页内嵌日志分析 / 清理（原独立「工具」页已删除） ---------------- */
 
-    /// <summary>帮助页「账户设置」：打开原来的 account 设置分区（不再出现在设置侧栏顶层）。</summary>
-    private void OpenAccountSettings_Click(object sender, RoutedEventArgs e) => OpenHiddenSettingsSection("account");
+    private void OpenJoinPage_Click(object sender, RoutedEventArgs e)
+    {
+        if (Window.GetWindow(this) is MainWindow main) main.NavigateTo("join");
+    }
 
-    /// <summary>帮助页「联机设置」：打开原来的 join 设置分区（不再出现在设置侧栏顶层）。</summary>
-    private void OpenJoinSettings_Click(object sender, RoutedEventArgs e) => OpenHiddenSettingsSection("join");
+    private void OpenGameLogsSection_Click(object sender, RoutedEventArgs e) => ShowDataTools("analyze");
 
-    /// <summary>数据页「打开游戏日志」：打开嵌入式工具页的日志分析分区。</summary>
-    private void OpenGameLogsSection_Click(object sender, RoutedEventArgs e) => OpenHiddenSettingsSection("tools");
-
-    /// <summary>数据页「清理缓存」：打开嵌入式工具页的存储与清理分区。</summary>
-    private void OpenCleanupSection_Click(object sender, RoutedEventArgs e) => OpenHiddenSettingsSection("cleanup");
+    private void OpenCleanupSection_Click(object sender, RoutedEventArgs e) => ShowDataTools("cleanup");
 
     /// <summary>
-    /// 交给 Shell 走同一条导航路径：账户 / 联机会复用同一个 SettingsView 只切分区，
-    /// 游戏日志 / 清理因 PageOverride=tools 仍打开嵌入式的工具页；旧路由也不会失效。
+    /// 在数据页内展开日志分析 / 存储清理（ToolsView 的嵌入模式，隐藏原页头与左侧栏）。
+    /// 兼容旧路由：settings/tools、settings/cleanup 现在都落到数据页。
     /// </summary>
-    private void OpenHiddenSettingsSection(string key)
+    public void ShowDataTools(string? section)
     {
-        if (Window.GetWindow(this)?.DataContext is ShellViewModel shell) shell.OpenSettingsSection(key);
+        var key = (section ?? "").Trim().ToLowerInvariant();
+        var target = key is "cleanup" or "storage" or "存储与清理"
+            ? "cleanup"
+            : key is "share" or "logshare" or "日志分享"
+                ? "share"
+                : "analyze";
+
+        // 清理缓存：和「添加账户」一样用主窗口模态卡片弹出，默认全选可清理项。
+        if (target == "cleanup")
+        {
+            var main = MainWindow.Current ?? Window.GetWindow(this) as MainWindow;
+            if (main is not null)
+            {
+                main.ShowModal(new ToolsView(AppServices.Store, "cleanup", embedded: true), "清理缓存");
+                return;
+            }
+        }
+
+        if (!string.Equals(_vm.Sub, "data", StringComparison.Ordinal)) SwitchSub("data");
+        if (_dataTools is null)
+        {
+            _dataTools = new ToolsView(AppServices.Store, target, embedded: true);
+            DataToolsHost.Content = _dataTools;
+        }
+        else
+        {
+            _dataTools.ApplySection(target);
+        }
+        DataToolsHost.Visibility = Visibility.Visible;
+        Dispatcher.BeginInvoke(new Action(() => DataToolsHost.BringIntoView()));
     }
 
     private void RedetectJava_Click(object sender, RoutedEventArgs e) => _vm.ReloadJava(force: true);
@@ -390,7 +415,7 @@ public partial class SettingsView : UserControl
     /// <summary>下载设置里「测试代理」：真实发一次请求验证代理是否连通。</summary>
     private async void TestProxy_Click(object sender, RoutedEventArgs e) => await _vm.TestProxyAsync();
 
-    /// <summary>帮助页里的外链按钮：URL 放在 Button.Tag 上，统一用系统浏览器打开。</summary>
+    /// <summary>关于页「检查更新」：读取更新清单、确认后下载更新包，下次启动自动替换。</summary>
     private async void CheckUpdate_Click(object sender, RoutedEventArgs e)
     {
         var url = AppServices.Store.Settings.UpdateManifestUrl;
@@ -437,6 +462,7 @@ public partial class SettingsView : UserControl
         }
     }
 
+    /// <summary>帮助页 / 关于页的外链按钮：URL 放在 Button.Tag 上，统一用系统浏览器打开。</summary>
     private void OpenUrl_Click(object sender, RoutedEventArgs e)
     {
         if (sender is not Button { Tag: string url } || string.IsNullOrWhiteSpace(url)) return;
@@ -534,7 +560,7 @@ public partial class SettingsView : UserControl
 
     private void ResetGameDir_Click(object sender, RoutedEventArgs e) => _vm.ResetGameDir();
 
-    /// <summary>外观页「主页布局」：问候语 / 布局 / 模块开关一次性恢复默认。</summary>
+    /// <summary>外观页「主页与动效」：问候语 / 模块开关 / 最近内容显示条数一次性恢复默认。</summary>
     private void ResetHomeLayout_Click(object sender, RoutedEventArgs e) => _vm.ResetHomeLayout();
 
     private void OpenLogs_Click(object sender, RoutedEventArgs e)

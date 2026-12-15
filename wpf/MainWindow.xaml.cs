@@ -129,7 +129,7 @@ public partial class MainWindow : Window
             // LCL_START_PAGE=tools + LCL_START_SUB=analyze 直接进入对应分区。
             if (IsToolsPageKey(startPage))
             {
-                _vm.OpenTools(startSub);
+                OpenDataTools(startSub);
             }
             // 游戏相关页面不在侧栏导航里，需要用主页入口同一套方法打开（截图 / 冒烟脚本也走这里）
             else if (IsGamePageKey(startPage))
@@ -140,7 +140,19 @@ public partial class MainWindow : Window
             else if (IsToolsSubKey(startSub) && !IsGameSubKey(startSub))
             {
                 // 只设置 LCL_START_SUB 时也能进工具页（screenshots 有歧义，保留给游戏截图页）。
-                _vm.OpenTools(startSub);
+                OpenDataTools(startSub);
+            }
+            else if (string.Equals(startSub, "account", StringComparison.OrdinalIgnoreCase)
+                     || string.Equals(startSub, "accounts", StringComparison.OrdinalIgnoreCase))
+            {
+                // 旧路由兼容：原「设置 → 账户」已并入帮助，旧链接改为打开顶部账户页。
+                NavigateTo("accounts");
+            }
+            else if (string.Equals(startSub, "join", StringComparison.OrdinalIgnoreCase)
+                     && string.Equals(startPage, "settings", StringComparison.OrdinalIgnoreCase))
+            {
+                // 原「设置 → 联机」已并入帮助卡片，旧链接改为打开顶部联机页。
+                NavigateTo("join");
             }
             else
             {
@@ -148,20 +160,9 @@ public partial class MainWindow : Window
                 if (entry is not null) _vm.Navigate(entry, entry.Subs.FirstOrDefault(sub => sub.Key == startSub));
             }
         }
-        // 调试/截图用：窗口显示后直接打开某个对话框（logs / games）
+        // 调试/截图用：窗口显示后直接打开某个对话框
         var startDialog = Environment.GetEnvironmentVariable("LCL_START_DIALOG");
-        if (string.Equals(startDialog, "logs", StringComparison.OrdinalIgnoreCase))
-        {
-            Loaded += (_, _) => new LogWindow { Owner = this }.Show();
-        }
-        else if (string.Equals(startDialog, "games", StringComparison.OrdinalIgnoreCase))
-        {
-            Loaded += (_, _) => new GamesWindow(AppServices.Store, Environment.GetEnvironmentVariable("LCL_START_SUB") ?? "saves")
-            {
-                Owner = this,
-            }.Show();
-        }
-        else if (string.Equals(startDialog, "resource", StringComparison.OrdinalIgnoreCase))
+        if (string.Equals(startDialog, "resource", StringComparison.OrdinalIgnoreCase))
         {
             // 开发/截图辅助：打开资源详情弹层（默认 Modrinth Sodium）
             Loaded += (_, _) => ResourceDetailView.Show(
@@ -183,6 +184,16 @@ public partial class MainWindow : Window
                 "游戏目录：D:\\minecraft\r\n发现 4 个版本，新增 4 个版本，已有 0 个。\r\n"
                 + "检测到 profiles.json / launcher_profiles.json：仅作提示，启动器按 versions 目录识别版本，不会读取启动器的配置文件。");
         }
+        else if (string.Equals(startDialog, "logs", StringComparison.OrdinalIgnoreCase))
+        {
+            // 开发/截图辅助：预览内置日志查看器
+            Loaded += (_, _) => ShowModal(new LogView(1), "日志查看器");
+        }
+        else if (string.Equals(startDialog, "agreement", StringComparison.OrdinalIgnoreCase))
+        {
+            // 开发/截图辅助：预览首次启动协议卡片
+            Loaded += (_, _) => ShowModal(new AgreementView(), "用户协议");
+        }
         else if (string.Equals(startDialog, "addserver", StringComparison.OrdinalIgnoreCase))
         {
             // 开发/截图辅助：预览「添加服务器」弹层（已移除版本选择）。
@@ -196,7 +207,9 @@ public partial class MainWindow : Window
         else if (string.Equals(startDialog, "login", StringComparison.OrdinalIgnoreCase))
         {
             // 开发/截图辅助：预览内置模态层里的登录页（默认微软页签）
-            Loaded += (_, _) => ShowModal(new LoginView(AppServices.Store), "微软正版登录");
+            var tab = Environment.GetEnvironmentVariable("LCL_LOGIN_TAB") ?? "";
+            var thirdParty = tab.Equals("thirdparty", StringComparison.OrdinalIgnoreCase) || tab == "1";
+            Loaded += (_, _) => ShowModal(new LoginView(AppServices.Store), thirdParty ? "第三方账户登录" : "微软正版登录");
         }
         else if (string.Equals(startDialog, "launch-error", StringComparison.OrdinalIgnoreCase))
         {
@@ -206,8 +219,64 @@ public partial class MainWindow : Window
                 new LaunchResult { Ok = false, Error = "游戏进程提前退出（退出码 1），请查看日志末尾。" },
                 AppServices.Launcher.RecentLogLines));
         }
+        else if (string.Equals(startDialog, "backup", StringComparison.OrdinalIgnoreCase))
+        {
+            // 开发/截图辅助：打开「备份与恢复」弹层（默认用当前版本；没有版本时给出提示）。
+            // Store.ActiveInstance 已带回退到第一个版本的逻辑，这里只需要处理「一个版本都没有」的情况。
+            Loaded += (_, _) =>
+            {
+                var instance = AppServices.Store.ActiveInstance;
+                if (instance is null)
+                {
+                    MessageDialog.Show(this, "备份与恢复", "还没有可管理的版本，请先在版本页创建或导入一个版本。");
+                    return;
+                }
+                ShowModal(new BackupManagerView(AppServices.Store, instance), "备份与恢复");
+            };
+        }
+        else if (string.Equals(startDialog, "datapacks", StringComparison.OrdinalIgnoreCase))
+        {
+            // 开发/截图辅助：打开当前版本第一个存档的「世界数据包」弹层。
+            Loaded += (_, _) =>
+            {
+                var store = AppServices.Store;
+                var instance = store.ActiveInstance;
+                if (instance is null)
+                {
+                    MessageDialog.Show(this, "世界数据包", "还没有可管理的版本，请先在版本页创建或导入一个版本。");
+                    return;
+                }
+                string? worldDir = null;
+                try
+                {
+                    var savesDir = Path.Combine(PageUi.InstanceDir(store, instance), "saves");
+                    if (Directory.Exists(savesDir))
+                    {
+                        worldDir = Directory.EnumerateDirectories(savesDir)
+                            .OrderBy(path => path, StringComparer.OrdinalIgnoreCase)
+                            .FirstOrDefault();
+                    }
+                }
+                catch (Exception ex)
+                {
+                    AppServices.Log("打开世界数据包预览失败：" + ex.Message);
+                }
+                if (string.IsNullOrWhiteSpace(worldDir))
+                {
+                    MessageDialog.Show(this, "世界数据包", "当前版本还没有存档；请先进入游戏创建世界或导入存档。");
+                    return;
+                }
+                ShowModal(new WorldDatapacksView(store, new GamesView.SaveItem
+                {
+                    Name = Path.GetFileName(worldDir),
+                    Path = worldDir,
+                    Instance = instance,
+                }), "世界数据包");
+            };
+        }
         StateChanged += (_, _) =>
         {
+            UpdateWindowChromeState();
             UpdateWindowSurfaceClip();
         };
         // 模态卡片最大高度跟随窗口尺寸：小窗口 / 最大化切换时卡片不会被裁掉（内容区自身可滚动）。
@@ -309,7 +378,7 @@ public partial class MainWindow : Window
 
     /// <summary>工具页的分区 key：日志分析 / 日志分享 / 存储与清理 / 截图 / 投影。</summary>
     private static bool IsToolsSubKey(string? key)
-        => key is "analyze" or "share" or "cleanup" or "screenshots" or "schematics";
+        => key is "tools" or "analyze" or "share" or "cleanup" or "screenshots" or "schematics";
 
     /// <summary>游戏页面的分区 key（"screenshots" 与工具页重名，外部导航保留给游戏截图页）。</summary>
     private static bool IsGameSubKey(string? key)
@@ -427,12 +496,21 @@ public partial class MainWindow : Window
         InAppDialog.TryShowBlocking(host, new RunningGamesView(), "运行中的版本", out _);
     }
 
-        private void DownloadTasksNav_Click(object sender, RoutedEventArgs e) => NavigateTo("download-tasks");
+    private void DownloadTasksNav_Click(object sender, RoutedEventArgs e) => NavigateTo("download-tasks");
 
-        private void GlobalProgressCard_MouseLeftButtonUp(object sender, System.Windows.Input.MouseButtonEventArgs e)
+    private void GlobalProgressCard_MouseLeftButtonUp(object sender, System.Windows.Input.MouseButtonEventArgs e)
         => NavigateTo("download-tasks");
 
-        public void NavigateTo(string key)
+    /// <summary>
+    /// 旧「工具」页 / 日志 / 清理路由：原独立页已删除，统一落到 设置 → 数据 并展开内嵌的日志 / 清理内容。
+    /// </summary>
+    private void OpenDataTools(string? section)
+    {
+        _vm.OpenSettingsSection("data");
+        if (_vm.CurrentView is SettingsView settings) settings.ShowDataTools(section);
+    }
+
+    public void NavigateTo(string key)
     {
         // 皮肤页不在侧栏导航里（合成页面）：LCL_START_PAGE=skin 与外部路由都走 OpenSkin。
         if (string.Equals(key, "back", StringComparison.OrdinalIgnoreCase))
@@ -455,7 +533,7 @@ public partial class MainWindow : Window
         // "screenshots" 保留给游戏截图页（版本设置里的「游戏截图」按钮依赖它）。
         if (IsToolsPageKey(key) || (IsToolsSubKey(key) && !IsGameSubKey(key)))
         {
-            _vm.OpenTools(IsToolsPageKey(key) ? null : key);
+            OpenDataTools(IsToolsPageKey(key) ? null : key);
             return;
         }
         // 旧的 "server" 路由重定向到存档页，外部脚本 / 旧快捷方式仍能打开有效页面。
@@ -638,19 +716,26 @@ public partial class MainWindow : Window
         var files = data.GetDataPresent(DataFormats.FileDrop) && data.GetData(DataFormats.FileDrop) is string[] dropped
             ? dropped
             : Array.Empty<string>();
-        return AuthlibServerParser.Extract(files, GetDroppedText(data));
+        // 浏览器拖拽可能同时给 title / uri-list / HTML；逐个候选尝试，不能只看第一个非空文本，
+        // 否则链接标题（例如「LittleSkin」）会挡住真正的 URL。
+        foreach (var text in GetDroppedTextCandidates(data))
+        {
+            if (AuthlibServerParser.Extract(files, text) is { } server) return server;
+        }
+        return files.Length > 0 ? AuthlibServerParser.Extract(files, null) : null;
     }
 
     /// <summary>
-    /// 取拖拽数据里的纯文本。浏览器 / 网页里拖出的链接格式并不统一：
-    /// 依次尝试 UnicodeText、Text、StringFormat、text/uri-list、HTML（href / 裸链接）与 UniformResourceLocator；
-    /// 以前只读 <see cref="DataFormats.Text"/> 导致「拖链接登录」完全识别不到，这是拖拽登录失效的原因之一。
+    /// 取拖拽数据里的全部文本候选。浏览器 / 网页里拖出的链接格式并不统一：
+    /// text/uri-list、UniformResourceLocator、HTML（href / 裸链接）优先，再试 UnicodeText / Text / StringFormat；
+    /// 以前只读第一个非空文本，链接标题会挡住真实地址，导致拖链接登录失效。
     /// </summary>
-    private static string? GetDroppedText(IDataObject data)
+    private static IReadOnlyList<string> GetDroppedTextCandidates(IDataObject data)
     {
-        foreach (var format in new[] { DataFormats.UnicodeText, DataFormats.Text, DataFormats.StringFormat })
+        var candidates = new List<string>();
+        void Add(string? value)
         {
-            if (ReadDroppedText(data, format) is { } plain && !string.IsNullOrWhiteSpace(plain)) return plain;
+            if (!string.IsNullOrWhiteSpace(value)) candidates.Add(value);
         }
 
         // text/uri-list：每行一个地址，# 开头是注释；取第一条有效地址。
@@ -659,23 +744,28 @@ public partial class MainWindow : Window
             var first = uriList.Split('\n')
                 .Select(line => line.Trim())
                 .FirstOrDefault(line => line.Length > 0 && !line.StartsWith('#'));
-            if (!string.IsNullOrWhiteSpace(first)) return first;
-        }
-
-        // 部分浏览器拖链接只提供 HTML：优先 href / src 属性，其次取 HTML 里第一个裸 http(s) 链接。
-        if (ReadDroppedText(data, DataFormats.Html) is { } html && ExtractUrlFromHtml(html) is { } fromHtml)
-        {
-            return fromHtml;
+            Add(first);
         }
 
         // 旧式拖拽源的 URL 格式（CFSTR_INETURL，IE / 部分浏览器会写）。
-        if (ReadDroppedText(data, DataFormats.GetDataFormat("UniformResourceLocator").Name) is { } locator
-            && !string.IsNullOrWhiteSpace(locator))
+        Add(ReadDroppedText(data, DataFormats.GetDataFormat("UniformResourceLocator").Name));
+
+        // 部分浏览器拖链接只提供 HTML：优先 href / src 属性，其次取 HTML 里第一个裸 http(s) 链接。
+        if (ReadDroppedText(data, DataFormats.Html) is { } html)
         {
-            return locator;
+            Add(ExtractUrlFromHtml(html));
+            Add(html);
         }
-        return null;
+
+        foreach (var format in new[] { DataFormats.UnicodeText, DataFormats.Text, DataFormats.StringFormat })
+        {
+            Add(ReadDroppedText(data, format));
+        }
+        return candidates;
     }
+
+    private static string GetDroppedText(IDataObject data)
+        => string.Join("\n", GetDroppedTextCandidates(data));
 
     /// <summary>按指定格式读取拖拽文本；格式不存在、内容不是文本或读取异常时返回 null。</summary>
     private static string? ReadDroppedText(IDataObject data, string format)
@@ -745,7 +835,7 @@ public partial class MainWindow : Window
             : null;
     }
 
-        private void UpdateWindowSurfaceClip()
+    private void UpdateWindowSurfaceClip()
     {
         if (WindowSurface is null) return;
         var width = WindowSurface.ActualWidth;
@@ -758,6 +848,21 @@ public partial class MainWindow : Window
         var clip = new RectangleGeometry(new Rect(0, 0, width, height), WindowCornerRadius, WindowCornerRadius);
         clip.Freeze();
         WindowSurface.Clip = clip;
+    }
+
+    /// <summary>最大化 / 还原时同步窗口圆角与标题栏按钮图标。</summary>
+    private void UpdateWindowChromeState()
+    {
+        var maximized = WindowState == WindowState.Maximized;
+        if (WindowSurface is not null)
+        {
+            WindowSurface.CornerRadius = maximized ? new CornerRadius(0) : new CornerRadius(WindowCornerRadius);
+        }
+        if (MaximizeButton is not null)
+        {
+            MaximizeButton.Content = maximized ? "\uE923" : "\uE922";
+            MaximizeButton.ToolTip = maximized ? "还原（双击标题栏）" : "最大化（双击标题栏）";
+        }
     }
 
     [DllImport("dwmapi.dll")]
@@ -1019,1215 +1124,6 @@ public partial class MainWindow : Window
         ApplyStatusBar();
     }
 
-    /* ---------------- 拖拽导入：.jar → 版本 mods/，.mrpack → 整合包安装 ---------------- */
-
-    private static string[] GetDroppedFiles(DragEventArgs e)
-        => e.Data.GetDataPresent(DataFormats.FileDrop) && e.Data.GetData(DataFormats.FileDrop) is string[] files
-            ? files
-            : Array.Empty<string>();
-
-    private static bool HasExtension(string path, string extension)
-        => string.Equals(Path.GetExtension(path), extension, StringComparison.OrdinalIgnoreCase);
-
-    /// <summary>可导入的文件扩展名：模组、Modrinth 整合包、CurseForge 整合包 zip。</summary>
-    private static readonly string[] ImportableExtensions = { ".jar", ".mrpack", ".zip" };
-
-    /// <summary>拖拽中缓存的第三方认证服务器地址（DragOver 每次移动都会触发，避免反复读文件）。</summary>
-    private string? _dragThirdPartyServer;
-    private string? _dragThirdPartyKey;
-
-    /// <summary>本次拖拽是否已经记过「可用格式」诊断日志（DragOver 连续触发，只记一次避免刷屏）。</summary>
-    private bool _dragFormatsLogged;
-
-    /// <summary>最近一次 DragOver 的时间：间隔超过阈值视为新的一次拖拽，重新记录「可用格式」。</summary>
-    private DateTime? _dragLastOverAt;
-
-    /// <summary>当前进程是否以管理员身份运行（结果缓存：只用于拖拽诊断，查询失败按非管理员处理）。</summary>
-    private static bool? _runningAsAdministrator;
-
-    /// <summary>当前进程是否以管理员身份运行；管理员窗口收不到普通权限浏览器拖来的数据（UIPI 拦截）。</summary>
-    private static bool IsRunningAsAdministrator()
-    {
-        if (_runningAsAdministrator is { } cached) return cached;
-        var elevated = false;
-        try
-        {
-            // Environment.IsPrivilegedProcess（.NET 8+）直接判断当前进程是否有提升权限，无需额外程序集。
-            elevated = Environment.IsPrivilegedProcess;
-        }
-        catch
-        {
-            // 查询失败不影响拖拽本身，按非管理员处理。
-        }
-        _runningAsAdministrator = elevated;
-        return elevated;
-    }
-
-    /// <summary>
-    /// 拖拽诊断：记录拖入数据对象里可用的剪贴板格式（以及管理员权限提示），
-    /// 排查「浏览器拖了没反应」时能直接看出浏览器到底给了什么格式、还是根本没给数据。
-    /// DragOver 在拖动过程中会反复触发，每次拖拽只记一次。
-    /// </summary>
-    private void LogDragEnterDiagnostics(IDataObject data)
-    {
-        if (_dragFormatsLogged) return;
-        _dragFormatsLogged = true;
-        try
-        {
-            var formats = data.GetFormats(false) ?? Array.Empty<string>();
-            AppServices.Log("拖拽进入：可用格式 = " + (formats.Length > 0 ? string.Join("、", formats) : "（无）"));
-        }
-        catch (Exception ex)
-        {
-            AppServices.Log("拖拽进入：读取可用格式失败 - " + ex.Message);
-        }
-        // 管理员进程收不到普通权限进程（浏览器）的拖拽数据：日志里明确写出来，避免误判成启动器 bug。
-        if (IsRunningAsAdministrator())
-        {
-            AppServices.Log("拖拽进入：当前以管理员身份运行，浏览器拖拽可能被 UIPI 阻止（可改用登录页的「选择 authlib 配置…」或「从剪贴板填入」）。");
-        }
-    }
-
-    private static bool IsImportableFile(string path)
-        => ImportableExtensions.Any(extension => HasExtension(path, extension));
-
-    /// <summary>
-    /// 判断这次拖拽是不是「第三方账户登录」（authlib-injector 的 JSON / txt / URL 文本）。
-    /// 用数据对象指纹缓存结果：DragOver 连续触发时不重复读文件。
-    /// </summary>
-    private string? DragThirdPartyServer(IDataObject data)
-    {
-        var files = data.GetDataPresent(DataFormats.FileDrop) && data.GetData(DataFormats.FileDrop) is string[] list
-            ? list
-            : Array.Empty<string>();
-        var text = GetDroppedText(data) ?? "";
-        var key = string.Join('|', files) + "::" + text;
-        if (string.Equals(key, _dragThirdPartyKey, StringComparison.Ordinal)) return _dragThirdPartyServer;
-        _dragThirdPartyKey = key;
-        _dragThirdPartyServer = ExtractThirdPartyServer(data);
-        if (_dragThirdPartyServer is not null)
-        {
-            // DragOver 连续触发，只在拖拽内容变化（缓存未命中）时记一次日志，便于排查拖拽登录。
-            AppServices.Log("拖拽登录：检测到 authlib 认证服务器 " + _dragThirdPartyServer);
-        }
-        else if (LooksLikeLoginPayload(text) || files.Any(file => HasExtension(file, ".json")))
-        {
-            // 拖入的确实是链接 / authlib 配置，但解析不出可用地址：也记一条日志，排查「拖了没反应」时能看到原因。
-            var detail = text.Length > 0
-                ? ShortenForLog(text)
-                : string.Join("、", files.Select(Path.GetFileName));
-            AppServices.Log("拖拽登录：未能从拖入内容解析出认证服务器（" + detail + "）");
-        }
-        return _dragThirdPartyServer;
-    }
-
-    /// <summary>拖入文本看起来像登录信息（链接 / authlib 配置字段）时返回 true；用于失败日志，避免普通文本刷屏。</summary>
-    private static bool LooksLikeLoginPayload(string text)
-        => text.Contains("http://", StringComparison.OrdinalIgnoreCase)
-           || text.Contains("https://", StringComparison.OrdinalIgnoreCase)
-           || text.Contains("apiRoot", StringComparison.OrdinalIgnoreCase)
-           || text.Contains("api_root", StringComparison.OrdinalIgnoreCase)
-           || text.Contains("authlib", StringComparison.OrdinalIgnoreCase);
-
-    /// <summary>日志里只保留一行、最多 120 个字符的拖入内容摘要。</summary>
-    private static string ShortenForLog(string text)
-    {
-        var oneLine = text.Replace('\r', ' ').Replace('\n', ' ').Trim();
-        return oneLine.Length <= 120 ? oneLine : oneLine[..120] + "…";
-    }
-
-    /* ---------------- 拖拽登录：窗口级隧道事件 ---------------- */
-
-    /// <summary>
-    /// 拖拽进入 / 在窗口内移动（隧道阶段，先于子控件）：识别出 authlib 认证服务器数据时就接管。
-    /// 以前只在窗口的冒泡 DragOver / Drop 里处理，指针移到首页模块卡片、工具页日志拖放区等带 AllowDrop 的子控件上时，
-    /// 子控件会先处理拖拽事件并标记 Handled，窗口根本收不到事件 —— 这是「LittleSkin 外置拖拽登录没用」的根因。
-    /// 登录弹窗打开时也走这里：登录框自己的拖放只认 Text，浏览器拖链接时只有 UnicodeText，会接不住。
-    /// </summary>
-    private void Window_PreviewDragOver(object sender, DragEventArgs e)
-    {
-        // 诊断日志：每次拖拽进入只在第一次 DragOver 记一行「可用格式」，排查浏览器到不了启动器的情况。
-        // 两次 DragOver 间隔超过 1.5 秒视为新的一次拖拽（覆盖 Esc 取消拖拽、松开在窗口外等没有 DragLeave 的情况）。
-        var now = DateTime.UtcNow;
-        if (_dragLastOverAt is { } last && now - last > TimeSpan.FromSeconds(1.5))
-        {
-            _dragFormatsLogged = false;
-        }
-        _dragLastOverAt = now;
-        LogDragEnterDiagnostics(e.Data);
-        var files = GetDroppedFiles(e);
-        // 可导入的文件（.jar / .mrpack / 整合包 zip）仍走原来的「松开导入」逻辑，不在这里抢。
-        if (files.Any(IsImportableFile)) return;
-        if (DragThirdPartyServer(e.Data) is not { } server) return;
-        // 纯文本拖到输入框上时让输入框保持原生的「拖入文本」行为；登录框打开时例外（拖进去就是要填认证服务器）。
-        if (files.Length == 0 && IsOverTextInput(e) && !IsLoginModalOpen()) return;
-
-        e.Effects = DragDropEffects.Copy;
-        e.Handled = true;
-        ShowDropOverlay(files, server);
-    }
-
-    /// <summary>同上（隧道阶段 Drop）：识别出 authlib 登录数据时在这里直接拉起第三方登录，其它拖放一律放行。</summary>
-    private async void Window_PreviewDrop(object sender, DragEventArgs e)
-    {
-        // 放下时再补一次诊断：个别拖拽源在 Drop 时才把数据填进 data object，进入阶段可能读不到格式。
-        LogDragEnterDiagnostics(e.Data);
-        _dragFormatsLogged = false; // 本次拖拽结束：下一次拖拽重新记录可用格式
-        var files = GetDroppedFiles(e).Where(File.Exists).ToArray();
-        if (files.Any(IsImportableFile)) return;
-        if (DragThirdPartyServer(e.Data) is not { } loginServer) return;
-        if (files.Length == 0 && IsOverTextInput(e) && !IsLoginModalOpen()) return;
-
-        e.Handled = true;
-        // 立即收起提示层并清掉拖拽缓存，避免下一次拖拽误用上一次的解析结果。
-        ApplyDropOverlayState(shown: false);
-        _dropOverlayVisible = false;
-        _dragThirdPartyKey = null;
-        _dragThirdPartyServer = null;
-        AppServices.Log("拖拽登录：第三方认证服务器 " + loginServer);
-        await OpenThirdPartyLoginAsync(loginServer);
-    }
-
-    /// <summary>
-    /// 拖拽登录入口：登录框已经打开时直接把地址填进当前登录框（避免重复 ShowModal 清空已输入的用户名 / 密码），
-    /// 没有打开时再拉起新的第三方登录模态层。
-    /// </summary>
-    private async Task OpenThirdPartyLoginAsync(string server)
-    {
-        if (_modalOpen && ModalContentHost.Content is LoginView login)
-        {
-            AppServices.Log("拖拽登录：登录框已打开，直接填入认证服务器 " + server);
-            login.ApplyServer(server);
-            return;
-        }
-        await BeginThirdPartyLoginAsync(server);
-    }
-
-    /// <summary>当前打开的模态是否是登录卡片。</summary>
-    private bool IsLoginModalOpen() => _modalOpen && ModalContentHost.Content is LoginView;
-
-    /// <summary>拖拽指针是否落在文本输入控件上（TextBox / PasswordBox 及其内部元素）。</summary>
-    private bool IsOverTextInput(DragEventArgs e)
-    {
-        var current = e.OriginalSource as DependencyObject;
-        for (var depth = 0; current is not null && depth < 64; depth++)
-        {
-            if (current is System.Windows.Controls.Primitives.TextBoxBase or PasswordBox) return true;
-            if (ReferenceEquals(current, this)) return false;
-            current = current is Visual or System.Windows.Media.Media3D.Visual3D
-                ? VisualTreeHelper.GetParent(current)
-                : LogicalTreeHelper.GetParent(current);
-        }
-        return false;
-    }
-
-    private void Window_DragOver(object sender, DragEventArgs e)
-    {
-        var files = GetDroppedFiles(e);
-        // 登录优先：authlib-injector 的 JSON / 文本即使和可导入文件一起拖入也按「松开登录」处理，
-        // 与 Window_Drop 的分支顺序保持一致，避免提示层显示「松开导入」、放下却去登录。
-        var loginServer = DragThirdPartyServer(e.Data);
-        // 模态层打开时不接受导入（导入结果没人看得到），但登录数据仍要能放下：登录框打开时拖入即填入。
-        if (_modalOpen && loginServer is null)
-        {
-            e.Effects = DragDropEffects.None;
-            e.Handled = true;
-            return;
-        }
-        // 有文件就允许放下：不支持的格式也要在 Drop 里用弹窗提示。
-        var canDrop = files.Length > 0 || loginServer is not null;
-        e.Effects = canDrop ? DragDropEffects.Copy : DragDropEffects.None;
-        e.Handled = true;
-
-        if (!canDrop)
-        {
-            HideDropOverlay();
-            return;
-        }
-        ShowDropOverlay(files, loginServer);
-    }
-
-    /// <summary>拖拽离开窗口：淡出提示层。</summary>
-    private void Window_DragLeave(object sender, DragEventArgs e)
-    {
-        _dragThirdPartyKey = null;
-        _dragThirdPartyServer = null;
-        // DragLeave 在子控件之间移动时也会冒泡到窗口：只有指针真的离开窗口范围才重置去重标记，
-        // 否则「拖拽进入」诊断日志会随鼠标划过卡片而反复打印。
-        var position = e.GetPosition(this);
-        if (position.X < 0 || position.Y < 0 || position.X >= ActualWidth || position.Y >= ActualHeight)
-        {
-            _dragFormatsLogged = false;
-        }
-        HideDropOverlay();
-    }
-
-    private async void Window_Drop(object sender, DragEventArgs e)
-    {
-        e.Handled = true;
-        _dragFormatsLogged = false; // 本次拖拽结束：下一次拖拽重新记录可用格式
-        var files = GetDroppedFiles(e).Where(File.Exists).ToArray();
-        // 立即收起提示层：放下文件后 toast 才是主角，避免提示层再闪一下。
-        ApplyDropOverlayState(shown: false);
-        _dropOverlayVisible = false;
-        _dragThirdPartyKey = null;
-        _dragThirdPartyServer = null;
-        // 纯文本拖到输入框上时保持输入框自身行为（PreviewDrop 已放行，这里也不接管）。
-        if (files.Length == 0 && IsOverTextInput(e) && !IsLoginModalOpen()) return;
-
-        // 登录优先：拖入 authlib-injector 的 .json / .txt / 链接时先按「第三方账户登录」处理，不能被当成整合包导入。
-        // （.json 不是可导入扩展名，但这里显式先判断，保证以后扩展可导入类型时也不会误判。）
-        var loginServer = ExtractThirdPartyServer(e.Data);
-        if (loginServer is not null)
-        {
-            AppServices.Log("拖拽登录：第三方认证服务器 " + loginServer);
-            await OpenThirdPartyLoginAsync(loginServer);
-            return;
-        }
-        if (_modalOpen) return;
-        if (files.Length == 0) return;
-
-        var instance = ResolveDropInstance();
-        if (instance is null)
-        {
-            ShowToast("还没有可用的版本。请先在「版本」页新建或选择一个版本，再拖入 .jar / .mrpack / 整合包 zip。", warning: true);
-            return;
-        }
-
-        var jars = files.Where(file => HasExtension(file, ".jar")).ToList();
-        var packs = files.Where(file => HasExtension(file, ".mrpack")).ToList();
-        // .zip 先按内容识别：CurseForge 整合包 / 改名成 zip 的 Modrinth 整合包 / 未知压缩包。
-        var zips = files.Where(file => HasExtension(file, ".zip")).ToList();
-        var unsupported = files
-            .Where(file => !HasExtension(file, ".jar") && !HasExtension(file, ".mrpack") && !HasExtension(file, ".zip"))
-            .ToList();
-
-        var store = AppServices.Store;
-        var instanceDir = PageUi.InstanceDir(store, instance);
-        var summary = new StringBuilder();
-        var problems = new List<string>();
-
-        Mouse.OverrideCursor = Cursors.Wait;
-        try
-        {
-            if (jars.Count > 0) ImportJars(store, instance, instanceDir, jars, summary, problems);
-
-            foreach (var pack in packs)
-            {
-                await ImportModpackFileAsync(store, instance, pack, summary, problems);
-            }
-
-            foreach (var zip in zips)
-            {
-                switch (ModPackInstaller.DetectKind(zip))
-                {
-                    case PackKind.CurseForgeZip:
-                        await ImportCurseForgeZipAsync(store, instance, zip, summary, problems);
-                        break;
-                    case PackKind.ModrinthMrpack:
-                        // 扩展名被改成了 .zip 的 Modrinth 整合包，按内容正确处理。
-                        await ImportModpackFileAsync(store, instance, zip, summary, problems);
-                        break;
-                    default:
-                        unsupported.Add(zip);
-                        break;
-                }
-            }
-        }
-        finally
-        {
-            Mouse.OverrideCursor = null;
-        }
-
-        if (unsupported.Count > 0)
-        {
-            var names = string.Join("、", unsupported.Take(4).Select(Path.GetFileName));
-            summary.AppendLine(unsupported.Count > 4
-                ? $"支持 .jar、.mrpack 与整合包 .zip，其余 {unsupported.Count} 个文件未处理（如 {names} 等）。"
-                : $"支持 .jar、.mrpack 与整合包 .zip，未处理：{names}（无法识别的压缩包请解压后手动放置）。");
-        }
-
-        if (problems.Count > 0)
-        {
-            summary.AppendLine();
-            summary.AppendLine("问题：");
-            foreach (var problem in problems.Take(8)) summary.AppendLine("· " + problem);
-            if (problems.Count > 8) summary.AppendLine($"· 另有 {problems.Count - 8} 条问题");
-        }
-
-        if (summary.Length == 0) return;
-
-        RefreshAfterDrop();
-        // 完整结果写进启动器日志；界面只弹一条非阻塞 toast 摘要（文本过长时换行 / 省略）。
-        var full = summary.ToString().TrimEnd();
-        var hasProblems = problems.Count > 0 || unsupported.Count > 0;
-        AppServices.Log("拖拽导入：" + (hasProblems ? "有问题" : "完成") + Environment.NewLine + full);
-        ShowToast(BuildDropToast(full, hasProblems), hasProblems);
-    }
-
-    /// <summary>安装一个 Modrinth 整合包（.mrpack / 内容其实是 mrpack 的 .zip），结果写进 summary / problems。</summary>
-    private static async Task ImportModpackFileAsync(
-        Store store,
-        Instance instance,
-        string pack,
-        StringBuilder summary,
-        List<string> problems)
-    {
-        var name = Path.GetFileName(pack);
-        // 整合包安装耗时较长：左下角全局进度显示不确定进度，完成后短暂显示结果。
-        var packProgress = GlobalProgress.Begin("安装整合包 " + name);
-        try
-        {
-            var result = await ModPackInstaller.InstallAsync(store, instance, pack);
-            summary.AppendLine($"整合包「{name}」：成功 {result.Success} 个文件，失败 {result.Failed} 个文件。");
-            if (!string.IsNullOrWhiteSpace(result.Error)) problems.Add($"「{name}」{result.Error}");
-            GlobalProgress.End(packProgress, result.Failed > 0 ? "整合包安装完成（部分失败）" : "整合包安装完成");
-        }
-        catch (Exception ex)
-        {
-            problems.Add($"整合包「{name}」导入失败：{ex.Message}");
-            AppServices.Log($"整合包拖拽导入失败：{name} - {ex}");
-            GlobalProgress.End(packProgress, "整合包安装失败");
-        }
-    }
-
-    /// <summary>安装 CurseForge 整合包 zip（下载其 manifest 里的文件，需要用户自己的 API Key）。</summary>
-    private static async Task ImportCurseForgeZipAsync(
-        Store store,
-        Instance instance,
-        string zip,
-        StringBuilder summary,
-        List<string> problems)
-    {
-        var name = Path.GetFileName(zip);
-        var packProgress = GlobalProgress.Begin("安装 CurseForge 整合包 " + name);
-        try
-        {
-            var result = await AppServices.CurseForge.InstallFromZipAsync(store, instance, zip);
-            if (result.Success > 0 || result.Failed > 0)
-            {
-                summary.AppendLine($"CurseForge 整合包「{name}」：成功 {result.Success} 个文件，失败 {result.Failed} 个文件。");
-            }
-            if (!string.IsNullOrWhiteSpace(result.Error)) problems.Add($"「{name}」{result.Error}");
-            GlobalProgress.End(packProgress, result.Ok ? "整合包安装完成" : "整合包安装未完成");
-        }
-        catch (Exception ex)
-        {
-            problems.Add($"CurseForge 整合包「{name}」导入失败：{ex.Message}");
-            AppServices.Log($"CurseForge 整合包拖拽导入失败：{name} - {ex}");
-            GlobalProgress.End(packProgress, "整合包安装失败");
-        }
-    }
-
-    /// <summary>把多行导入结果压成适合 toast 的短文案（最多 3-4 行，其余提示查看日志）。</summary>
-    private static string BuildDropToast(string summary, bool hasProblems)
-    {
-        var lines = summary
-            .Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries)
-            .Select(line => line.Trim())
-            .Where(line => line.Length > 0 && !string.Equals(line, "问题：", StringComparison.Ordinal))
-            .ToList();
-        if (lines.Count == 0)
-        {
-            return hasProblems ? "拖拽导入完成，但存在问题，详见启动器日志。" : "拖拽导入完成。";
-        }
-
-        var keep = hasProblems ? 3 : 4;
-        var text = string.Join(Environment.NewLine, lines.Take(keep));
-        if (lines.Count > keep) text += Environment.NewLine + "…（完整结果见启动器日志）";
-        return text;
-    }
-
-    /// <summary>当前版本：优先用版本页选中的版本，没在版本页时回退到「活动版本」。</summary>
-    private Instance? ResolveDropInstance()
-    {
-        if (_vm.CurrentView is InstancesView view && view.SelectedInstance is { } selected) return selected;
-        return AppServices.Store.ActiveInstance;
-    }
-
-    /// <summary>把拖入的 .jar 复制到版本的 mods/ 目录，并同步模组数量。</summary>
-    private static void ImportJars(
-        Store store,
-        Instance instance,
-        string instanceDir,
-        IReadOnlyList<string> jars,
-        StringBuilder summary,
-        List<string> problems)
-    {
-        var modsDir = Path.Combine(instanceDir, "mods");
-        try
-        {
-            Directory.CreateDirectory(modsDir);
-        }
-        catch (Exception ex)
-        {
-            problems.Add("创建 mods 目录失败：" + ex.Message);
-            return;
-        }
-
-        var imported = 0;
-        foreach (var jar in jars)
-        {
-            var target = Path.Combine(modsDir, Path.GetFileName(jar));
-            try
-            {
-                if (string.Equals(Path.GetFullPath(jar), Path.GetFullPath(target), StringComparison.OrdinalIgnoreCase))
-                {
-                    imported++; // 拖进来的文件已经在目标目录里
-                    continue;
-                }
-                File.Copy(jar, target, overwrite: true);
-                imported++;
-            }
-            catch (Exception ex)
-            {
-                problems.Add($"{Path.GetFileName(jar)} 复制失败：{ex.Message}");
-            }
-        }
-
-        if (imported == 0) return;
-
-        instance.ModCount = CountJars(modsDir);
-        store.Save();
-        summary.AppendLine($"已复制 {imported} 个模组到「{instance.Name}」的 mods 目录。");
-    }
-
-    private static int CountJars(string modsDir)
-    {
-        try
-        {
-            return Directory.EnumerateFiles(modsDir).Count(file => file.EndsWith(".jar", StringComparison.OrdinalIgnoreCase));
-        }
-        catch
-        {
-            return 0;
-        }
-    }
-
-    /// <summary>导入后刷新版本页（模组列表 / 数量）与活动版本信息。</summary>
-    private void RefreshAfterDrop()
-    {
-        if (_vm.CurrentView is InstancesView view) view.RefreshData();
-        _vm.RefreshActive();
-    }
-
-    /* ---------------- 拖拽提示层：拖入文件时淡入的“松开导入”卡片 ---------------- */
-
-    /// <summary>提示层蒙层的目标不透明度（与 XAML 里的 Opacity 保持一致）。</summary>
-    private const double DropOverlayDimOpacity = 0.72;
-
-    private bool _dropOverlayVisible;
-    private string _dropOverlayHint = "";
-    private string _dropOverlayTitle = "";
-
-    /// <summary>
-    /// 拖入内容时显示提示层：只在「显示 / 隐藏」切换时播动画，
-    /// 连续的 DragOver（拖拽过程中每移动一下都会触发）只更新文字，不重放动画。
-    /// <paramref name="loginServer"/> 非空表示这次拖拽是第三方账户登录（而不是导入文件）。
-    /// </summary>
-    private void ShowDropOverlay(string[] files, string? loginServer)
-    {
-        // 拖入的 .json / .txt 里解析出认证服务器时也是登录（调用方只在没有可导入文件时才传 loginServer），
-        // 之前还要求 files.Length == 0，导致拖 LittleSkin 的 JSON 文件时提示层错误显示成「松开导入」。
-        var isLogin = loginServer is not null;
-        var hint = isLogin ? BuildLoginHint(loginServer!) : BuildDropHint(ResolveDropInstance(), files);
-        var title = isLogin ? "松开登录" : "松开导入";
-        if (!string.Equals(hint, _dropOverlayHint, StringComparison.Ordinal))
-        {
-            _dropOverlayHint = hint;
-            DropOverlayText.Text = hint;
-        }
-        if (!string.Equals(title, _dropOverlayTitle, StringComparison.Ordinal))
-        {
-            _dropOverlayTitle = title;
-            DropOverlayTitle.Text = title;
-        }
-        DropOverlayTypes.Text = isLogin
-            ? "支持 authlib-injector 的 JSON / 文本 / 链接"
-            : "支持 .jar 模组、.mrpack / .zip 整合包";
-        if (_dropOverlayVisible) return;
-
-        _dropOverlayVisible = true;
-        DropOverlay.Visibility = Visibility.Visible;
-
-        if (!AppServices.Store.Settings.AnimationsEnabled)
-        {
-            ApplyDropOverlayState(shown: true);
-            return;
-        }
-
-        var duration = AnimationDuration();
-        var ease = new QuadraticEase { EasingMode = EasingMode.EaseOut };
-        DropOverlay.BeginAnimation(UIElement.OpacityProperty,
-            new DoubleAnimation(0, DropOverlayDimOpacity, duration) { EasingFunction = ease });
-        DropOverlayCard.BeginAnimation(UIElement.OpacityProperty,
-            new DoubleAnimation(0, 1, duration) { EasingFunction = ease });
-        DropOverlayScale.BeginAnimation(ScaleTransform.ScaleXProperty,
-            new DoubleAnimation(0.96, 1, duration) { EasingFunction = ease });
-        DropOverlayScale.BeginAnimation(ScaleTransform.ScaleYProperty,
-            new DoubleAnimation(0.96, 1, duration) { EasingFunction = ease });
-        // 箭头持续轻微上下浮动：明确提示「把文件拖到这里松手」，拖拽停留时不会显得像卡住。
-        var bounce = new DoubleAnimation(0, -7, TimeSpan.FromMilliseconds(620))
-        {
-            AutoReverse = true,
-            RepeatBehavior = RepeatBehavior.Forever,
-            EasingFunction = new SineEase { EasingMode = EasingMode.EaseInOut },
-        };
-        DropOverlayIconShift.BeginAnimation(TranslateTransform.YProperty, bounce);
-    }
-
-    /// <summary>拖拽离开窗口时淡出提示层；重复调用安全。</summary>
-    private void HideDropOverlay()
-    {
-        if (!_dropOverlayVisible) return;
-        _dropOverlayVisible = false;
-
-        if (!AppServices.Store.Settings.AnimationsEnabled)
-        {
-            ApplyDropOverlayState(shown: false);
-            return;
-        }
-
-        var duration = AnimationDuration();
-        var ease = new QuadraticEase { EasingMode = EasingMode.EaseOut };
-        var fade = new DoubleAnimation(DropOverlay.Opacity, 0, duration) { EasingFunction = ease };
-        fade.Completed += (_, _) =>
-        {
-            // 淡出途中又拖入文件时不要真的收起（那时动画已被重新接管）。
-            if (_dropOverlayVisible) return;
-            ApplyDropOverlayState(shown: false);
-        };
-        DropOverlay.BeginAnimation(UIElement.OpacityProperty, fade);
-        DropOverlayCard.BeginAnimation(UIElement.OpacityProperty,
-            new DoubleAnimation(DropOverlayCard.Opacity, 0, duration) { EasingFunction = ease });
-        DropOverlayScale.BeginAnimation(ScaleTransform.ScaleXProperty,
-            new DoubleAnimation(DropOverlayScale.ScaleX, 0.96, duration) { EasingFunction = ease });
-        DropOverlayScale.BeginAnimation(ScaleTransform.ScaleYProperty,
-            new DoubleAnimation(DropOverlayScale.ScaleY, 0.96, duration) { EasingFunction = ease });
-    }
-
-    /// <summary>把提示层直接切到显示 / 隐藏的最终状态（关闭动画、放下文件时用）。</summary>
-    private void ApplyDropOverlayState(bool shown)
-    {
-        // 先清掉动画，否则直接赋值会被动画的保持值盖住。
-        DropOverlay.BeginAnimation(UIElement.OpacityProperty, null);
-        DropOverlayCard.BeginAnimation(UIElement.OpacityProperty, null);
-        DropOverlayScale.BeginAnimation(ScaleTransform.ScaleXProperty, null);
-        DropOverlayScale.BeginAnimation(ScaleTransform.ScaleYProperty, null);
-        DropOverlayIconShift.BeginAnimation(TranslateTransform.YProperty, null);
-        DropOverlayIconShift.Y = 0;
-        DropOverlay.Opacity = shown ? DropOverlayDimOpacity : 0;
-        DropOverlayCard.Opacity = shown ? 1 : 0;
-        DropOverlayScale.ScaleX = shown ? 1 : 0.96;
-        DropOverlayScale.ScaleY = shown ? 1 : 0.96;
-        DropOverlay.Visibility = shown ? Visibility.Visible : Visibility.Collapsed;
-    }
-
-    /// <summary>提示层副标题：拖入的是第三方登录信息时说明「松开后会打开第三方登录」。</summary>
-    private static string BuildLoginHint(string server)
-    {
-        var host = Uri.TryCreate(server, UriKind.Absolute, out var uri) ? uri.Host : server;
-        return $"用 {host} 登录第三方账户，松开后自动填入认证服务器";
-    }
-
-    /// <summary>提示层副标题：按拖入的文件类型和目标版本说明「松开后会发生什么」。</summary>
-    private static string BuildDropHint(Instance? instance, IReadOnlyList<string> files)
-    {
-        if (instance is null) return "还没有可用版本，松开后会提示";
-
-        var jars = files.Count(file => HasExtension(file, ".jar"));
-        var packs = files.Count(file => HasExtension(file, ".mrpack") || HasExtension(file, ".zip"));
-        var target = $"「{instance.Name}」";
-        if (jars > 0 && packs > 0) return $"导入 {jars} 个模组、安装 {packs} 个整合包到{target}";
-        if (packs > 0) return $"安装整合包到{target}";
-        if (jars > 0) return $"导入 {jars} 个模组到{target}的 mods 目录";
-        return "仅支持 .jar 模组与 .mrpack 整合包";
-    }
-
-    /// <summary>提示层淡入淡出时长：跟随 设置 → 外观 的动画速度（快 120 / 正常 200 / 慢 320 毫秒）。</summary>
-    private static TimeSpan AnimationDuration() => TimeSpan.FromMilliseconds(
-        AppServices.Store.Settings.AnimationSpeed switch
-        {
-            "快" => 120,
-            "慢" => 320,
-            _ => 200,
-        });
-
-    /// <summary>页面切换动画时长：160–220 毫秒，跟随 设置 → 外观 的动画速度。</summary>
-    private static TimeSpan PageAnimationDuration() => TimeSpan.FromMilliseconds(
-        AppServices.Store.Settings.AnimationSpeed switch
-        {
-            "快" => 160,
-            "慢" => 220,
-            _ => 180,
-        });
-
-    /// <summary>模态层打开 / 关闭动画时长：120–200 毫秒，跟随 设置 → 外观 的动画速度。</summary>
-    private static TimeSpan ModalAnimationDuration() => TimeSpan.FromMilliseconds(
-        AppServices.Store.Settings.AnimationSpeed switch
-        {
-            "快" => 120,
-            "慢" => 200,
-            _ => 160,
-        });
-
-    /// <summary>窗口打开动画时长：180–320 毫秒（正常 260），跟随 设置 → 外观 的动画速度。</summary>
-    private static TimeSpan WindowOpenDuration() => TimeSpan.FromMilliseconds(
-        AppServices.Store.Settings.AnimationSpeed switch
-        {
-            "快" => 180,
-            "慢" => 320,
-            _ => 260,
-        });
-
-    /* ---------------- 全局进度卡片：左下角的启动 / 安装 / 修复进度 ---------------- */
-
-    private bool _globalProgressVisible;
-    private bool _bottomLeftCardVisible;
-    private long _appliedProgressVersion;
-
-    /// <summary>进度卡片收起时的下移距离（px）：与 MainWindow.xaml 里 GlobalProgressSlide 的初值保持一致。</summary>
-    private const double GlobalProgressHiddenOffset = 16;
-
-    /// <summary>全局进度事件可能在后台线程触发，这里统一切回 UI 线程再渲染。</summary>
-    private void OnGlobalProgressChanged(GlobalProgressState state)
-    {
-        if (Dispatcher.HasShutdownStarted || Dispatcher.HasShutdownFinished) return;
-        Dispatcher.BeginInvoke(new Action(() =>
-        {
-            ApplyGlobalProgress(state);
-            }));
-    }
-
-    /// <summary>把最新快照应用到左下角卡片：空闲时淡出收起，有任务或结束文案时淡入。</summary>
-    private void ApplyGlobalProgress(GlobalProgressState state)
-    {
-        // 并发的全局任务可能让事件乱序到达：丢弃比已应用快照更旧的快照。
-        if (state.Version < _appliedProgressVersion) return;
-        _appliedProgressVersion = state.Version;
-
-        if (state.IsIdle || string.IsNullOrWhiteSpace(state.Title))
-        {
-            HideGlobalProgressCard();
-            return;
-        }
-
-        GlobalProgressTitle.Text = state.Title;
-        var detail = (state.Detail ?? "").Trim();
-        GlobalProgressDetail.Text = detail;
-        GlobalProgressDetail.Visibility = detail.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
-
-        var percent = Math.Clamp(state.Percent, 0, 100);
-        // 进行中且百分比未知时用不确定进度条；结束状态由 Detail 文案说明，不再显示百分比。
-        GlobalProgressBar.IsIndeterminate = state.Active && state.Percent <= 0;
-        GlobalProgressBar.Value = percent;
-        GlobalProgressPercent.Text = state.Percent <= 0 ? "进行中" : $"{percent:0}%";
-        GlobalProgressPercent.Visibility = state.Active ? Visibility.Visible : Visibility.Collapsed;
-
-        ShowGlobalProgressCard();
-    }
-
-    /// <summary>显示卡片；开启界面动画时淡入 + 轻微上移，否则直接显示。</summary>
-    private void ShowGlobalProgressCard()
-    {
-        _globalProgressVisible = true;
-        GlobalProgressContent.Visibility = Visibility.Visible;
-        UpdateBottomLeftDivider();
-        ShowBottomLeftCard();
-    }
-
-    /// <summary>显示左下角合并卡片（运行中版本 + 进度共用）；开启界面动画时淡入 + 轻微上移。</summary>
-    private void ShowBottomLeftCard()
-    {
-        if (_bottomLeftCardVisible) return;
-        _bottomLeftCardVisible = true;
-        GlobalProgressCard.Visibility = Visibility.Visible;
-        if (!AppServices.Store.Settings.AnimationsEnabled)
-        {
-            ApplyBottomLeftCardState(shown: true);
-            return;
-        }
-
-        var duration = AnimationDuration();
-        var ease = new QuadraticEase { EasingMode = EasingMode.EaseOut };
-        // 从当前值开始（淡出途中又来了新任务）：直接跳到 0 会闪一下；旧动画由 BeginAnimation 覆盖。
-        GlobalProgressCard.BeginAnimation(UIElement.OpacityProperty,
-            new DoubleAnimation(GlobalProgressCard.Opacity, 1, duration) { EasingFunction = ease });
-        GlobalProgressSlide.BeginAnimation(TranslateTransform.YProperty,
-            new DoubleAnimation(GlobalProgressSlide.Y, 0, duration) { EasingFunction = ease });
-    }
-
-    /// <summary>收起卡片（任务结束且没有别的任务时）。重复调用安全。</summary>
-    private void HideGlobalProgressCard()
-    {
-        _globalProgressVisible = false;
-        GlobalProgressContent.Visibility = Visibility.Collapsed;
-        UpdateBottomLeftDivider();
-        if (!_runningGamesVisible) HideBottomLeftCard();
-    }
-
-    /// <summary>收起左下角合并卡片（进度和运行中版本都不再需要时）。</summary>
-    private void HideBottomLeftCard()
-    {
-        if (!_bottomLeftCardVisible) return;
-        _bottomLeftCardVisible = false;
-        if (!AppServices.Store.Settings.AnimationsEnabled)
-        {
-            ApplyBottomLeftCardState(shown: false);
-            return;
-        }
-
-        var duration = AnimationDuration();
-        var ease = new QuadraticEase { EasingMode = EasingMode.EaseOut };
-        var fade = new DoubleAnimation(GlobalProgressCard.Opacity, 0, duration) { EasingFunction = ease };
-        fade.Completed += (_, _) =>
-        {
-            // 淡出途中又开始了新任务 / 出现运行中版本：不要真的收起。
-            if (_bottomLeftCardVisible || _globalProgressVisible || _runningGamesVisible) return;
-            ApplyBottomLeftCardState(shown: false);
-        };
-        GlobalProgressCard.BeginAnimation(UIElement.OpacityProperty, fade);
-        GlobalProgressSlide.BeginAnimation(TranslateTransform.YProperty,
-            new DoubleAnimation(GlobalProgressSlide.Y, GlobalProgressHiddenOffset, duration) { EasingFunction = ease });
-    }
-
-    /// <summary>把合并卡片直接切到显示 / 隐藏的最终状态：先清动画再赋值，避免被动画保持值盖住。</summary>
-    private void ApplyBottomLeftCardState(bool shown)
-    {
-        GlobalProgressCard.BeginAnimation(UIElement.OpacityProperty, null);
-        GlobalProgressSlide.BeginAnimation(TranslateTransform.YProperty, null);
-        GlobalProgressCard.Opacity = shown ? 1 : 0;
-        GlobalProgressSlide.Y = shown ? 0 : GlobalProgressHiddenOffset;
-        GlobalProgressCard.Visibility = shown ? Visibility.Visible : Visibility.Collapsed;
-    }
-
-    /// <summary>同时有运行中版本和进度时显示分隔线，把两种信息排在同一张卡里。</summary>
-    private void UpdateBottomLeftDivider()
-    {
-        if (RunningGamesDivider is null) return;
-        RunningGamesDivider.Visibility = _globalProgressVisible && _runningGamesVisible
-            ? Visibility.Visible
-            : Visibility.Collapsed;
-    }
-
-    /* ---------------- Toast：非阻塞结果提示，几秒后自动消失 ---------------- */
-
-    /// <summary>Toast 停留时长（毫秒）。</summary>
-    private const int ToastDurationMilliseconds = 3200;
-
-    private DispatcherTimer? _toastTimer;
-    private bool _toastVisible;
-    private int _toastGeneration;
-
-    /// <summary>
-    /// 在右下角弹出一条自动消失的 toast；没有主窗口时静默忽略。
-    /// 可从任意线程调用（内部会切回 UI 线程）。
-    /// </summary>
-    public static void ShowToast(string message) => ShowToast(message, warning: false);
-
-    /// <summary>同上；warning=true 时图标用警示色，用于「完成但有问题」的结果。</summary>
-    public static void ShowToast(string message, bool warning)
-    {
-        if (Application.Current?.MainWindow is MainWindow window) window.ShowToastInternal(message, warning);
-    }
-
-    private void ShowToastInternal(string message, bool warning)
-    {
-        if (string.IsNullOrWhiteSpace(message)) return;
-        if (!Dispatcher.CheckAccess())
-        {
-            Dispatcher.BeginInvoke(new Action(() => ShowToastInternal(message, warning)));
-            return;
-        }
-
-        ToastText.Text = message.Trim();
-        ToastIcon.Text = warning ? "⚠" : "✔";
-        ToastIcon.SetResourceReference(TextBlock.ForegroundProperty, warning ? "RedBrush" : "GreenBrush");
-
-        var wasVisible = _toastVisible;
-        _toastVisible = true;
-        _toastGeneration++;
-        ToastCard.Visibility = Visibility.Visible;
-
-        if (!AppServices.Store.Settings.AnimationsEnabled)
-        {
-            ApplyToastState(shown: true);
-        }
-        else if (!wasVisible)
-        {
-            var duration = AnimationDuration();
-            var ease = new QuadraticEase { EasingMode = EasingMode.EaseOut };
-            // 从当前值开始：上一条 toast 的淡出动画还没播完时直接跳到 0 会闪一下；
-            // 连续 toast（wasVisible 分支）只替换文字并重新计时，不重放动画，因此不会叠加残留。
-            ToastCard.BeginAnimation(UIElement.OpacityProperty,
-                new DoubleAnimation(ToastCard.Opacity, 1, duration) { EasingFunction = ease });
-            ToastSlide.BeginAnimation(TranslateTransform.YProperty,
-                new DoubleAnimation(ToastSlide.Y, 0, duration) { EasingFunction = ease });
-        }
-
-        // 多条 toast 时直接替换文字并重新计时，不排队。
-        if (_toastTimer is null)
-        {
-            _toastTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(ToastDurationMilliseconds) };
-            _toastTimer.Tick += (_, _) => HideToast();
-        }
-        _toastTimer.Stop();
-        _toastTimer.Start();
-    }
-
-    /// <summary>淡出并收起 toast；期间来了新 toast 会取消收起（generation 校验）。</summary>
-    private void HideToast()
-    {
-        _toastTimer?.Stop();
-        if (!_toastVisible) return;
-        _toastVisible = false;
-
-        if (!AppServices.Store.Settings.AnimationsEnabled)
-        {
-            ApplyToastState(shown: false);
-            return;
-        }
-
-        var generation = ++_toastGeneration;
-        var duration = AnimationDuration();
-        var ease = new QuadraticEase { EasingMode = EasingMode.EaseIn };
-        var fade = new DoubleAnimation(ToastCard.Opacity, 0, duration) { EasingFunction = ease };
-        fade.Completed += (_, _) =>
-        {
-            if (_toastVisible || generation != _toastGeneration) return;
-            ApplyToastState(shown: false);
-        };
-        ToastCard.BeginAnimation(UIElement.OpacityProperty, fade);
-        ToastSlide.BeginAnimation(TranslateTransform.YProperty,
-            new DoubleAnimation(ToastSlide.Y, 6, duration) { EasingFunction = ease });
-    }
-
-    /// <summary>把 toast 直接切到显示 / 隐藏的最终状态（关闭动画或动画结束时用）。</summary>
-    private void ApplyToastState(bool shown)
-    {
-        ToastCard.BeginAnimation(UIElement.OpacityProperty, null);
-        ToastSlide.BeginAnimation(TranslateTransform.YProperty, null);
-        ToastCard.Opacity = shown ? 1 : 0;
-        ToastSlide.Y = shown ? 0 : 10;
-        ToastCard.Visibility = shown ? Visibility.Visible : Visibility.Collapsed;
-    }
-
-    /* ---------------- 应用内模态层（LCML 风格）：账户选择 / 登录 / 启动失败报告 ---------------- */
-
-    /// <summary>卡片收起时的缩放值（打开时从该值放大到 1）。</summary>
-    private const double ModalCardHiddenScale = 0.97;
-
-    /// <summary>模态内容层收起时的缩放值（打开时从该值放大到 1）。</summary>
-    private const double ModalContentHiddenScale = 0.97;
-
-    private bool _modalOpen;
-    private bool _modalBackdropClosable = true;
-    private int _modalGeneration;
-
-    /// <summary>模态层关闭时触发（Esc / 点遮罩 / 关闭按钮 / 内容主动关闭都会触发）。</summary>
-    public event EventHandler? ModalClosed;
-
-    /// <summary>最近一次关闭模态层时携带的结果；<see cref="ShowModalAsync"/> 以它作为返回值。</summary>
-    public object? ModalResult { get; private set; }
-
-    public bool IsModalOpen => _modalOpen;
-
-    /// <summary>点击遮罩空白处是否关闭模态层（默认 true）；需要强制用户选择的场景可设 false。</summary>
-    public bool ModalBackdropClosable
-    {
-        get => _modalBackdropClosable;
-        set => _modalBackdropClosable = value;
-    }
-
-    /// <summary>
-    /// 在主窗口内显示一个 UserControl 模态卡片（不新开窗口）。
-    /// 返回 false 表示无法显示（内容为空 / 窗口未初始化）；已有模态时先收起旧的再显示新的。
-    /// </summary>
-    public bool ShowModal(UserControl content, string? title = null)
-    {
-        if (content is null) return false;
-        if (!Dispatcher.CheckAccess())
-        {
-            var shown = false;
-            Dispatcher.Invoke(new Action(() => shown = ShowModal(content, title)));
-            return shown;
-        }
-        if (ModalOverlay is null) return false;
-
-        // 同一时间只有一个模态：替换内容前先立即收起旧的（旧内容会收到 Unloaded，自行取消后台任务），
-        // 并通知旧模态的等待方，避免它们的 await 永远不结束。
-        // 记住「是否已经打开」：已打开时只让新内容淡入，不要再让整层 dim / 卡片从 0 重播（会闪白一下）。
-        var replacing = _modalOpen;
-        if (replacing)
-        {
-            _modalOpen = false;
-            ModalResult = null;
-            ContentHost.ClearValue(UIElement.EffectProperty);
-            FinishModalClose(++_modalGeneration);
-        }
-
-        _modalOpen = true;
-        ModalResult = null;
-        ++_modalGeneration; // 让仍在淡出的旧关闭动画失效
-        UpdateModalCardMaxHeight();
-
-        ModalTitle.Text = title ?? "";
-        ModalTitle.Visibility = string.IsNullOrWhiteSpace(title) ? Visibility.Collapsed : Visibility.Visible;
-        ModalContentHost.Content = content;
-        ModalOverlay.Visibility = Visibility.Visible;
-        // 清掉页面里原来的键盘焦点：否则按空格 / 回车会误触遮罩下面的按钮（例如再次启动）。
-        Keyboard.ClearFocus();
-
-        if (!AppServices.Store.Settings.AnimationsEnabled)
-        {
-            ApplyModalOpenState();
-            return true;
-        }
-
-        // 背景虚化：只模糊页面内容区（标题栏 / 导航保持清晰），关闭时清除。
-        ContentHost.Effect = new BlurEffect { Radius = 12, KernelType = KernelType.Gaussian };
-        var duration = ModalAnimationDuration();
-        var ease = new QuadraticEase { EasingMode = EasingMode.EaseOut };
-        if (replacing)
-        {
-            // 已打开时替换内容：遮罩 / 卡片保持当前状态（不重播从 0 开始），只让新内容淡入。
-            ModalOverlay.BeginAnimation(UIElement.OpacityProperty, null);
-            ModalOverlay.Opacity = 1;
-            ModalCardScale.BeginAnimation(ScaleTransform.ScaleXProperty, null);
-            ModalCardScale.BeginAnimation(ScaleTransform.ScaleYProperty, null);
-            ModalCardScale.ScaleX = 1;
-            ModalCardScale.ScaleY = 1;
-        }
-        else
-        {
-            // 从当前值开始（快速开关时遮罩可能还在淡出途中），避免亮度闪一下。
-            var overlayFrom = ModalOverlay.Visibility == Visibility.Visible ? Math.Clamp(ModalOverlay.Opacity, 0, 1) : 0;
-            ModalOverlay.BeginAnimation(UIElement.OpacityProperty,
-                new DoubleAnimation(overlayFrom, 1, duration) { EasingFunction = ease });
-            ModalCardScale.BeginAnimation(ScaleTransform.ScaleXProperty,
-                new DoubleAnimation(ModalCardScale.ScaleX, 1, duration) { EasingFunction = ease });
-            ModalCardScale.BeginAnimation(ScaleTransform.ScaleYProperty,
-                new DoubleAnimation(ModalCardScale.ScaleY, 1, duration) { EasingFunction = ease });
-        }
-        AnimateModalContentIn(duration, ease);
-        return true;
-    }
-
-    /// <summary>模态内容层的入场动画：opacity 0→1、scale 0.97→1。</summary>
-    private void AnimateModalContentIn(TimeSpan duration, IEasingFunction ease)
-    {
-        // 先清掉可能还在跑的关闭动画，再从 0 / 0.97 重新淡入，内容替换时不会闪白。
-        ModalContentHost.BeginAnimation(UIElement.OpacityProperty, null);
-        ModalContentScale.BeginAnimation(ScaleTransform.ScaleXProperty, null);
-        ModalContentScale.BeginAnimation(ScaleTransform.ScaleYProperty, null);
-        ModalContentHost.BeginAnimation(UIElement.OpacityProperty,
-            new DoubleAnimation(0, 1, duration) { EasingFunction = ease });
-        ModalContentScale.BeginAnimation(ScaleTransform.ScaleXProperty,
-            new DoubleAnimation(ModalContentHiddenScale, 1, duration) { EasingFunction = ease });
-        ModalContentScale.BeginAnimation(ScaleTransform.ScaleYProperty,
-            new DoubleAnimation(ModalContentHiddenScale, 1, duration) { EasingFunction = ease });
-    }
-
-    /// <summary>把模态层直接切到打开状态（关闭动画 / 重新打开时用）：先清动画再赋值，避免被动画保持值盖住。</summary>
-    private void ApplyModalOpenState()
-    {
-        ContentHost.ClearValue(UIElement.EffectProperty);
-        ModalOverlay.BeginAnimation(UIElement.OpacityProperty, null);
-        ModalCardScale.BeginAnimation(ScaleTransform.ScaleXProperty, null);
-        ModalCardScale.BeginAnimation(ScaleTransform.ScaleYProperty, null);
-        ModalContentHost.BeginAnimation(UIElement.OpacityProperty, null);
-        ModalContentScale.BeginAnimation(ScaleTransform.ScaleXProperty, null);
-        ModalContentScale.BeginAnimation(ScaleTransform.ScaleYProperty, null);
-        ModalOverlay.Opacity = 1;
-        ModalCardScale.ScaleX = 1;
-        ModalCardScale.ScaleY = 1;
-        ModalContentHost.Opacity = 1;
-        ModalContentScale.ScaleX = 1;
-        ModalContentScale.ScaleY = 1;
-        ModalOverlay.Visibility = Visibility.Visible;
-    }
-
-    /// <summary>模态卡片最大高度跟随窗口：小窗口下留边距，内容由卡片内的 ScrollViewer 滚动。</summary>
-    private void UpdateModalCardMaxHeight()
-    {
-        if (ModalCard is null) return;
-        var height = ActualHeight > 0 ? ActualHeight : SystemParameters.WorkArea.Height;
-        ModalCard.MaxHeight = Math.Max(320, height - 90);
-    }
-
-    public void CloseModal() => CloseModal(null);
-
-    /// <summary>关闭模态层并把结果交给 <see cref="ShowModalAsync"/> 的等待方（不传结果时用 <see cref="CloseModal()"/>）。</summary>
-    public void CloseModal(object? result)
-    {
-        if (!Dispatcher.CheckAccess())
-        {
-            Dispatcher.BeginInvoke(new Action(() => CloseModal(result)));
-            return;
-        }
-        if (!_modalOpen) return;
-        _modalOpen = false;
-        ModalResult = result;
-        // 卡片淡出期间立即恢复内容清晰，避免窗口看起来「一直模糊」。
-        ContentHost.ClearValue(UIElement.EffectProperty);
-
-        var generation = ++_modalGeneration;
-        if (!AppServices.Store.Settings.AnimationsEnabled)
-        {
-            FinishModalClose(generation);
-            return;
-        }
-        var duration = ModalAnimationDuration();
-        var ease = new QuadraticEase { EasingMode = EasingMode.EaseIn };
-        // 以遮罩淡出作为收尾时钟；卡片与内容层同时反向（缩放回 0.97 / 淡出），结束后再整体隐藏。
-        var fade = new DoubleAnimation(ModalOverlay.Opacity, 0, duration) { EasingFunction = ease };
-        fade.Completed += (_, _) => FinishModalClose(generation);
-        ModalOverlay.BeginAnimation(UIElement.OpacityProperty, fade);
-        ModalCardScale.BeginAnimation(ScaleTransform.ScaleXProperty,
-            new DoubleAnimation(ModalCardScale.ScaleX, ModalCardHiddenScale, duration) { EasingFunction = ease });
-        ModalCardScale.BeginAnimation(ScaleTransform.ScaleYProperty,
-            new DoubleAnimation(ModalCardScale.ScaleY, ModalCardHiddenScale, duration) { EasingFunction = ease });
-        ModalContentHost.BeginAnimation(UIElement.OpacityProperty,
-            new DoubleAnimation(ModalContentHost.Opacity, 0, duration) { EasingFunction = ease });
-        ModalContentScale.BeginAnimation(ScaleTransform.ScaleXProperty,
-            new DoubleAnimation(ModalContentScale.ScaleX, ModalContentHiddenScale, duration) { EasingFunction = ease });
-        ModalContentScale.BeginAnimation(ScaleTransform.ScaleYProperty,
-            new DoubleAnimation(ModalContentScale.ScaleY, ModalContentHiddenScale, duration) { EasingFunction = ease });
-    }
-
-    /// <summary>把模态层切回收起状态并通知等待方；期间又打开了新模态（generation 变化）时放弃。</summary>
-    private void FinishModalClose(int generation)
-    {
-        if (generation != _modalGeneration) return;
-        ModalOverlay.BeginAnimation(UIElement.OpacityProperty, null);
-        ModalCardScale.BeginAnimation(ScaleTransform.ScaleXProperty, null);
-        ModalCardScale.BeginAnimation(ScaleTransform.ScaleYProperty, null);
-        ModalContentHost.BeginAnimation(UIElement.OpacityProperty, null);
-        ModalContentScale.BeginAnimation(ScaleTransform.ScaleXProperty, null);
-        ModalContentScale.BeginAnimation(ScaleTransform.ScaleYProperty, null);
-        ModalOverlay.Opacity = 0;
-        ModalOverlay.Visibility = Visibility.Collapsed;
-        ModalCardScale.ScaleX = ModalCardHiddenScale;
-        ModalCardScale.ScaleY = ModalCardHiddenScale;
-        ModalContentHost.Opacity = 0;
-        ModalContentScale.ScaleX = ModalContentHiddenScale;
-        ModalContentScale.ScaleY = ModalContentHiddenScale;
-        ModalContentHost.Content = null;
-        ModalTitle.Text = "";
-        ModalTitle.Visibility = Visibility.Collapsed;
-        ModalClosed?.Invoke(this, EventArgs.Empty);
-    }
-
-    /// <summary>主窗口关闭时同步收掉模态层：等待模态结果的调用方必须拿到结果，否则会一直挂起。</summary>
-    private void ForceCloseModalOnWindowClosed()
-    {
-        if (!_modalOpen) return;
-        _modalOpen = false;
-        ModalResult = null;
-        ContentHost.ClearValue(UIElement.EffectProperty);
-        FinishModalClose(++_modalGeneration);
-    }
-
-    /// <summary>点击遮罩空白处关闭；点在卡片内部（事件冒泡到这里）不关闭。Esc 由窗口级 PreviewKeyDown 处理。</summary>
-    private void ModalOverlay_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
-    {
-        if (!_modalOpen) return;
-        if (!ReferenceEquals(e.OriginalSource, ModalOverlay)) return;
-        if (!_modalBackdropClosable) return;
-        e.Handled = true;
-        CloseModal();
-    }
-
-    private void ModalClose_Click(object sender, RoutedEventArgs e) => CloseModal();
-
-    private void Window_PreviewKeyDown(object sender, KeyEventArgs e)
-    {
-        if (_paletteOpen)
-        {
-            if (e.Key == Key.Escape)
-            {
-                e.Handled = true;
-                CloseCommandPalette();
-                return;
-            }
-            if (e.Key is Key.Down or Key.Up)
-            {
-                var delta = e.Key == Key.Down ? 1 : -1;
-                var count = CommandPaletteList.Items.Count;
-                if (count > 0)
-                {
-                    CommandPaletteList.SelectedIndex = (CommandPaletteList.SelectedIndex + delta + count) % count;
-                    CommandPaletteList.ScrollIntoView(CommandPaletteList.SelectedItem);
-                }
-                e.Handled = true;
-                return;
-            }
-            if (e.Key == Key.Enter)
-            {
-                e.Handled = true;
-                RunCommandPaletteSelection();
-                return;
-            }
-        }
-
-        if (e.Key == Key.K && Keyboard.Modifiers == ModifierKeys.Control)
-        {
-            e.Handled = true;
-            if (_paletteOpen) CloseCommandPalette();
-            else if (!_modalOpen) OpenCommandPalette();
-            return;
-        }
-
-        if (_modalOpen && e.Key == Key.Escape)
-        {
-            e.Handled = true;
-            CloseModal();
-            return;
-        }
-
-        if (e.Key == Key.F5 && Keyboard.Modifiers == ModifierKeys.None)
-        {
-            e.Handled = true;
-            _vm.RefreshCurrentPage();
-            return;
-        }
-
-        // Ctrl+1..8 快速切换侧栏导航（与 PCL2 / HMCL 的习惯一致）。
-        if (Keyboard.Modifiers == ModifierKeys.Control)
-        {
-            var index = e.Key switch
-            {
-                >= Key.D1 and <= Key.D8 => (int)e.Key - (int)Key.D1,
-                >= Key.NumPad1 and <= Key.NumPad8 => (int)e.Key - (int)Key.NumPad1,
-                _ => -1,
-            };
-            if (index >= 0 && index < _vm.NavItems.Count)
-            {
-                e.Handled = true;
-                _vm.Navigate(_vm.NavItems[index]);
-            }
-        }
-    }
-
-    /// <summary>
-    /// 显示模态层并等待关闭：结果由 <see cref="CloseModal(object?)"/> 传入；
-    /// 用户按 Esc / 点遮罩 / 点关闭时结果为 null。
-    /// </summary>
-    public Task<object?> ShowModalAsync(UserControl content, string? title = null)
-    {
-        // 先显示、再订阅：ShowModal 在替换旧模态时会触发一次 ModalClosed，不能让它把新模态当成已关闭。
-        if (!ShowModal(content, title)) return Task.FromResult<object?>(null);
-
-        var completion = new TaskCompletionSource<object?>(TaskCreationOptions.RunContinuationsAsynchronously);
-        void Handler(object? sender, EventArgs e)
-        {
-            ModalClosed -= Handler;
-            completion.TrySetResult(ModalResult);
-        }
-        ModalClosed += Handler;
-        return completion.Task;
-    }
-
     private void TopNav_Click(object sender, RoutedEventArgs e)
     {
         if (sender is FrameworkElement { Tag: NavEntry entry })
@@ -2248,9 +1144,19 @@ public partial class MainWindow : Window
 
     private void SidebarAccount_Click(object sender, RoutedEventArgs e) => _vm.OpenAccounts();
 
+    /// <summary>账户被页面内弹窗新增 / 切换后，刷新侧栏账户卡（名称、类型、头像）。</summary>
+    public void RefreshShellAccount() => _vm.RefreshActive();
+
     private void TitleBar_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
     {
-                if (e.ButtonState == MouseButtonState.Pressed)
+        if (e.ClickCount == 2)
+        {
+            ToggleMaximize();
+            return;
+        }
+        // 最大化时标题栏拖动交给系统处理会丢失还原逻辑：保持不拖动，双击或按钮还原。
+        if (WindowState == WindowState.Maximized) return;
+        if (e.ButtonState == MouseButtonState.Pressed)
         {
             try
             {
@@ -2265,101 +1171,15 @@ public partial class MainWindow : Window
 
     private void Minimize_Click(object sender, RoutedEventArgs e) => WindowState = WindowState.Minimized;
 
+    private void Maximize_Click(object sender, RoutedEventArgs e) => ToggleMaximize();
+
+    private void ToggleMaximize()
+    {
+        WindowState = WindowState == WindowState.Maximized ? WindowState.Normal : WindowState.Maximized;
+    }
+
     private void Close_Click(object sender, RoutedEventArgs e) => Close();
 
-
-    // ---------- 命令面板（Ctrl+K） ----------
-    private void InitializeCommandPalette()
-    {
-        CommandPaletteList.ItemsSource = _paletteResults;
-        AddPaletteItem("主页", "Home", () => NavigateTo("home"));
-        AddPaletteItem("游戏版本", "全部版本", () => NavigateTo("instances"));
-        AddPaletteItem("下载", "版本 / 模组 / 整合包", () => NavigateTo("download"));
-        AddPaletteItem("账户", "账户与皮肤", () => NavigateTo("accounts"));
-        AddPaletteItem("联机", "服务器与隧道", () => NavigateTo("join"));
-        AddPaletteItem("单人存档", "游戏 → 单人存档", () => NavigateTo("saves"));
-        AddPaletteItem("服务器列表", "游戏 → 服务器", () => NavigateTo("servers"));
-        AddPaletteItem("下载任务", "进行中 / 已结束", () => NavigateTo("download-tasks"));
-        AddPaletteItem("设置 · 启动", "内存 / Java / 启动行为", () => _vm.OpenSettingsSection("launch"));
-        AddPaletteItem("设置 · 游戏配置", "options.txt / 按键", () => _vm.OpenSettingsSection("config"));
-        AddPaletteItem("设置 · 外观", "主题 / 背景 / 动效", () => _vm.OpenSettingsSection("appearance"));
-        AddPaletteItem("设置 · 数据", "游戏目录 / 备份 / 日志", () => _vm.OpenSettingsSection("data"));
-        AddPaletteItem("设置 · 帮助", "指南 / 账户 / 联机入口", () => _vm.OpenSettingsSection("help"));
-        AddPaletteItem("设置 · 关于", "版本与统计", () => _vm.OpenSettingsSection("about"));
-        AddPaletteItem("刷新当前页面", "F5", () => _vm.RefreshCurrentPage());
-        AddPaletteItem("新建 / 导入版本", "打开版本页", () => NavigateTo("instances"));
-        RefreshCommandPalette("");
-    }
-
-    private void AddPaletteItem(string label, string hint, Action action)
-        => _paletteItems.Add(new CommandPaletteItem { Label = label, Hint = hint, Invoke = action });
-
-    private void RefreshCommandPalette(string query)
-    {
-        var keyword = (query ?? "").Trim();
-        _paletteResults.Clear();
-        foreach (var item in _paletteItems)
-        {
-            if (keyword.Length == 0
-                || item.Label.Contains(keyword, StringComparison.OrdinalIgnoreCase)
-                || item.Hint.Contains(keyword, StringComparison.OrdinalIgnoreCase))
-            {
-                _paletteResults.Add(item);
-                if (_paletteResults.Count >= 12) break;
-            }
-        }
-        if (CommandPaletteList.SelectedIndex < 0 && _paletteResults.Count > 0)
-        {
-            CommandPaletteList.SelectedIndex = 0;
-        }
-        if (CommandPalettePlaceholder is not null)
-        {
-            CommandPalettePlaceholder.Visibility = keyword.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
-        }
-    }
-
-    private void OpenCommandPalette()
-    {
-        _paletteOpen = true;
-        CommandPaletteOverlay.Visibility = Visibility.Visible;
-        CommandPaletteSearch.Text = "";
-        RefreshCommandPalette("");
-        CommandPaletteSearch.Focus();
-        Keyboard.Focus(CommandPaletteSearch);
-    }
-
-    private void CloseCommandPalette()
-    {
-        _paletteOpen = false;
-        CommandPaletteOverlay.Visibility = Visibility.Collapsed;
-        CommandPaletteSearch.Text = "";
-    }
-
-    private void RunCommandPaletteSelection()
-    {
-        if (CommandPaletteList.SelectedItem is not CommandPaletteItem item) return;
-        CloseCommandPalette();
-        try { item.Invoke(); }
-        catch (Exception ex) { AppServices.Log("命令面板操作失败：" + ex); }
-    }
-
-    private void CommandPalette_Click(object sender, RoutedEventArgs e)
-    {
-        if (_paletteOpen) CloseCommandPalette();
-        else OpenCommandPalette();
-    }
-
-    private void CommandPaletteSearch_TextChanged(object sender, TextChangedEventArgs e)
-        => RefreshCommandPalette(CommandPaletteSearch.Text);
-
-    private void CommandPaletteOverlay_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
-        => CloseCommandPalette();
-
-    private void CommandPaletteCard_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
-        => e.Handled = true;
-
-    private void CommandPaletteList_MouseDoubleClick(object sender, MouseButtonEventArgs e)
-        => RunCommandPaletteSelection();
 
     protected override void OnClosing(System.ComponentModel.CancelEventArgs e)
     {

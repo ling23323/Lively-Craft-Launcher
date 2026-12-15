@@ -2,6 +2,100 @@
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              Background="Transparent">
+    <UserControl.Resources>
+        <!-- 存档行卡片：悬停时描边提亮，整行可读性更强 -->
+        <Style x:Key="SaveRowCard" TargetType="Border" BasedOn="{StaticResource CardTight}">
+            <Setter Property="Margin" Value="0,0,0,8" />
+            <Style.Triggers>
+                <Trigger Property="IsMouseOver" Value="True">
+                    <Setter Property="BorderBrush" Value="{DynamicResource LineStrongBrush}" />
+                </Trigger>
+            </Style.Triggers>
+        </Style>
+        <!-- 存档 / 截图行尾操作：比默认按钮更紧凑，避免长按钮串抢过标题 -->
+        <Style x:Key="SaveRowAction" TargetType="Button" BasedOn="{StaticResource GhostButton}">
+            <Setter Property="Height" Value="28" />
+            <Setter Property="Padding" Value="8,0" />
+            <Setter Property="FontSize" Value="11.5" />
+            <Setter Property="Margin" Value="4,0,0,0" />
+        </Style>
+        <Style x:Key="SaveRowPrimary" TargetType="Button" BasedOn="{StaticResource SecondaryButton}">
+            <Setter Property="Height" Value="30" />
+            <Setter Property="Padding" Value="12,0" />
+            <Setter Property="FontSize" Value="12" />
+            <Setter Property="Margin" Value="4,0,0,0" />
+        </Style>
+        <!-- 截图卡片：悬停描边 + 手型 -->
+        <Style x:Key="ScreenshotCard" TargetType="Border" BasedOn="{StaticResource CardTight}">
+            <Setter Property="Width" Value="196" />
+            <Setter Property="Padding" Value="8" />
+            <Setter Property="Margin" Value="0,0,12,12" />
+            <Setter Property="CornerRadius" Value="14" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Style.Triggers>
+                <Trigger Property="IsMouseOver" Value="True">
+                    <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
+                </Trigger>
+            </Style.Triggers>
+        </Style>
+        <!-- 空态卡片 -->
+        <Style x:Key="EmptyStateCard" TargetType="Border">
+            <Setter Property="CornerRadius" Value="14" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="BorderBrush" Value="{DynamicResource LineBrush}" />
+            <Setter Property="Background" Value="{DynamicResource SurfaceAltBrush}" />
+            <Setter Property="SnapsToDevicePixels" Value="True" />
+        </Style>
+        <Style x:Key="EmptyStateIconTile" TargetType="Border">
+            <Setter Property="Width" Value="46" />
+            <Setter Property="Height" Value="46" />
+            <Setter Property="CornerRadius" Value="14" />
+            <Setter Property="Background" Value="{DynamicResource GlassBrush}" />
+        </Style>
+        <Style x:Key="EmptyStateIconGlyph" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="18" />
+            <Setter Property="Foreground" Value="{DynamicResource FaintBrush}" />
+            <Setter Property="HorizontalAlignment" Value="Center" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+        </Style>
+        <Style x:Key="SectionIconTile" TargetType="Border">
+            <Setter Property="Width" Value="36" />
+            <Setter Property="Height" Value="36" />
+            <Setter Property="CornerRadius" Value="11" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+        </Style>
+
+        <!-- 多开方案行：每行是一张轻量小卡片，由代码动态生成（见 GamesView.xaml.cs） -->
+        <Style x:Key="MultiRowCard" TargetType="Border">
+            <Setter Property="Background" Value="{DynamicResource SurfaceAltBrush}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource LineBrush}" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="CornerRadius" Value="12" />
+            <Setter Property="Padding" Value="10,8" />
+            <Setter Property="Margin" Value="0,0,0,8" />
+            <Setter Property="SnapsToDevicePixels" Value="True" />
+        </Style>
+        <Style x:Key="MultiRowIndex" TargetType="Border">
+            <Setter Property="Width" Value="24" />
+            <Setter Property="Height" Value="24" />
+            <Setter Property="CornerRadius" Value="12" />
+            <Setter Property="Background" Value="{DynamicResource AccentSoftBrush}" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+        </Style>
+        <Style x:Key="MultiRowIndexText" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="11" />
+            <Setter Property="FontWeight" Value="Bold" />
+            <Setter Property="Foreground" Value="{DynamicResource AccentTextBrush}" />
+            <Setter Property="HorizontalAlignment" Value="Center" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+        </Style>
+        <Style x:Key="MultiRowLabel" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="11.5" />
+            <Setter Property="Foreground" Value="{DynamicResource MutedBrush}" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+        </Style>
+    </UserControl.Resources>
+
     <Grid Margin="28,24,28,24">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
@@ -22,10 +116,31 @@
             <Border Style="{StaticResource Card}" Padding="18">
                 <DockPanel>
                     <Grid DockPanel.Dock="Top">
-                        <TextBlock Text="单人存档" Style="{StaticResource H2Text}" VerticalAlignment="Center" />
-                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
-                            <TextBlock x:Name="SavesSummary" Style="{StaticResource CaptionText}" VerticalAlignment="Center"
-                                       Margin="0,0,12,0" />
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                        </Grid.RowDefinitions>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <Border Style="{StaticResource SectionIconTile}" Background="{DynamicResource GreenSoftBrush}">
+                            <TextBlock Text="▤" FontSize="15" FontWeight="Bold" Foreground="{DynamicResource GreenBrush}"
+                                       HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        </Border>
+                        <StackPanel Grid.Column="1" Margin="10,0,12,0" VerticalAlignment="Center">
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock Text="单人存档" Style="{StaticResource H2Text}" VerticalAlignment="Center" />
+                                <Border Style="{StaticResource Badge}" Margin="8,0,0,0">
+                                    <TextBlock x:Name="SavesSummary" TextTrimming="CharacterEllipsis" MaxWidth="360"
+                                               ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}" />
+                                </Border>
+                            </StackPanel>
+                            <TextBlock Text="按版本分组；点「进入」会用存档所属版本启动，模组与皮肤补丁按该版本加载。右键存档可重命名 / 复制 / 导出。"
+                                       Style="{StaticResource CaptionText}" Margin="0,4,0,0" TextWrapping="Wrap" />
+                        </StackPanel>
+                        <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
                             <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,10,0">
                                 <ToggleButton x:Name="ShowHiddenSavesBox" Style="{StaticResource Switch}" VerticalAlignment="Center"
                                               Checked="ShowHiddenSaves_Changed" Unchecked="ShowHiddenSaves_Changed" />
@@ -43,36 +158,72 @@
                             <Button Content="打开存档文件夹" Style="{StaticResource GhostButton}"
                                     Click="OpenSaves_Click" />
                         </StackPanel>
+                        <!-- 第二行：搜索存档（名称 / 所属版本 / 路径）+ 清除按钮；固定宽度，窄窗口不溢出。
+                             搜索词与「显示已隐藏」「仅看收藏」叠加，重新扫描 / 切回页面时保留。 -->
+                        <Grid Grid.Row="1" Grid.ColumnSpan="3" Margin="0,10,0,0">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="280" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <Grid Grid.Column="0" Height="30">
+                                <TextBox x:Name="SaveSearchBox" Style="{StaticResource GlassTextBox}" Height="30"
+                                         Padding="30,0,10,0" TextChanged="SaveSearch_Changed" KeyDown="SaveSearch_KeyDown"
+                                         ToolTip="按存档名称 / 所属版本 / 路径搜索（不区分大小写，Esc 清空）" />
+                                <TextBlock Text="&#xE721;" FontFamily="Segoe MDL2 Assets" FontSize="11"
+                                           Foreground="{DynamicResource FaintBrush}" IsHitTestVisible="False"
+                                           VerticalAlignment="Center" HorizontalAlignment="Left" Margin="12,0,0,0" />
+                                <TextBlock x:Name="SaveSearchPlaceholder" Text="搜索存档名称 / 版本 / 路径" FontSize="12"
+                                           Foreground="{DynamicResource FaintBrush}" IsHitTestVisible="False"
+                                           VerticalAlignment="Center" HorizontalAlignment="Left" Margin="31,0,0,0"
+                                           TextTrimming="CharacterEllipsis" />
+                            </Grid>
+                            <Button x:Name="ClearSaveSearchButton" Grid.Column="1" Content="清除搜索"
+                                    Style="{StaticResource GhostButton}" Height="28" Padding="9,0" Margin="8,0,0,0"
+                                    HorizontalAlignment="Left" VerticalAlignment="Center" Visibility="Collapsed"
+                                    Click="ClearSaveSearch_Click" ToolTip="清空搜索词，恢复显示全部存档" />
+                        </Grid>
                     </Grid>
-                    <TextBlock x:Name="SavesStatus" DockPanel.Dock="Top" Style="{StaticResource CaptionText}" Margin="0,6,0,0" Canvas.ZIndex="0" />
-                    <TextBlock x:Name="SavesEmpty" DockPanel.Dock="Top" Text="还没有存档。进入游戏创建世界后，这里会自动出现。"
-                               Style="{StaticResource MutedText}" Margin="0,10,0,0" />
+                    <TextBlock x:Name="SavesStatus" DockPanel.Dock="Top" Style="{StaticResource CaptionText}" Margin="0,8,0,0" Canvas.ZIndex="0" TextWrapping="Wrap" />
+                    <!-- 启动存档时的进度 / 错误提示行（空态本身由下方的 SavesEmptyState 卡片承担） -->
+                    <TextBlock x:Name="SavesEmpty" DockPanel.Dock="Top" Text="" Visibility="Collapsed"
+                               Style="{StaticResource MutedText}" Margin="0,10,0,0" TextWrapping="Wrap" />
                     <ScrollViewer VerticalScrollBarVisibility="Auto" Margin="0,8,0,0">
                         <StackPanel>
-                        <ItemsControl x:Name="SavesList">
+                        <ItemsControl x:Name="SavesList" ContextMenuOpening="SavesList_ContextMenuOpening">
                             <ItemsControl.GroupStyle>
                                 <GroupStyle>
                                     <GroupStyle.HeaderTemplate>
                                         <DataTemplate>
                                             <!-- 分组标题：存档所属版本；右侧显示该版本下的存档数量 -->
-                                            <Border Margin="0,10,0,8" Padding="10,6" CornerRadius="9"
-                                                    Background="{DynamicResource SurfaceAltBrush}">
+                                            <Border Margin="0,12,0,8" Padding="11,7" CornerRadius="10"
+                                                    Background="{DynamicResource SurfaceAltBrush}"
+                                                    BorderBrush="{DynamicResource LineBrush}" BorderThickness="1">
                                                 <Grid>
                                                     <Grid.ColumnDefinitions>
                                                         <ColumnDefinition Width="Auto" />
                                                         <ColumnDefinition Width="*" />
                                                         <ColumnDefinition Width="Auto" />
+                                                        <ColumnDefinition Width="Auto" />
                                                     </Grid.ColumnDefinitions>
-                                                    <TextBlock Grid.Column="0" Text="▸" FontSize="10"
-                                                               VerticalAlignment="Center" Margin="0,0,6,0"
-                                                               Foreground="{DynamicResource AccentTextBrush}" />
-                                                    <TextBlock Grid.Column="1" Text="{Binding Name.Title}" FontSize="12"
-                                                               FontWeight="SemiBold" Foreground="{DynamicResource TextBrush}"
-                                                               VerticalAlignment="Center" TextTrimming="CharacterEllipsis"
-                                                               ToolTip="{Binding Name.Title}" />
-                                                    <TextBlock Grid.Column="2" Style="{StaticResource CaptionText}"
-                                                               Text="{Binding ItemCount, StringFormat='共 {0} 个存档'}"
-                                                               VerticalAlignment="Center" Margin="10,0,2,0" />
+                                                    <Border Grid.Column="0" Width="3" Height="15" CornerRadius="2"
+                                                            Background="{DynamicResource AccentBrush}"
+                                                            VerticalAlignment="Center" />
+                                                    <StackPanel Grid.Column="1" Orientation="Horizontal" Margin="9,0,0,0">
+                                                        <TextBlock Text="▸" FontSize="10" VerticalAlignment="Center" Margin="0,0,5,0"
+                                                                   Foreground="{DynamicResource AccentTextBrush}" />
+                                                        <TextBlock Text="{Binding Name.Title}" FontSize="12.5"
+                                                                   FontWeight="SemiBold" Foreground="{DynamicResource TextBrush}"
+                                                                   VerticalAlignment="Center" TextTrimming="CharacterEllipsis"
+                                                                   ToolTip="{Binding Name.Title}" />
+                                                    </StackPanel>
+                                                    <Border Grid.Column="2" Style="{StaticResource AccentBadge}" Margin="8,0,0,0" Padding="7,2"
+                                                            VerticalAlignment="Center"
+                                                            Visibility="{Binding Name.IsActive, Converter={StaticResource BoolToVisibility}}">
+                                                        <TextBlock Text="当前版本" FontSize="10.5" />
+                                                    </Border>
+                                                    <Border Grid.Column="3" Style="{StaticResource Badge}" Margin="8,0,2,0">
+                                                        <TextBlock Text="{Binding ItemCount, StringFormat='共 {0} 个存档'}" />
+                                                    </Border>
                                                 </Grid>
                                             </Border>
                                         </DataTemplate>
@@ -81,7 +232,75 @@
                             </ItemsControl.GroupStyle>
                             <ItemsControl.ItemTemplate>
                                 <DataTemplate>
-                                    <Border Style="{StaticResource CardTight}" Margin="0,0,0,8">
+                                    <Border Style="{StaticResource SaveRowCard}">
+                                        <!-- 存档右键菜单：菜单项用 Tag 携带当前存档，DataContext 由 SavesList_ContextMenuOpening 显式对齐
+                                             （与版本列表的做法一致，避免 DataTemplate 里的 ContextMenu 继承到旧数据）。 -->
+                                        <Border.ContextMenu>
+                                            <ContextMenu>
+                                                <MenuItem Header="{Binding Name}" InputGestureText="{Binding InstanceName}"
+                                                          Style="{StaticResource ContextMenuHeaderItem}" />
+                                                <Separator />
+                                                <MenuItem Header="进入" Tag="{Binding}" Click="EnterSave_Click">
+                                                    <MenuItem.Icon>
+                                                        <TextBlock Text="&#xE768;" FontFamily="Segoe MDL2 Assets" FontSize="13" />
+                                                    </MenuItem.Icon>
+                                                </MenuItem>
+                                                <MenuItem Header="{Binding FavoriteActionText}" Tag="{Binding}" Click="ToggleSaveFavorite_Click">
+                                                    <MenuItem.Icon>
+                                                        <TextBlock Text="{Binding FavoriteGlyph}" FontSize="13" />
+                                                    </MenuItem.Icon>
+                                                </MenuItem>
+                                                <MenuItem Header="备份" Tag="{Binding}" Click="BackupSave_Click"
+                                                          ToolTip="把这个世界打包成 zip，保存到所属版本的 backups/saves 下">
+                                                    <MenuItem.Icon>
+                                                        <TextBlock Text="&#xE74E;" FontFamily="Segoe MDL2 Assets" FontSize="13" />
+                                                    </MenuItem.Icon>
+                                                </MenuItem>
+                                                <Separator />
+                                                <MenuItem Header="重命名…" Tag="{Binding}" Click="RenameSave_Click"
+                                                          ToolTip="修改存档文件夹名；收藏 / 隐藏记录会同步到新路径">
+                                                    <MenuItem.Icon>
+                                                        <TextBlock Text="&#xE70F;" FontFamily="Segoe MDL2 Assets" FontSize="13" />
+                                                    </MenuItem.Icon>
+                                                </MenuItem>
+                                                <MenuItem Header="复制一份" Tag="{Binding}" Click="DuplicateSave_Click"
+                                                          ToolTip="在同一 saves 目录创建「原名 - 副本」，不继承收藏 / 隐藏状态">
+                                                    <MenuItem.Icon>
+                                                        <TextBlock Text="&#xE8C8;" FontFamily="Segoe MDL2 Assets" FontSize="13" />
+                                                    </MenuItem.Icon>
+                                                </MenuItem>
+                                                <MenuItem Header="导出为 zip…" Tag="{Binding}" Click="ExportSaveZip_Click"
+                                                          ToolTip="把世界文件打包到 zip 根目录（level.dat 在根），可直接用「导入存档」再导入">
+                                                    <MenuItem.Icon>
+                                                        <TextBlock Text="&#xE7B8;" FontFamily="Segoe MDL2 Assets" FontSize="13" />
+                                                    </MenuItem.Icon>
+                                                </MenuItem>
+                                                <MenuItem Header="打开目录" Tag="{Binding}" Click="OpenSaveFolder_Click">
+                                                    <MenuItem.Icon>
+                                                        <TextBlock Text="&#xE838;" FontFamily="Segoe MDL2 Assets" FontSize="13" />
+                                                    </MenuItem.Icon>
+                                                </MenuItem>
+                                                <MenuItem Header="数据包…" Tag="{Binding}" Click="ManageWorldDatapacks_Click"
+                                                          ToolTip="管理这个世界的 datapacks：导入本地数据包、从版本数据包池导入、检查更新">
+                                                    <MenuItem.Icon>
+                                                        <TextBlock Text="&#xE8B7;" FontFamily="Segoe MDL2 Assets" FontSize="13" />
+                                                    </MenuItem.Icon>
+                                                </MenuItem>
+                                                <MenuItem Header="{Binding HideActionText}" Tag="{Binding}" Click="ToggleHiddenSave_Click"
+                                                          ToolTip="隐藏后默认不显示；勾选「显示已隐藏」可以再看到">
+                                                    <MenuItem.Icon>
+                                                        <TextBlock Text="&#xE7B3;" FontFamily="Segoe MDL2 Assets" FontSize="13" />
+                                                    </MenuItem.Icon>
+                                                </MenuItem>
+                                                <Separator />
+                                                <MenuItem Header="删除" Tag="{Binding}" Click="DeleteSave_Click"
+                                                          Foreground="{DynamicResource RedBrush}">
+                                                    <MenuItem.Icon>
+                                                        <TextBlock Text="&#xE74D;" FontFamily="Segoe MDL2 Assets" FontSize="13" />
+                                                    </MenuItem.Icon>
+                                                </MenuItem>
+                                            </ContextMenu>
+                                        </Border.ContextMenu>
                                         <Grid>
                                             <Grid.ColumnDefinitions>
                                                 <ColumnDefinition Width="Auto" />
@@ -106,19 +325,21 @@
                                                 </StackPanel>
                                             </StackPanel>
                                             <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
-                                                <Button Content="{Binding FavoriteGlyph}" Style="{StaticResource GhostButton}" Width="30" Padding="0"
+                                                <Button Content="{Binding FavoriteGlyph}" Style="{StaticResource SaveRowAction}" Width="28" Padding="0"
                                                         Tag="{Binding}" Click="ToggleSaveFavorite_Click"
                                                         ToolTip="{Binding FavoriteLabel}" />
-                                                <Button Content="进入" Style="{StaticResource SecondaryButton}" Margin="4,0,0,0"
-                                                        Tag="{Binding}" Click="EnterSave_Click" />
-                                                <Button Content="备份" Style="{StaticResource GhostButton}" Margin="6,0,0,0"
+                                                <Button Content="进入" Style="{StaticResource SaveRowPrimary}"
+                                                        Tag="{Binding}" Click="EnterSave_Click"
+                                                        ToolTip="{Binding EnterHint}" />
+                                                <Button Content="备份" Style="{StaticResource SaveRowAction}"
                                                         Tag="{Binding}" Click="BackupSave_Click" />
-                                                <Button Content="打开目录" Style="{StaticResource GhostButton}" Margin="6,0,0,0"
+                                                <Button Content="打开目录" Style="{StaticResource SaveRowAction}"
                                                         Tag="{Binding}" Click="OpenSaveFolder_Click" />
-                                                <Button Content="{Binding HideActionText}" Style="{StaticResource GhostButton}" Margin="6,0,0,0"
+                                                <Button Content="{Binding HideActionText}" Style="{StaticResource SaveRowAction}"
                                                         Tag="{Binding}" Click="ToggleHiddenSave_Click"
                                                         ToolTip="隐藏后默认不显示；勾选「显示已隐藏」可以再看到。" />
-                                                <Button Content="删除" Style="{StaticResource GhostButton}" Margin="6,0,0,0"
+                                                <Button Content="删除" Style="{StaticResource SaveRowAction}"
+                                                        Foreground="{DynamicResource RedBrush}"
                                                         Tag="{Binding}" Click="DeleteSave_Click" />
                                             </StackPanel>
                                         </Grid>
@@ -126,9 +347,78 @@
                                 </DataTemplate>
                             </ItemsControl.ItemTemplate>
                         </ItemsControl>
-                        <TextBlock x:Name="BackupsTitle" Text="存档备份" Style="{StaticResource EyebrowText}" Margin="0,10,0,4" />
-                        <TextBlock x:Name="BackupsEmpty" Text="还没有备份。点击存档行尾「备份」后，这里会显示。"
-                                   Style="{StaticResource CaptionText}" Margin="0,2,0,4" />
+
+                        <!-- 空态：一个可显示的存档都没有时（SavesEmptyState 由代码随扫描结果切换） -->
+                        <Border x:Name="SavesEmptyState" Style="{StaticResource EmptyStateCard}"
+                                Padding="28,24" Margin="0,10,0,8" HorizontalAlignment="Center" MaxWidth="520">
+                            <StackPanel>
+                                <Border Style="{StaticResource EmptyStateIconTile}" HorizontalAlignment="Center">
+                                    <TextBlock Text="▤" Style="{StaticResource EmptyStateIconGlyph}" />
+                                </Border>
+                                <TextBlock x:Name="SavesEmptyTitle" Text="还没有存档" Style="{StaticResource H2Text}"
+                                           HorizontalAlignment="Center" Margin="0,12,0,0" />
+                                <TextBlock x:Name="SavesEmptyDesc"
+                                           Text="进入游戏创建世界后，这里会自动出现；也可以直接导入 .zip 存档，或打开存档文件夹确认路径。"
+                                           Style="{StaticResource MutedText}" HorizontalAlignment="Center"
+                                           Margin="0,6,0,0" TextAlignment="Center" TextWrapping="Wrap" MaxWidth="400" />
+                                <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,14,0,0">
+                                    <!-- 因筛选（仅看收藏 / 全部隐藏）导致的空态：按原因显示对应的恢复按钮 -->
+                                    <Button x:Name="SavesEmptyResetButton" Content="显示已隐藏" Style="{StaticResource SecondaryButton}"
+                                            Height="32" Padding="14,0" Margin="0,0,8,0" Visibility="Collapsed"
+                                            Click="ResetSaveFilter_Click" />
+                                    <Button Content="导入存档" Style="{StaticResource PrimaryButton}" Height="32" Padding="16,0"
+                                            Click="ImportSave_Click" />
+                                    <Button Content="打开存档文件夹" Style="{StaticResource SecondaryButton}" Height="32"
+                                            Padding="14,0" Margin="8,0,0,0" Click="OpenSaves_Click" />
+                                </StackPanel>
+                            </StackPanel>
+                        </Border>
+
+                        <!-- 搜索无匹配空态：存档本身存在，只是当前搜索词没有命中；与「还没有存档 / 存档都被隐藏了」区分 -->
+                        <Border x:Name="SavesNoMatchState" Style="{StaticResource EmptyStateCard}"
+                                Padding="28,24" Margin="0,10,0,8" HorizontalAlignment="Center" MaxWidth="520"
+                                Visibility="Collapsed">
+                            <StackPanel>
+                                <Border Style="{StaticResource EmptyStateIconTile}" HorizontalAlignment="Center">
+                                    <TextBlock Text="&#xE721;" FontFamily="Segoe MDL2 Assets" Style="{StaticResource EmptyStateIconGlyph}" />
+                                </Border>
+                                <TextBlock x:Name="SavesNoMatchTitle" Text="没有匹配的存档" Style="{StaticResource H2Text}"
+                                           HorizontalAlignment="Center" Margin="0,12,0,0" />
+                                <TextBlock x:Name="SavesNoMatchDesc"
+                                           Text="没有存档名称、所属版本或路径包含这个关键词；换个关键词，或清除搜索查看全部存档。"
+                                           Style="{StaticResource MutedText}" HorizontalAlignment="Center"
+                                           Margin="0,6,0,0" TextAlignment="Center" TextWrapping="Wrap" MaxWidth="400" />
+                                <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,14,0,0">
+                                    <Button Content="清除搜索" Style="{StaticResource PrimaryButton}" Height="32" Padding="16,0"
+                                            Click="ClearSaveSearch_Click" />
+                                </StackPanel>
+                            </StackPanel>
+                        </Border>
+
+                        <!-- 存档备份 -->
+                        <Grid x:Name="BackupsHeader" Margin="0,12,0,6">
+                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                <TextBlock Text="▣" FontSize="11" Foreground="{DynamicResource AccentTextBrush}"
+                                           VerticalAlignment="Center" Margin="0,0,6,0" />
+                                <TextBlock x:Name="BackupsTitle" Text="存档备份" Style="{StaticResource EyebrowText}"
+                                           VerticalAlignment="Center" />
+                            </StackPanel>
+                            <TextBlock Text="备份保存在各版本 backups/saves 下" Style="{StaticResource CaptionText}"
+                                       HorizontalAlignment="Right" VerticalAlignment="Center" />
+                        </Grid>
+                        <Border x:Name="BackupsEmptyCard" Style="{StaticResource EmptyStateCard}"
+                                Padding="14,11" Margin="0,0,0,8">
+                            <StackPanel Orientation="Horizontal">
+                                <Border Width="30" Height="30" CornerRadius="9" Background="{DynamicResource GlassBrush}"
+                                        VerticalAlignment="Center">
+                                    <TextBlock Text="▣" FontSize="12" Foreground="{DynamicResource FaintBrush}"
+                                               HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                </Border>
+                                <TextBlock x:Name="BackupsEmpty" Text="还没有备份。点击存档行尾「备份」后，这里会显示。"
+                                           Style="{StaticResource MutedText}" Margin="10,0,0,0"
+                                           VerticalAlignment="Center" TextWrapping="Wrap" />
+                            </StackPanel>
+                        </Border>
                         <ItemsControl x:Name="BackupsList">
                             <ItemsControl.ItemTemplate>
                                 <DataTemplate>
@@ -173,17 +463,19 @@
             </Grid.RowDefinitions>
 
             <!-- 联机子菜单：房间 / 网络诊断 / 联机帮助 -->
-            <StackPanel Orientation="Horizontal">
-                <RadioButton x:Name="JoinNavRoom" Content="房间" Tag="room" GroupName="JoinNav" IsChecked="True"
-                             Style="{StaticResource SegmentButton}" Checked="JoinNav_Checked" />
-                <RadioButton x:Name="JoinNavDiag" Content="网络诊断" Tag="diag" GroupName="JoinNav" Margin="4,0,0,0"
-                             Style="{StaticResource SegmentButton}" Checked="JoinNav_Checked" />
-                <RadioButton x:Name="JoinNavHelp" Content="联机帮助" Tag="help" GroupName="JoinNav" Margin="4,0,0,0"
-                             Style="{StaticResource SegmentButton}" Checked="JoinNav_Checked" />
-            </StackPanel>
+            <Border Style="{StaticResource SegmentGroup}" HorizontalAlignment="Left">
+                <StackPanel Orientation="Horizontal">
+                    <RadioButton x:Name="JoinNavRoom" Content="房间" Tag="room" GroupName="JoinNav" IsChecked="True"
+                                 Style="{StaticResource SegmentButton}" Checked="JoinNav_Checked" />
+                    <RadioButton x:Name="JoinNavDiag" Content="网络诊断" Tag="diag" GroupName="JoinNav" Margin="2,0,0,0"
+                                 Style="{StaticResource SegmentButton}" Checked="JoinNav_Checked" />
+                    <RadioButton x:Name="JoinNavHelp" Content="联机帮助" Tag="help" GroupName="JoinNav" Margin="2,0,0,0"
+                                 Style="{StaticResource SegmentButton}" Checked="JoinNav_Checked" />
+                </StackPanel>
+            </Border>
 
             <TextBlock x:Name="JoinStatus" Grid.Row="1" Style="{StaticResource CaptionText}"
-                       Margin="2,10,0,0" TextWrapping="Wrap" />
+                       Margin="3,10,0,0" TextWrapping="Wrap" />
 
             <!-- 子页：房间 -->
             <ScrollViewer x:Name="JoinRoomPanel" Grid.Row="2" Margin="0,12,0,0"
@@ -394,7 +686,11 @@
                                 <Button Content="重新检测" Style="{StaticResource SecondaryButton}" HorizontalAlignment="Right"
                                         VerticalAlignment="Center" Click="RefreshDiag_Click" />
                             </Grid>
-                            <Grid Margin="0,14,0,0">
+                            <Border Margin="0,14,0,0" Padding="12,4" CornerRadius="12"
+                                    Background="{DynamicResource SurfaceAltBrush}"
+                                    BorderBrush="{DynamicResource LineBrush}" BorderThickness="1">
+                                <StackPanel>
+                            <Grid Margin="0,10,0,0">
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="96" />
                                     <ColumnDefinition Width="*" />
@@ -402,7 +698,7 @@
                                 <TextBlock Text="本机地址" Style="{StaticResource CaptionText}" Margin="0,2,0,0" />
                                 <TextBlock x:Name="DiagLocalAddress" Grid.Column="1" Style="{StaticResource BodyText}" TextWrapping="Wrap" />
                             </Grid>
-                            <Grid Margin="0,10,0,0">
+                            <Grid Margin="0,8,0,0">
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="96" />
                                     <ColumnDefinition Width="*" />
@@ -410,7 +706,7 @@
                                 <TextBlock Text="端口占用" Style="{StaticResource CaptionText}" Margin="0,2,0,0" />
                                 <TextBlock x:Name="DiagPort" Grid.Column="1" Style="{StaticResource BodyText}" TextWrapping="Wrap" />
                             </Grid>
-                            <Grid Margin="0,10,0,0">
+                            <Grid Margin="0,8,0,0">
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="96" />
                                     <ColumnDefinition Width="*" />
@@ -418,7 +714,7 @@
                                 <TextBlock Text="联机节点" Style="{StaticResource CaptionText}" Margin="0,2,0,0" />
                                 <TextBlock x:Name="DiagNode" Grid.Column="1" Style="{StaticResource BodyText}" TextWrapping="Wrap" />
                             </Grid>
-                            <Grid Margin="0,10,0,0">
+                            <Grid Margin="0,8,0,0">
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="96" />
                                     <ColumnDefinition Width="*" />
@@ -426,7 +722,7 @@
                                 <TextBlock Text="联机组件" Style="{StaticResource CaptionText}" Margin="0,2,0,0" />
                                 <TextBlock x:Name="DiagComponent" Grid.Column="1" Style="{StaticResource BodyText}" TextWrapping="Wrap" />
                             </Grid>
-                            <Grid Margin="0,10,0,0">
+                            <Grid Margin="0,8,0,0">
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="96" />
                                     <ColumnDefinition Width="*" />
@@ -434,7 +730,7 @@
                                 <TextBlock Text="隧道进程" Style="{StaticResource CaptionText}" Margin="0,2,0,0" />
                                 <TextBlock x:Name="DiagTunnel" Grid.Column="1" Style="{StaticResource BodyText}" TextWrapping="Wrap" />
                             </Grid>
-                            <Grid Margin="0,10,0,0">
+                            <Grid Margin="0,8,0,0">
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="96" />
                                     <ColumnDefinition Width="*" />
@@ -443,8 +739,10 @@
                                 <TextBlock x:Name="DiagInterop" Grid.Column="1" Style="{StaticResource BodyText}" TextWrapping="Wrap"
                                            Text="局域网可被任意启动器加入；公网需陶瓦房间码（与 PCL CE / HMCL 互通）。" />
                             </Grid>
+                                </StackPanel>
+                            </Border>
                             <TextBlock Text="NAT 类型：需要路由器或公网服务端支持，当前启动器未实现 NAT 检测，这里不猜测结果。"
-                                       Style="{StaticResource CaptionText}" Margin="0,14,0,0" TextWrapping="Wrap" />
+                                       Style="{StaticResource CaptionText}" Margin="2,12,0,0" TextWrapping="Wrap" />
                         </StackPanel>
                     </Border>
 
@@ -692,17 +990,29 @@
             <Border Style="{StaticResource Card}" Padding="18">
                 <StackPanel>
                     <Grid>
-                        <StackPanel>
-                            <TextBlock Text="游戏截图" Style="{StaticResource H2Text}" />
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <Border Style="{StaticResource SectionIconTile}" Background="{DynamicResource BlueSoftBrush}">
+                            <TextBlock Text="▧" FontSize="15" FontWeight="Bold" Foreground="{DynamicResource BlueBrush}"
+                                       HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        </Border>
+                        <StackPanel Grid.Column="1" Margin="10,0,12,0" VerticalAlignment="Center">
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock Text="游戏截图" Style="{StaticResource H2Text}" VerticalAlignment="Center" />
+                                <Border x:Name="ScreenshotsSummaryBadge" Style="{StaticResource Badge}" Margin="8,0,0,0">
+                                    <TextBlock x:Name="ScreenshotsSummary" />
+                                </Border>
+                            </StackPanel>
                             <TextBlock Text="汇总所有版本与游戏根目录 screenshots 文件夹里的截图，点击缩略图放大查看。"
-                                       Style="{StaticResource MutedText}" Margin="0,6,0,0" TextWrapping="Wrap" />
+                                       Style="{StaticResource MutedText}" Margin="0,4,0,0" TextWrapping="Wrap" />
                         </StackPanel>
-                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Top">
-                            <TextBlock x:Name="ScreenshotsSummary" Style="{StaticResource CaptionText}"
-                                       VerticalAlignment="Center" Margin="0,0,12,0" />
-                            <Button Content="刷新" Style="{StaticResource GhostButton}"
+                        <StackPanel Grid.Column="2" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
+                            <Button Content="刷新" Style="{StaticResource GhostButton}" Height="30" Padding="10,0"
                                     Click="RefreshScreenshots_Click" ToolTip="重新扫描所有版本与游戏根目录的截图" />
-                            <Button Content="打开截图目录" Style="{StaticResource GhostButton}" Margin="8,0,0,0"
+                            <Button Content="打开截图目录" Style="{StaticResource GhostButton}" Height="30" Padding="10,0" Margin="6,0,0,0"
                                     Click="OpenScreenshotsFolder_Click"
                                     ToolTip="打开当前版本（没有版本时为游戏根目录）的 screenshots 文件夹" />
                         </StackPanel>
@@ -722,8 +1032,7 @@
                     </ItemsControl.ItemsPanel>
                     <ItemsControl.ItemTemplate>
                         <DataTemplate>
-                            <Border Style="{StaticResource CardTight}" Width="196" Padding="8" Margin="0,0,12,12"
-                                    CornerRadius="14" Cursor="Hand" Tag="{Binding}"
+                            <Border Style="{StaticResource ScreenshotCard}" Tag="{Binding}"
                                     MouseLeftButtonUp="Screenshot_Click" ToolTip="{Binding FullPath}">
                                 <StackPanel>
                                     <!-- 固定尺寸 + 圆角裁剪：缩略图统一比例，失败时显示占位图形 -->
@@ -754,10 +1063,23 @@
                 </ItemsControl>
             </ScrollViewer>
 
-            <TextBlock x:Name="ScreenshotsEmpty" Grid.Row="1" Style="{StaticResource MutedText}"
-                       Text="还没有游戏截图。在游戏里按 F2 截图后会出现在这里。"
-                       HorizontalAlignment="Center" VerticalAlignment="Center" TextAlignment="Center"
-                       TextWrapping="Wrap" MaxWidth="360" />
+            <!-- 空态：与截图网格同区域，不占额外行 -->
+            <Border x:Name="ScreenshotsEmptyCard" Grid.Row="1" Style="{StaticResource EmptyStateCard}"
+                    Padding="30,26" HorizontalAlignment="Center" VerticalAlignment="Center" MaxWidth="460">
+                <StackPanel>
+                    <Border Style="{StaticResource EmptyStateIconTile}" HorizontalAlignment="Center">
+                        <TextBlock Text="▧" Style="{StaticResource EmptyStateIconGlyph}" />
+                    </Border>
+                    <TextBlock Text="还没有游戏截图" Style="{StaticResource H2Text}" HorizontalAlignment="Center"
+                               Margin="0,12,0,0" />
+                    <TextBlock x:Name="ScreenshotsEmpty" Style="{StaticResource MutedText}"
+                               Text="还没有游戏截图。在游戏里按 F2 截图后会出现在这里。"
+                               HorizontalAlignment="Center" Margin="0,6,0,0" TextAlignment="Center"
+                               TextWrapping="Wrap" MaxWidth="360" />
+                    <Button Content="打开截图目录" Style="{StaticResource SecondaryButton}" Height="32" Padding="14,0"
+                            HorizontalAlignment="Center" Margin="0,14,0,0" Click="OpenScreenshotsFolder_Click" />
+                </StackPanel>
+            </Border>
 
             <!-- 大图预览：半透明遮罩 + 卡片，支持上一张 / 下一张 / 定位 / 删除 / 关闭 -->
             <Grid x:Name="ScreenshotPreview" Grid.RowSpan="2" Visibility="Collapsed" Focusable="True"
@@ -822,15 +1144,25 @@
                     </Grid.RowDefinitions>
                     <Grid>
                         <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
                             <ColumnDefinition Width="*" />
                             <ColumnDefinition Width="Auto" />
                         </Grid.ColumnDefinitions>
-                        <StackPanel>
-                            <TextBlock Text="多开方案" Style="{StaticResource H2Text}" />
+                        <Border Style="{StaticResource SectionIconTile}" Background="{DynamicResource PurpleSoftBrush}">
+                            <TextBlock Text="多" FontSize="14" FontWeight="Bold" Foreground="{DynamicResource PurpleBrush}"
+                                       HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        </Border>
+                        <StackPanel Grid.Column="1" Margin="10,0,12,0">
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock Text="多开方案" Style="{StaticResource H2Text}" VerticalAlignment="Center" />
+                                <Border Style="{StaticResource Badge}" Margin="8,0,0,0">
+                                    <TextBlock Text="按行依次启动" />
+                                </Border>
+                            </StackPanel>
                             <TextBlock Text="每一行选择一个账户和一个版本：可以让这个账户启动这个版本、另一个账户启动另一个版本，也可以多个账户启动同一个版本。"
                                        Style="{StaticResource MutedText}" Margin="0,4,0,0" TextWrapping="Wrap" />
                         </StackPanel>
-                        <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                        <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
                             <Button Content="添加一行" Style="{StaticResource SecondaryButton}" Height="30" Padding="12,0"
                                     Click="MultiAddRow_Click" />
                             <Button Content="打开版本页" Style="{StaticResource GhostButton}" Height="30" Padding="10,0"
@@ -858,6 +1190,7 @@
                             <ColumnDefinition Width="Auto" />
                         </Grid.ColumnDefinitions>
                         <StackPanel>
+                            <TextBlock Text="启动摘要" Style="{StaticResource EyebrowText}" Margin="0,0,0,5" />
                             <TextBlock x:Name="MultiSummary" Style="{StaticResource BodyText}" TextWrapping="Wrap" />
                             <TextBlock x:Name="MultiWarnings" Style="{StaticResource MutedText}"
                                        Foreground="{DynamicResource RedBrush}" Margin="0,3,0,0" TextWrapping="Wrap" />

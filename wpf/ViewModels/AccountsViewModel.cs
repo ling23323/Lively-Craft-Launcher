@@ -78,7 +78,7 @@ public sealed class AccountsViewModel : PageVmBase
         // 微软 / 第三方账户的皮肤与披风是远程地址：缓存完成后回 UI 线程刷新列表（Updated 可能在后台线程）。
         AccountSkins.Updated += OnAccountSkinsUpdated;
         ReloadAccounts();
-        // 账户页不展示皮肤库：仅皮肤页（sub=skins）才扫描皮肤目录。
+        // 默认只加载账户；入口参数为 skins（如 LCL_START_SUB=skins）时同时扫描皮肤目录直接进入皮肤库。
         if (string.Equals(sub, "skins", StringComparison.OrdinalIgnoreCase)) ReloadSkins();
     }
 
@@ -94,14 +94,8 @@ public sealed class AccountsViewModel : PageVmBase
     public AccountRow? SelectedAccount
     {
         get => _selectedAccount;
-        set
-        {
-            if (!Set(ref _selectedAccount, value)) return;
-            Notify(nameof(HasSelectedAccount));
-        }
+        set => Set(ref _selectedAccount, value);
     }
-
-    public bool HasSelectedAccount => SelectedAccount is not null;
 
     /* ---------- 顶部摘要卡 / 页内分段（只读展示状态，不改动账户逻辑） ---------- */
 
@@ -263,46 +257,18 @@ public sealed class AccountsViewModel : PageVmBase
         set
         {
             if (!Set(ref _selectedSkin, value)) return;
-            Notify(nameof(HasSelectedSkin), nameof(ApplyHint), nameof(SelectedSkinName), nameof(CanApplySkin));
+            Notify(nameof(SelectedSkinName));
         }
     }
-
-    public bool HasSelectedSkin => SelectedSkin is not null;
 
     /// <summary>预览面板下方的皮肤名；未选中时给占位文案。</summary>
     public string SelectedSkinName => SelectedSkin?.DisplayName ?? "未选择皮肤";
-
-    /// <summary>皮肤预览下方的提示；没有账户时明确提示先添加账户（皮肤只能应用给已有账户）。</summary>
-    public string ApplyHint
-    {
-        get
-        {
-            var account = _store.ActiveAccount;
-            if (account is null)
-            {
-                return SelectedSkin is null
-                    ? "还没有账户：先添加账户，才能把皮肤设为启动器头像"
-                    : $"还没有账户：先添加账户，才能把「{SelectedSkin.DisplayName}」设为启动器头像";
-            }
-            return SelectedSkin is null
-                ? "选择一张皮肤后设为当前账户的启动器头像"
-                : $"将「{SelectedSkin.DisplayName}」应用到 {account.Name}";
-        }
-    }
-
-    public string ActiveAccountName => _store.ActiveAccount?.Name ?? "未添加账户";
 
     /// <summary>是否已有账户；零账户是合法状态，账户页显示添加引导。</summary>
     public bool HasAccounts => Accounts.Count > 0;
 
     /// <summary>账户列表为空时显示「还没有账户」空态卡片。</summary>
     public bool ShowAccountEmpty => !HasAccounts;
-
-    /// <summary>当前是否有可用于应用皮肤的账户。</summary>
-    public bool HasActiveAccount => _store.ActiveAccount is not null;
-
-    /// <summary>「设为启动器头像」是否可用：选中了皮肤且已有账户。</summary>
-    public bool CanApplySkin => HasSelectedSkin && HasActiveAccount;
 
     public string AddError
     {
@@ -351,8 +317,7 @@ public sealed class AccountsViewModel : PageVmBase
         Accounts.Clear();
         foreach (var row in rows) Accounts.Add(row);
         SelectedAccount = rows.FirstOrDefault(r => r.IsActive) ?? rows.FirstOrDefault();
-        Notify(nameof(ActiveAccountName), nameof(ApplyHint), nameof(HasAccounts), nameof(ShowAccountEmpty),
-            nameof(HasActiveAccount), nameof(CanApplySkin),
+        Notify(nameof(HasAccounts), nameof(ShowAccountEmpty),
             nameof(ActiveAccount), nameof(ActiveAccountNeedsLogin), nameof(ActiveAccountLoginValid),
             nameof(ActiveAccountStatusText), nameof(HasMultipleAccounts), nameof(AccountsCountText),
             nameof(AccountsTabText), nameof(SummaryCountText),

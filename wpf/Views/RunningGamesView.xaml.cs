@@ -71,7 +71,6 @@ public partial class RunningGamesView : UserControl
         Reload();
     }
 
-    private void Close_Click(object sender, RoutedEventArgs e) => MainWindow.Current?.CloseModal(null);
 }
 
 public sealed class RunningRow

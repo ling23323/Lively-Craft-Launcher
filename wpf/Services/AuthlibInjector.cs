@@ -1,6 +1,7 @@
 using System.IO;
 using System.Net.Http;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using LivelyCraft.Models;
 
 namespace LivelyCraft.Services;
@@ -15,6 +16,8 @@ public static class AuthlibInjector
     private const string GithubLatest = "https://github.com/yushijinhun/authlib-injector/releases/latest/download/authlib-injector.jar";
 
     public static string JarPath => Path.Combine(Paths.Root, "authlib-injector.jar");
+    /// <summary>最近一次准备失败的原因（供启动流程展示给用户）。</summary>
+    public static string LastError { get; private set; } = "";
 
     /// <summary>全局共享 HttpClient：避免每次下载都新建连接池（长时间运行会耗尽 Socket）；下载上限 90 秒。</summary>
     private static readonly HttpClient Http = CreateHttpClient();
@@ -29,10 +32,16 @@ public static class AuthlibInjector
     /// <summary>确保 jar 存在；优先 BMCLAPI 镜像，失败再回退 GitHub。返回是否可用。</summary>
     public static async Task<bool> EnsureAsync(IProgress<string>? progress = null, CancellationToken ct = default)
     {
+        LastError = "";
         try
         {
             var jar = JarPath;
-            if (File.Exists(jar) && new FileInfo(jar).Length > 100_000) return true;
+            if (IsUsableJar(jar)) return true;
+            if (File.Exists(jar))
+            {
+                AppServices.Log($"authlib-injector 现有文件无效，重新下载：{jar}");
+                try { File.Delete(jar); } catch { /* 文件被占用时让后续写入报错并记录 */ }
+            }
             Directory.CreateDirectory(Paths.Root);
 
             var url = await ResolveDownloadUrlAsync(ct).ConfigureAwait(false);
@@ -41,6 +50,7 @@ public static class AuthlibInjector
             // 下载结果必须是真 ZIP：镜像返回 HTML 错误页 / 半截文件时直接丢弃，避免写出坏 jar。
             if (!LooksLikeValidJar(bytes))
             {
+                LastError = "下载内容不是有效的 authlib-injector jar";
                 AppServices.Log($"authlib-injector 下载内容无效（{bytes.Length} 字节，来源 {url}），已丢弃。");
                 return false;
             }
@@ -52,7 +62,26 @@ public static class AuthlibInjector
         }
         catch (Exception ex)
         {
+            LastError = ex.Message;
             AppServices.Log("下载 authlib-injector 失败：" + ex.Message);
+            return false;
+        }
+    }
+
+    /// <summary>检查已有 jar 是否可用：大小合理且开头是 ZIP（PK\x03\x04），避免信任半截 / 错误页文件。</summary>
+    private static bool IsUsableJar(string path)
+    {
+        try
+        {
+            var info = new FileInfo(path);
+            if (!info.Exists || info.Length is < 100_000 or > 32 * 1024 * 1024) return false;
+            using var stream = File.OpenRead(path);
+            Span<byte> header = stackalloc byte[4];
+            return stream.Read(header) == 4
+                   && header[0] == 0x50 && header[1] == 0x4B && header[2] == 0x03 && header[3] == 0x04;
+        }
+        catch
+        {
             return false;
         }
     }
@@ -107,5 +136,66 @@ public static class AuthlibInjector
         jvm.Add($"-Dminecraft.api.account.host={api}");
         jvm.Add($"-Dminecraft.api.session.host={api}");
         jvm.Add($"-Dminecraft.api.services.host={api}");
+    }
+
+    /// <summary>
+    /// 第三方账户 + CustomSkinLoader：把与认证服务器同域的皮肤站加载器排到 Mojang 前面。
+    /// CustomSkinLoader 默认顺序是 Mojang 优先；当第三方账户的用户名恰好和某个正版账户重名时，
+    /// 它会先加载那个正版账户的皮肤，导致游戏里看到的不是第三方账户皮肤。
+    /// 只在实例里确实存在 CustomSkinLoader 配置、且能匹配到同域皮肤站时调整，不改其它项目。
+    /// </summary>
+    public static bool PrioritizeCustomSkinLoader(string instanceDir, string? authlibUrl)
+    {
+        try
+        {
+            if (string.IsNullOrWhiteSpace(instanceDir) || string.IsNullOrWhiteSpace(authlibUrl)) return false;
+            var configPath = Path.Combine(instanceDir, "CustomSkinLoader", "CustomSkinLoader.json");
+            if (!File.Exists(configPath)) return false;
+            if (!Uri.TryCreate(authlibUrl.Trim(), UriKind.Absolute, out var authUri)) return false;
+
+            var root = JsonNode.Parse(File.ReadAllText(configPath)) as JsonObject;
+            if (root?["loadlist"] is not JsonArray loadlist) return false;
+
+            var items = loadlist.ToList();
+            var authHost = authUri.Host;
+            bool Matches(JsonNode? node)
+            {
+                if (node is not JsonObject obj) return false;
+                var type = obj["type"]?.GetValue<string>() ?? "";
+                if (type is not ("CustomSkinAPI" or "CustomSkinAPIPlus" or "UniSkinAPI")) return false;
+                var raw = obj["root"]?.GetValue<string>() ?? "";
+                if (!Uri.TryCreate(raw, UriKind.Absolute, out var siteUri)) return false;
+                var host = siteUri.Host;
+                return string.Equals(host, authHost, StringComparison.OrdinalIgnoreCase)
+                       || host.EndsWith("." + authHost, StringComparison.OrdinalIgnoreCase)
+                       || authHost.EndsWith("." + host, StringComparison.OrdinalIgnoreCase);
+            }
+            bool IsGameProfile(JsonNode? node)
+                => node is JsonObject obj
+                   && string.Equals(obj["type"]?.GetValue<string>(), "GameProfile", StringComparison.OrdinalIgnoreCase);
+
+            var matched = items.Where(Matches).ToList();
+            if (matched.Count == 0) return false;
+
+            // 目标顺序：GameProfile（若存在）→ 匹配的第三方皮肤站 → 其它保持原顺序。
+            var desired = new List<JsonNode?>();
+            desired.AddRange(items.Where(IsGameProfile));
+            desired.AddRange(matched);
+            foreach (var item in items)
+            {
+                if (!desired.Contains(item)) desired.Add(item);
+            }
+            if (items.SequenceEqual(desired)) return false;
+
+            root["loadlist"] = new JsonArray(desired.Select(node => node?.DeepClone()).ToArray());
+            File.WriteAllText(configPath, root.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
+            AppServices.Log($"已调整 CustomSkinLoader 加载顺序：优先 {string.Join(" / ", matched.Select(m => m?["name"]?.GetValue<string>() ?? "第三方皮肤站"))}（匹配 {authHost}），避免同名 Mojang 账户覆盖皮肤。");
+            return true;
+        }
+        catch (Exception ex)
+        {
+            AppServices.Log("调整 CustomSkinLoader 加载顺序失败：" + ex.Message);
+            return false;
+        }
     }
 }

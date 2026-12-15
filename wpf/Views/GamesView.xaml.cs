@@ -41,6 +41,14 @@ public partial class GamesView : UserControl
     private CancellationTokenSource? _saveSizesCts;
     /// <summary>扫描存档目录时的首个错误（单个目录失败不影响其它版本）。</summary>
     private string? _savesScanError;
+    /// <summary>当前存档扫描统计：有效存档总数 / 其中已隐藏数 / 通过「显示已隐藏」过滤后的数量（「仅看收藏」之前）。</summary>
+    private int _savesTotal;
+    private int _savesHidden;
+    private int _savesAvailable;
+    /// <summary>当前搜索词：按存档名 / 所属版本 / 路径过滤；重新扫描、切回页面时保留。</summary>
+    private string _saveSearchQuery = "";
+    /// <summary>重命名允许的最大存档名长度（太长容易触到路径长度上限，也不便阅读）。</summary>
+    internal const int MaxSaveNameLength = 80;
     /// <summary>是否已经显示过一次，用于区分首次加载（构造函数已扫描）与缓存页面再次显示。</summary>
     private bool _shownOnce;
 
@@ -70,7 +78,7 @@ public partial class GamesView : UserControl
         };
         SubText.Text = sub switch
         {
-            "saves" => "所有版本的存档都在这里，点一下就能再次进入。",
+            "saves" => "所有版本的存档都在这里；点「进入」会用存档所属版本启动，模组与皮肤补丁按该版本加载。",
             "join" => "创建房间、局域网直连，或用陶瓦房间码和 PCL2 / HMCL 的朋友联机。",
             "multi" => "用多个账户同时启动游戏。",
             "servers" => "服务器列表与一键进入。",
@@ -148,6 +156,9 @@ public partial class GamesView : UserControl
         // 存档按「所属版本」分组：视图只建一次，重新扫描（_saves 清空重填）后会自动重新分组
         _savesView = CollectionViewSource.GetDefaultView(_saves);
         _savesView.GroupDescriptions.Add(new PropertyGroupDescription(nameof(SaveItem.Group)));
+        // 搜索过滤挂在视图上：与「显示已隐藏」「仅看收藏」叠加；CollectionView 只为命中项生成分组，
+        // 过滤后为空的版本分组不会显示空标题。
+        _savesView.Filter = item => item is SaveItem save && MatchesSaveQuery(save, _saveSearchQuery);
         SavesList.ItemsSource = _savesView;
         BackupsList.ItemsSource = _backups;
         ScreenshotsList.ItemsSource = _screenshots;
@@ -197,6 +208,8 @@ public partial class GamesView : UserControl
             paths.Remove(item.Path);
         }
         _store.Save();
+        // 「仅看收藏」下取消收藏后该行应立即消失，并让汇总 / 空态同步（否则空态要等下次扫描才正确）。
+        if (OnlyFavoriteSavesBox?.IsChecked == true) LoadSaves();
     }
 
     /// <summary>
@@ -213,43 +226,33 @@ public partial class GamesView : UserControl
         var rootDir = PageUi.GameRoot(_store);
         var total = 0;
         var hidden = 0;
+        var available = 0;
 
         // 未开启版本隔离的版本会把存档写进游戏根目录，先扫这里（单独一个「游戏根目录」分组）
-        ScanSavesDir(Path.Combine(rootDir, "saves"), new SaveGroup("", "游戏根目录"), null, showHidden, seen, ref total, ref hidden);
+        ScanSavesDir(Path.Combine(rootDir, "saves"), new SaveGroup("", "游戏根目录"), null, showHidden, seen, ref total, ref hidden, ref available);
 
-        foreach (var instance in _store.Instances)
+        // 当前版本排在最前：多个版本都有同名存档（例如「新的世界」）时，优先显示你正在玩的版本，避免点错世界。
+        var activeId = _store.ActiveInstance?.Id ?? "";
+        var orderedInstances = _store.Instances
+            .OrderByDescending(instance => string.Equals(instance.Id, activeId, StringComparison.Ordinal))
+            .ToList();
+        foreach (var instance in orderedInstances)
         {
             var instanceDir = PageUi.InstanceDir(_store, instance);
             if (SameDirectory(instanceDir, rootDir)) continue;
-            var name = string.IsNullOrWhiteSpace(instance.Name) ? "未命名版本" : instance.Name;
-            // 分组标题尽量简洁：名称已带版本 / 加载器时不再重复拼接。
-            var label = name;
-            if (!string.IsNullOrWhiteSpace(instance.Version)
-                && !name.Contains(instance.Version, StringComparison.OrdinalIgnoreCase))
-            {
-                label += " · " + instance.Version;
-            }
-            var loaderLabel = PageUi.LoaderLabel(instance.Loader);
-            if (!string.IsNullOrWhiteSpace(loaderLabel)
-                && !name.Contains(loaderLabel, StringComparison.OrdinalIgnoreCase))
-            {
-                label += " · " + loaderLabel;
-            }
+            var label = PageUi.InstanceDisplayName(instance);
+            var isActive = string.Equals(instance.Id, activeId, StringComparison.Ordinal);
             // 每个版本（saves 目录）一个分组键，分组标题就是版本名
-            ScanSavesDir(Path.Combine(instanceDir, "saves"), new SaveGroup(instance.Id, label), instance, showHidden, seen, ref total, ref hidden);
+            ScanSavesDir(Path.Combine(instanceDir, "saves"), new SaveGroup(instance.Id, label, isActive), instance, showHidden, seen, ref total, ref hidden, ref available);
         }
 
-        SavesSummary.Text = _savesScanError is not null
-            ? "读取存档失败：" + _savesScanError
-            : hidden > 0
-                ? $"共 {total} 个存档（{hidden} 个已隐藏）"
-                : $"共 {total} 个存档";
-        SavesEmpty.Visibility = _saves.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
-        SavesEmpty.Text = _saves.Count > 0
-            ? ""
-            : hidden > 0
-                ? "没有可显示的存档；勾选「显示已隐藏」查看被隐藏的存档。"
-                : "还没有存档。进入游戏创建世界后，这里会自动出现。";
+        _savesTotal = total;
+        _savesHidden = hidden;
+        _savesAvailable = available;
+        // 空态改由 SavesEmptyState 卡片承担；SavesEmpty 只作为启动进度 / 错误的状态行（见 SetStatus）。
+        SavesEmpty.Text = "";
+        SavesEmpty.Visibility = Visibility.Collapsed;
+        UpdateSavesViewState();
         _ = UpdateSaveSizesAsync();
         // 进入存档页时同步备份列表（此前只在点「备份」后才刷新，已备份过的存档看不到）
         if (_sub == "saves") LoadBackups();
@@ -257,7 +260,7 @@ public partial class GamesView : UserControl
 
     /// <summary>扫描单个 saves 目录并把存档加入列表；读不了时记录错误后继续扫描其它版本。</summary>
     private void ScanSavesDir(string savesDir, SaveGroup group, Instance? instance, bool showHidden,
-        HashSet<string> seen, ref int total, ref int hidden)
+        HashSet<string> seen, ref int total, ref int hidden, ref int available)
     {
         try
         {
@@ -273,6 +276,7 @@ public partial class GamesView : UserControl
                 var isHidden = _store.IsSaveHidden(fullPath);
                 if (isHidden) hidden++;
                 if (isHidden && !showHidden) continue;
+                available++;
 
                 var name = Path.GetFileName(fullPath);
                 var info = new FileInfo(levelFile);
@@ -314,6 +318,165 @@ public partial class GamesView : UserControl
 
     private static bool SameDirectory(string a, string b)
         => string.Equals(SafeFullPath(a), SafeFullPath(b), StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// 搜索匹配：存档名 / 所属版本（分组标题）/ 完整路径任一包含关键词即命中，忽略大小写；
+    /// 关键词为空（或只有空白）时匹配全部。
+    /// </summary>
+    internal static bool MatchesSaveQuery(string? name, string? instanceName, string? path, string? query)
+    {
+        if (string.IsNullOrWhiteSpace(query)) return true;
+        var keyword = query.Trim();
+        return (name?.Contains(keyword, StringComparison.OrdinalIgnoreCase) ?? false)
+            || (instanceName?.Contains(keyword, StringComparison.OrdinalIgnoreCase) ?? false)
+            || (path?.Contains(keyword, StringComparison.OrdinalIgnoreCase) ?? false);
+    }
+
+    private static bool MatchesSaveQuery(SaveItem save, string? query)
+        => MatchesSaveQuery(save.Name, save.InstanceName, save.Path, query);
+
+    /// <summary>
+    /// 按「扫描统计 + 当前搜索词 + 显示已隐藏 / 仅看收藏」统一刷新汇总、空态与列表可见性。
+    /// 规则：
+    /// · _saves 里是已通过「显示已隐藏 / 仅看收藏」的存档，搜索过滤在 _savesView 上再叠一层；
+    /// · 底层没有可显示的存档 → 基础空态（还没有存档 / 存档都被隐藏了 / 没有收藏的存档）；
+    /// · 底层有存档但搜索命中 0 个 → 搜索无匹配空态（「没有匹配的存档」+ 清除搜索）；
+    /// · 列表在命中 0 个时隐藏，过滤后为空的版本分组不会出现空标题。
+    /// </summary>
+    private void UpdateSavesViewState()
+    {
+        var query = _saveSearchQuery;
+        var hasQuery = query.Length > 0;
+        var onlyFavorite = OnlyFavoriteSavesBox.IsChecked == true;
+        var showHidden = ShowHiddenSavesBox.IsChecked == true;
+        var matched = _saves.Count(save => MatchesSaveQuery(save, query));
+
+        // 汇总：总数 / 隐藏数沿用旧格式；有搜索或「仅看收藏」时追加当前命中数。
+        var summary = _savesScanError is not null
+            ? "读取存档失败：" + _savesScanError
+            : $"共 {_savesTotal} 个存档";
+        if (_savesScanError is null)
+        {
+            if (_savesHidden > 0) summary += $"（{_savesHidden} 个已隐藏）";
+            if (hasQuery || onlyFavorite) summary += $" · 匹配 {matched} 个";
+        }
+        SavesSummary.Text = summary;
+        SavesSummary.ToolTip = summary;
+
+        var baseEmpty = _saves.Count == 0;
+        var noMatch = !baseEmpty && matched == 0;
+        SavesEmptyState.Visibility = baseEmpty ? Visibility.Visible : Visibility.Collapsed;
+        SavesNoMatchState.Visibility = noMatch ? Visibility.Visible : Visibility.Collapsed;
+        SavesList.Visibility = matched > 0 ? Visibility.Visible : Visibility.Collapsed;
+
+        if (noMatch)
+        {
+            SavesNoMatchDesc.Text = $"没有存档名称、所属版本或路径包含「{query}」的存档；换个关键词，或清除搜索查看全部存档。";
+            return;
+        }
+        if (!baseEmpty) return;
+
+        // 基础空态按原因区分：无存档 / 全被隐藏 / 仅看收藏没有命中 / 其它筛选组合。
+        string title;
+        string desc;
+        string? resetText = null;
+        if (_savesTotal == 0)
+        {
+            title = "还没有存档";
+            desc = "进入游戏创建世界后，这里会自动出现；也可以直接导入 .zip 存档，或打开存档文件夹确认路径。";
+        }
+        else if (_savesAvailable == 0 && _savesHidden > 0 && !showHidden)
+        {
+            title = "存档都被隐藏了";
+            desc = "没有可显示的存档；勾选右上角「显示已隐藏」（或点下方按钮）查看被隐藏的存档。";
+            resetText = "显示已隐藏";
+        }
+        else if (onlyFavorite && _savesAvailable > 0)
+        {
+            title = "没有收藏的存档";
+            desc = "点存档行尾的 ☆ 收藏后，这里会显示；也可以关闭「仅看收藏」查看全部存档。";
+            resetText = "取消仅看收藏";
+        }
+        else
+        {
+            title = "还没有可显示的存档";
+            desc = "当前筛选条件下没有可显示的存档；调整右上角的筛选条件后再试。";
+            resetText = "重置筛选";
+        }
+        SavesEmptyTitle.Text = title;
+        SavesEmptyDesc.Text = desc;
+        SavesEmptyResetButton.Content = resetText ?? "";
+        SavesEmptyResetButton.Visibility = resetText is null ? Visibility.Collapsed : Visibility.Visible;
+    }
+
+    /// <summary>搜索框内容变化：更新过滤词并刷新列表 / 汇总 / 空态；搜索词在重新扫描后保留。</summary>
+    private void SaveSearch_Changed(object sender, TextChangedEventArgs e)
+    {
+        var raw = SaveSearchBox.Text ?? "";
+        _saveSearchQuery = raw.Trim();
+        if (!IsLoaded || _savesView is null) return;
+        SaveSearchPlaceholder.Visibility = raw.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
+        ClearSaveSearchButton.Visibility = raw.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
+        _savesView.Refresh();
+        UpdateSavesViewState();
+    }
+
+    /// <summary>搜索框里按 Esc 清空搜索词。</summary>
+    private void SaveSearch_KeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key != Key.Escape || SaveSearchBox.Text.Length == 0) return;
+        e.Handled = true;
+        ClearSaveSearch();
+    }
+
+    private void ClearSaveSearch_Click(object sender, RoutedEventArgs e) => ClearSaveSearch();
+
+    /// <summary>清空搜索词并回到搜索框；TextChanged 会重新过滤并恢复空态 / 汇总。</summary>
+    private void ClearSaveSearch()
+    {
+        if (SaveSearchBox.Text.Length > 0)
+        {
+            SaveSearchBox.Text = "";
+        }
+        SaveSearchBox.Focus();
+    }
+
+    /// <summary>基础空态里的恢复按钮：按当前空态原因取消「仅看收藏」或勾选「显示已隐藏」。</summary>
+    private void ResetSaveFilter_Click(object sender, RoutedEventArgs e)
+    {
+        if (OnlyFavoriteSavesBox.IsChecked == true && _savesAvailable > 0)
+        {
+            OnlyFavoriteSavesBox.IsChecked = false;
+            return;
+        }
+        if (ShowHiddenSavesBox.IsChecked != true && _savesHidden > 0)
+        {
+            ShowHiddenSavesBox.IsChecked = true;
+            return;
+        }
+        OnlyFavoriteSavesBox.IsChecked = false;
+        ShowHiddenSavesBox.IsChecked = true;
+    }
+
+    /// <summary>
+    /// 右键菜单打开时把菜单的 DataContext 对齐到当前存档行：DataTemplate 里的 ContextMenu
+    /// 不一定能继承到最新行，沿用版本列表的做法显式修正，保证菜单项的 Tag / Header 绑定拿到当前存档。
+    /// </summary>
+    private void SavesList_ContextMenuOpening(object sender, ContextMenuEventArgs e)
+    {
+        if (e.OriginalSource is not FrameworkElement source) return;
+        var row = source.DataContext as SaveItem;
+        var node = e.OriginalSource as DependencyObject;
+        while (node is Visual current)
+        {
+            if (current is FrameworkElement { ContextMenu: { } menu })
+            {
+                menu.DataContext = row;
+                return;
+            }
+            node = VisualTreeHelper.GetParent(current);
+        }
+    }
 
     /// <summary>存档大小在后台统计，避免大世界扫描阻塞 UI；重新扫描或离开页面时取消旧任务。</summary>
     private async Task UpdateSaveSizesAsync()
@@ -407,6 +570,29 @@ public partial class GamesView : UserControl
         catch (Exception ex)
         {
             SavesStatus.Text = "打开目录失败：" + ex.Message;
+        }
+    }
+
+    /// <summary>
+    /// 右键「数据包…」：打开应用内模态 WorldDatapacksView，管理这个存档的 datapacks
+    /// （导入本地数据包 / 版本数据包池导入 / 检查更新）；存档目录不存在时提示并刷新列表。
+    /// </summary>
+    private void ManageWorldDatapacks_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not FrameworkElement { Tag: SaveItem save }) return;
+        if (string.IsNullOrWhiteSpace(save.Path) || !Directory.Exists(save.Path))
+        {
+            SavesStatus.Text = "打开数据包管理失败：存档目录不存在，可能已被移动或删除。";
+            MainWindow.ShowToast("存档目录不存在，无法管理数据包。", warning: true);
+            LoadSaves();
+            return;
+        }
+
+        var main = MainWindow.Current ?? Window.GetWindow(this) as MainWindow;
+        if (main is null || !main.ShowModal(new WorldDatapacksView(_store, save), "世界数据包"))
+        {
+            SavesStatus.Text = "打开数据包管理失败：无法显示窗口。";
+            MainWindow.ShowToast("无法打开数据包管理窗口。", warning: true);
         }
     }
 
@@ -547,6 +733,421 @@ public partial class GamesView : UserControl
         return string.IsNullOrWhiteSpace(name) ? "world" : name.Trim();
     }
 
+    /* ---------------- 存档重命名 / 复制 / 导出 ---------------- */
+
+    /// <summary>
+    /// 右键「重命名…」：用内置模态输入卡片取新名称（取消 / Esc 不操作），
+    /// 校验通过后移动存档目录，并把收藏 / 隐藏里记录的旧完整路径同步成新路径。
+    /// </summary>
+    private async void RenameSave_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not FrameworkElement { Tag: SaveItem save }) return;
+        var oldPath = SafeFullPath(save.Path);
+        if (!Directory.Exists(oldPath))
+        {
+            SavesStatus.Text = "重命名失败：存档目录不存在，可能已被移动或删除。";
+            MainWindow.ShowToast("重命名失败：存档目录不存在。", warning: true);
+            LoadSaves();
+            return;
+        }
+
+        string? input;
+        var main = MainWindow.Current ?? Window.GetWindow(this) as MainWindow;
+        if (main is not null)
+        {
+            // 确定 → 去掉首尾空白的名称；取消 / Esc / 点遮罩 → null。
+            input = await main.ShowModalAsync(new TextPromptView("存档名称", save.Name), "重命名存档") as string;
+        }
+        else
+        {
+            // 极端情况下没有主窗口：退回独立输入对话框（仍可输入 / 取消）。
+            input = TextPromptWindow.Prompt(Window.GetWindow(this), "重命名存档", "存档名称", save.Name);
+        }
+        if (input is null) return; // 用户取消，不操作
+
+        var oldName = Path.GetFileName(oldPath);
+        if (string.Equals(input.Trim(), oldName, StringComparison.Ordinal))
+        {
+            // 同名同大小写：直接不操作，也不弹错误。
+            SavesStatus.Text = "名称未变化，未做修改。";
+            return;
+        }
+        var error = ValidateSaveName(input, oldPath, out var targetPath, out var caseOnlyChange);
+        if (error is not null)
+        {
+            SavesStatus.Text = "重命名失败：" + error;
+            MainWindow.ShowToast("重命名失败：" + error, warning: true);
+            return;
+        }
+        var newName = Path.GetFileName(targetPath);
+
+        try
+        {
+            MoveSaveDirectory(oldPath, targetPath, caseOnlyChange);
+        }
+        catch (Exception ex)
+        {
+            // 移动失败时原目录仍在原处，不做任何记录改动。
+            SavesStatus.Text = "重命名失败：" + ex.Message;
+            MainWindow.ShowToast("重命名失败：" + ex.Message, warning: true);
+            AppServices.Log($"重命名存档失败：{oldPath} → {targetPath}（{ex.Message}）");
+            return;
+        }
+
+        try
+        {
+            // 收藏 / 隐藏都按完整路径记录：旧路径 → 新路径，再落盘。
+            ReplacePathInList(_store.Data.FavoriteSavePaths ??= new(), oldPath, targetPath);
+            ReplacePathInList(_store.HiddenSaves, oldPath, targetPath);
+            _store.Save();
+        }
+        catch (Exception ex)
+        {
+            // 目录已经改名成功；这里只报告记录同步失败，避免误报「重命名失败」。
+            SavesStatus.Text = $"已重命名为「{newName}」，但保存收藏 / 隐藏记录失败：{ex.Message}";
+            MainWindow.ShowToast("存档已重命名，但保存记录失败：" + ex.Message, warning: true);
+            AppServices.Log($"重命名后同步收藏 / 隐藏记录失败：{oldPath} → {targetPath}（{ex.Message}）");
+            LoadSaves();
+            return;
+        }
+
+        SavesStatus.Text = $"已重命名存档「{oldName}」为「{newName}」。";
+        MainWindow.ShowToast($"已重命名存档为「{newName}」");
+        LoadSaves();
+    }
+
+    /// <summary>Windows 保留设备名：即使带扩展名（如 CON.txt）也不能作为目录名。</summary>
+    private static readonly HashSet<string> ReservedSaveNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+    {
+        "CON", "PRN", "AUX", "NUL",
+        "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8", "COM9",
+        "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9",
+    };
+
+    /// <summary>判断名称是否为 Windows 保留设备名（比较第一个点之前的部分，忽略大小写与尾部空格）。</summary>
+    internal static bool IsReservedSaveName(string? name)
+    {
+        if (string.IsNullOrWhiteSpace(name)) return false;
+        var stem = name.Split('.')[0].TrimEnd(' ');
+        return ReservedSaveNames.Contains(stem);
+    }
+
+    /// <summary>
+    /// 校验重命名输入并算出目标完整路径，返回 null 表示通过，否则返回可直接展示的原因。
+    /// 覆盖：非空、长度上限、非法文件名字符、保留设备名、. / ..、以点或空格结尾、
+    /// 同名同大小写（返回「名称未变化」）、目标已存在（仅大小写变化时放行，由 <see cref="MoveSaveDirectory"/> 规避 Windows 限制）。
+    /// </summary>
+    internal static string? ValidateSaveName(string? input, string oldPath, out string targetPath, out bool caseOnlyChange)
+    {
+        targetPath = "";
+        caseOnlyChange = false;
+        var raw = input ?? "";
+        if (string.IsNullOrWhiteSpace(raw)) return "存档名称不能为空。";
+        var name = raw.Trim();
+        if (name is "." or "..") return "存档名称不能是 . 或 ..。";
+        // 输入框会去掉首尾空白，但直接调用这里时也可能带尾部空格 / 点；Windows 会静默去掉尾部点与空格，必须拒绝。
+        if (raw.EndsWith('.') || raw.EndsWith(' ')) return "存档名称不能以点或空格结尾。";
+        if (name.Length > MaxSaveNameLength) return $"存档名称不能超过 {MaxSaveNameLength} 个字符。";
+        if (name.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0)
+            return "存档名称不能包含 \\ / : * ? \" < > | 等非法字符。";
+        if (IsReservedSaveName(name)) return $"「{name}」是 Windows 保留名称，不能用作存档文件夹名。";
+
+        var oldFull = SafeFullPath(oldPath);
+        var oldName = Path.GetFileName(oldFull);
+        var parentDir = Path.GetDirectoryName(oldFull);
+        if (string.IsNullOrEmpty(parentDir) || oldName.Length == 0) return "无法确定存档所在目录。";
+        if (string.Equals(name, oldName, StringComparison.Ordinal)) return "名称未变化。";
+
+        var candidate = Path.GetFullPath(Path.Combine(parentDir, name));
+        // 双保险：即使名称里夹带路径分隔符，也不允许把目标带到存档目录之外。
+        if (!string.Equals(Path.GetDirectoryName(candidate), parentDir, StringComparison.OrdinalIgnoreCase))
+            return "存档名称不能包含路径分隔符。";
+        targetPath = candidate;
+        caseOnlyChange = string.Equals(oldFull, candidate, StringComparison.OrdinalIgnoreCase);
+        if (!caseOnlyChange && (Directory.Exists(candidate) || File.Exists(candidate)))
+            return $"已存在同名文件夹或文件：{candidate}";
+        return null;
+    }
+
+    /// <summary>
+    /// 移动存档目录。仅大小写变化时，Windows 下直接 Move 可能被当成「目标已存在」，
+    /// 所以先改到同目录的临时名再改到目标名；第二步失败会尽量改回原名，保证原文件不丢。
+    /// </summary>
+    internal static void MoveSaveDirectory(string oldPath, string newPath, bool caseOnlyChange)
+    {
+        if (!caseOnlyChange)
+        {
+            Directory.Move(oldPath, newPath);
+            return;
+        }
+        var parentDir = Path.GetDirectoryName(SafeFullPath(oldPath))
+            ?? throw new IOException("无法确定存档所在目录。");
+        var tempPath = Path.Combine(parentDir, $".lcl-rename-{Guid.NewGuid():N}");
+        Directory.Move(oldPath, tempPath);
+        try
+        {
+            Directory.Move(tempPath, newPath);
+        }
+        catch
+        {
+            // 第二步失败时改回原名，避免存档停留在临时目录里。
+            try { Directory.Move(tempPath, oldPath); } catch { /* 回滚失败不掩盖原始错误 */ }
+            throw;
+        }
+    }
+
+    /// <summary>
+    /// 把路径列表里指向旧存档目录的项替换为新路径（按完整路径忽略大小写比较），返回替换的项数；
+    /// 替换后若出现重复的新路径（历史脏数据）只保留第一条。
+    /// </summary>
+    internal static int ReplacePathInList(List<string> paths, string oldPath, string newPath)
+    {
+        var oldFull = SafeFullPath(oldPath);
+        var newFull = SafeFullPath(newPath);
+        var replaced = 0;
+        for (var i = 0; i < paths.Count; i++)
+        {
+            if (!SavePathEquals(paths[i], oldFull)) continue;
+            paths[i] = newFull;
+            replaced++;
+        }
+        if (replaced > 0)
+        {
+            var first = paths.FindIndex(path => SavePathEquals(path, newFull));
+            if (first >= 0)
+            {
+                for (var i = paths.Count - 1; i > first; i--)
+                {
+                    if (SavePathEquals(paths[i], newFull)) paths.RemoveAt(i);
+                }
+            }
+        }
+        return replaced;
+    }
+
+    private static bool SavePathEquals(string? a, string? b)
+        => string.Equals(SafeFullPath(a ?? ""), SafeFullPath(b ?? ""), StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// 右键「复制一份」：在同 saves 目录创建「原名 - 副本」（冲突时追加 (2)、(3)…），
+    /// 后台递归复制；单文件被占用 / 无权限时跳过并记日志。副本不写入收藏 / 隐藏记录。
+    /// </summary>
+    private async void DuplicateSave_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not FrameworkElement { Tag: SaveItem save }) return;
+        if (!Directory.Exists(save.Path))
+        {
+            SavesStatus.Text = "复制失败：源存档目录不存在，可能已被移动或删除。";
+            MainWindow.ShowToast("复制失败：源存档目录不存在。", warning: true);
+            LoadSaves();
+            return;
+        }
+        var parentDir = Path.GetDirectoryName(SafeFullPath(save.Path));
+        if (string.IsNullOrEmpty(parentDir))
+        {
+            SavesStatus.Text = "复制失败：无法确定存档所在目录。";
+            MainWindow.ShowToast("复制失败：无法确定存档所在目录。", warning: true);
+            return;
+        }
+
+        SavesStatus.Text = $"正在复制存档「{save.Name}」…";
+        try
+        {
+            var targetDir = ResolveDuplicateTargetDir(parentDir, save.Name);
+            var skipped = await Task.Run(() => CopySaveDirectory(save.Path, targetDir));
+            var targetName = Path.GetFileName(targetDir);
+            var hasLevel = File.Exists(Path.Combine(targetDir, "level.dat"));
+            var message = skipped > 0
+                ? $"已复制为「{targetName}」（跳过 {skipped} 个被占用或无法读取的文件）。"
+                : $"已复制为「{targetName}」。";
+            if (!hasLevel) message += " 注意：副本里没有 level.dat，可能无法在列表中显示，请检查被跳过的文件。";
+            SavesStatus.Text = message;
+            MainWindow.ShowToast(hasLevel
+                    ? (skipped > 0 ? $"已复制存档「{targetName}」，跳过 {skipped} 个文件" : $"已复制存档「{targetName}」")
+                    : "副本已创建，但缺少 level.dat，请检查",
+                warning: !hasLevel || skipped > 0);
+            LoadSaves();
+        }
+        catch (Exception ex)
+        {
+            SavesStatus.Text = "复制失败：" + ex.Message;
+            MainWindow.ShowToast("复制失败：" + ex.Message, warning: true);
+            AppServices.Log($"复制存档失败：{save.Path}（{ex.Message}）");
+        }
+    }
+
+    /// <summary>副本目录名：index 1 →「原名 - 副本」，index 2 →「原名 - 副本 (2)」，以此类推。</summary>
+    internal static string DuplicateSaveName(string originalName, int index)
+    {
+        var baseName = string.IsNullOrWhiteSpace(originalName) ? "存档" : originalName.Trim();
+        return index <= 1 ? $"{baseName} - 副本" : $"{baseName} - 副本 ({index})";
+    }
+
+    /// <summary>在 parentDir 下为 originalName 找一个不冲突的副本目录（跳过已存在的目录 / 文件）。</summary>
+    internal static string ResolveDuplicateTargetDir(string parentDir, string originalName)
+    {
+        for (var index = 1; index <= 9999; index++)
+        {
+            var candidate = Path.Combine(parentDir, SanitizeName(DuplicateSaveName(originalName, index)));
+            if (!Directory.Exists(candidate) && !File.Exists(candidate)) return candidate;
+        }
+        throw new IOException("无法生成副本名称：同名副本过多。");
+    }
+
+    /// <summary>
+    /// 递归复制世界目录到 targetDir：单文件被占用 / 无权限时跳过并记录，返回跳过的文件数；
+    /// 复制中途出现致命错误时尽量删掉半成品目标目录，避免在 saves 下留下不完整的世界。
+    /// </summary>
+    internal static int CopySaveDirectory(string sourceDir, string targetDir)
+    {
+        if (!Directory.Exists(sourceDir)) throw new DirectoryNotFoundException("源存档目录不存在。");
+        var sourceFull = SafeFullPath(sourceDir);
+        var targetFull = SafeFullPath(targetDir);
+        if (string.Equals(sourceFull, targetFull, StringComparison.OrdinalIgnoreCase))
+            throw new IOException("副本目录不能与源存档目录相同。");
+        if (targetFull.StartsWith(sourceFull + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
+            throw new IOException("副本目录不能放在源存档目录内部。");
+        var targetExisted = Directory.Exists(targetFull);
+        if (targetExisted && Directory.EnumerateFileSystemEntries(targetFull).Any())
+            throw new IOException("目标目录已存在且非空：" + targetFull);
+        var skipped = 0;
+        try
+        {
+            Directory.CreateDirectory(targetFull);
+            foreach (var dir in Directory.EnumerateDirectories(sourceFull, "*", SearchOption.AllDirectories))
+            {
+                var relative = Path.GetRelativePath(sourceFull, dir);
+                var destDir = Paths.CombineInside(targetFull, relative);
+                if (destDir is null) { skipped++; continue; }
+                Directory.CreateDirectory(destDir);
+            }
+            foreach (var file in Directory.EnumerateFiles(sourceFull, "*", SearchOption.AllDirectories))
+            {
+                var relative = Path.GetRelativePath(sourceFull, file);
+                var destination = Paths.CombineInside(targetFull, relative);
+                if (destination is null)
+                {
+                    skipped++;
+                    AppServices.Log($"复制存档跳过越界路径：{file}");
+                    continue;
+                }
+                try
+                {
+                    Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
+                    File.Copy(file, destination, overwrite: false);
+                }
+                catch (Exception ex)
+                {
+                    skipped++;
+                    AppServices.Log($"复制存档跳过文件：{file}（{ex.Message}）");
+                }
+            }
+            return skipped;
+        }
+        catch
+        {
+            // 只清理本次新建的目标目录；调用前就存在的空目录不替用户删除。
+            try { if (!targetExisted && Directory.Exists(targetFull)) Directory.Delete(targetFull, recursive: true); } catch { /* 清理失败不掩盖原错误 */ }
+            throw;
+        }
+    }
+
+    /// <summary>
+    /// 右键「导出为 zip…」：选择保存位置（默认 存档名.zip），后台把世界目录打包到 zip 根目录
+    /// （level.dat 在根，与「备份」一致，可直接用「导入存档」再导入）；只读源存档，不改动原文件。
+    /// </summary>
+    private async void ExportSaveZip_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not FrameworkElement { Tag: SaveItem save }) return;
+        var dialog = new Microsoft.Win32.SaveFileDialog
+        {
+            Title = "导出存档为 zip",
+            Filter = "存档压缩包 (*.zip)|*.zip",
+            FileName = SanitizeName(save.Name) + ".zip",
+            DefaultExt = ".zip",
+            AddExtension = true,
+            OverwritePrompt = true,
+        };
+        if (dialog.ShowDialog() != true)
+        {
+            SavesStatus.Text = "已取消导出。";
+            return;
+        }
+        var zipPath = dialog.FileName;
+        if (!Directory.Exists(save.Path))
+        {
+            SavesStatus.Text = "导出失败：存档目录不存在，可能已被移动或删除。";
+            MainWindow.ShowToast("导出失败：存档目录不存在。", warning: true);
+            LoadSaves();
+            return;
+        }
+
+        SavesStatus.Text = $"正在导出存档「{save.Name}」…";
+        try
+        {
+            var (files, skipped) = await Task.Run(() => ExportSaveToZip(save.Path, zipPath));
+            var message = skipped > 0
+                ? $"已导出存档「{save.Name}」到 {zipPath}（{files} 个文件，跳过 {skipped} 个被占用或无法读取的文件）。"
+                : $"已导出存档「{save.Name}」到 {zipPath}（{files} 个文件）。";
+            SavesStatus.Text = message;
+            MainWindow.ShowToast(skipped > 0 ? $"已导出「{save.Name}」，跳过 {skipped} 个文件" : $"已导出存档「{save.Name}」",
+                warning: skipped > 0);
+        }
+        catch (Exception ex)
+        {
+            SavesStatus.Text = "导出失败：" + ex.Message;
+            MainWindow.ShowToast("导出失败：" + ex.Message, warning: true);
+            AppServices.Log($"导出存档失败：{save.Path} → {zipPath}（{ex.Message}）");
+        }
+    }
+
+    /// <summary>
+    /// 以世界目录为根导出 zip：level.dat 等文件直接在压缩包根目录（与「备份」一致），
+    /// 可直接用「导入存档」再导入。先写同目录临时文件，成功后再替换目标，失败不会留下半截 zip；
+    /// 导出位置不能在存档目录内部，避免把生成的 zip 打进自己。单文件被占用时跳过并记录。
+    /// </summary>
+    internal static (int Files, int Skipped) ExportSaveToZip(string sourceDir, string zipPath)
+    {
+        if (!Directory.Exists(sourceDir)) throw new DirectoryNotFoundException("存档目录不存在。");
+        var sourceFull = SafeFullPath(sourceDir);
+        var targetFull = Path.GetFullPath(zipPath);
+        if (targetFull.StartsWith(sourceFull + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
+            throw new IOException("导出位置不能放在存档目录内部，请选择其他文件夹。");
+        var parentDir = Path.GetDirectoryName(targetFull);
+        if (!string.IsNullOrEmpty(parentDir)) Directory.CreateDirectory(parentDir);
+        var tempZip = targetFull + ".tmp-" + Guid.NewGuid().ToString("N");
+        var files = 0;
+        var skipped = 0;
+        try
+        {
+            using (var zip = ZipFile.Open(tempZip, ZipArchiveMode.Create))
+            {
+                foreach (var file in Directory.EnumerateFiles(sourceFull, "*", SearchOption.AllDirectories))
+                {
+                    var relative = Path.GetRelativePath(sourceFull, file).Replace('\\', '/');
+                    try
+                    {
+                        zip.CreateEntryFromFile(file, relative, CompressionLevel.Fastest);
+                        files++;
+                    }
+                    catch (Exception ex)
+                    {
+                        skipped++;
+                        AppServices.Log($"导出存档跳过文件：{file}（{ex.Message}）");
+                    }
+                }
+            }
+            if (files == 0) throw new IOException("存档目录里没有可导出的文件（可能全部被占用）。");
+            File.Move(tempZip, targetFull, overwrite: true);
+            return (files, skipped);
+        }
+        catch
+        {
+            try { if (File.Exists(tempZip)) File.Delete(tempZip); } catch { /* 清理失败不掩盖原错误 */ }
+            throw;
+        }
+    }
+
     private async void EnterSave_Click(object sender, RoutedEventArgs e)
     {
         if (sender is not FrameworkElement { Tag: SaveItem save }) return;
@@ -607,6 +1208,8 @@ public partial class GamesView : UserControl
         }
         ScreenshotsSummary.Text = _screenshots.Count == 0 ? "" : $"共 {_screenshots.Count} 张截图";
         ScreenshotsEmpty.Visibility = _screenshots.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+        ScreenshotsSummaryBadge.Visibility = _screenshots.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
+        ScreenshotsEmptyCard.Visibility = ScreenshotsEmpty.Visibility;
 
         // 预览打开时列表可能被刷新 / 删除：保持预览有效并跳到最近的一张
         if (_previewIndex >= 0)
@@ -1453,8 +2056,8 @@ private void LoadAccounts()
         });
     }
 }
-/// <summary>多开方案的一行：账户下拉 + 版本下拉 + 删除。</summary>
-private readonly List<(ComboBox Account, ComboBox Instance, Grid Row)> _multiRows = new();
+/// <summary>多开方案的一行：序号 + 账户下拉 + 版本下拉 + 删除；整行是一张轻量卡片。</summary>
+private readonly List<(ComboBox Account, ComboBox Instance, Border Card, TextBlock Index)> _multiRows = new();
 
 /// <summary>进入多开页时准备默认方案（当前账户 / 当前版本）。</summary>
 private void LoadMultiInstanceSummary()
@@ -1474,6 +2077,19 @@ private void ResetMultiRows()
 }
 private void MultiAddRow_Click(object sender, RoutedEventArgs e) => AddMultiRow(null, null);
 
+    /// <summary>
+    /// 多开下拉的自定义模板：GlassComboBox 的选中项展示不走 DisplayMemberPath，
+    /// 这里显式给 ItemTemplate，保证选中框与下拉项都显示友好名称而不是对象类型名。
+    /// </summary>
+    private static DataTemplate ChoiceTemplate(string path)
+    {
+        var factory = new FrameworkElementFactory(typeof(TextBlock));
+        factory.SetBinding(TextBlock.TextProperty, new Binding(path));
+        factory.SetValue(TextBlock.TextTrimmingProperty, TextTrimming.CharacterEllipsis);
+        factory.SetValue(TextBlock.VerticalAlignmentProperty, VerticalAlignment.Center);
+        return new DataTemplate { VisualTree = factory };
+    }
+
 private void AddMultiRow(Account? account, Instance? instance)
 {
     if (_accountItems.Count == 0 || _store.Instances.Count == 0)
@@ -1482,34 +2098,59 @@ private void AddMultiRow(Account? account, Instance? instance)
         return;
     }
 
-    var row = new Grid { Margin = new Thickness(0, 0, 0, 8) };
-    row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(96) });
-    row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(220) });
-    row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(52) });
-    row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(220) });
+    var card = new Border { Style = (Style)FindResource("MultiRowCard") };
+    var row = new Grid();
+    row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+    row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
     row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+    row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+    row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+    row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
 
-    var accountLabel = new TextBlock { Text = "账户", VerticalAlignment = VerticalAlignment.Center, Opacity = 0.7 };
+    // 行首序号：删除行后由 RenumberMultiRows 重新编号
+    var indexText = new TextBlock
+    {
+        Style = (Style)FindResource("MultiRowIndexText"),
+        Text = (_multiRows.Count + 1).ToString(),
+    };
+    var indexBadge = new Border
+    {
+        Style = (Style)FindResource("MultiRowIndex"),
+        Child = indexText,
+        Margin = new Thickness(0, 0, 6, 0),
+    };
+
+    var accountLabel = new TextBlock
+    {
+        Text = "账户",
+        Style = (Style)FindResource("MultiRowLabel"),
+        Margin = new Thickness(2, 0, 7, 0),
+    };
     var accountBox = new ComboBox
     {
         Style = (Style)FindResource("GlassComboBox"),
         ItemsSource = _accountItems,
-        DisplayMemberPath = nameof(AccountItem.DisplayName),
+        ItemTemplate = ChoiceTemplate(nameof(AccountItem.DisplayName)),
         Height = 32,
-        Margin = new Thickness(0, 0, 8, 0),
+        Margin = new Thickness(0, 0, 10, 0),
         VerticalAlignment = VerticalAlignment.Center,
     };
     var accountMatch = _accountItems.FirstOrDefault(item => account is not null && item.Account.Id == account.Id);
     accountBox.SelectedItem = accountMatch ?? _accountItems[0];
 
-    var launchLabel = new TextBlock { Text = "启动", VerticalAlignment = VerticalAlignment.Center, Opacity = 0.7 };
+    var launchLabel = new TextBlock
+    {
+        Text = "启动版本",
+        Style = (Style)FindResource("MultiRowLabel"),
+        Margin = new Thickness(0, 0, 7, 0),
+    };
     var instanceBox = new ComboBox
     {
         Style = (Style)FindResource("GlassComboBox"),
         ItemsSource = _store.Instances,
-        DisplayMemberPath = nameof(Instance.Name),
+        ItemTemplate = ChoiceTemplate(nameof(Instance.Name)),
         Height = 32,
-        Margin = new Thickness(0, 0, 8, 0),
+        Margin = new Thickness(0, 0, 10, 0),
         VerticalAlignment = VerticalAlignment.Center,
     };
     instanceBox.SelectedItem = instance is not null && _store.Instances.Contains(instance)
@@ -1520,36 +2161,47 @@ private void AddMultiRow(Account? account, Instance? instance)
     {
         Content = "✕",
         Style = (Style)FindResource("GhostButton"),
-        Width = 32,
+        Width = 30,
         Height = 30,
-        HorizontalAlignment = HorizontalAlignment.Left,
+        Padding = new Thickness(0),
+        HorizontalAlignment = HorizontalAlignment.Right,
         ToolTip = "移除这一行",
     };
 
-    Grid.SetColumn(accountLabel, 0);
-    Grid.SetColumn(accountBox, 1);
-    Grid.SetColumn(launchLabel, 2);
-    Grid.SetColumn(instanceBox, 3);
-    Grid.SetColumn(remove, 4);
+    Grid.SetColumn(indexBadge, 0);
+    Grid.SetColumn(accountLabel, 1);
+    Grid.SetColumn(accountBox, 2);
+    Grid.SetColumn(launchLabel, 3);
+    Grid.SetColumn(instanceBox, 4);
+    Grid.SetColumn(remove, 5);
+    row.Children.Add(indexBadge);
     row.Children.Add(accountLabel);
     row.Children.Add(accountBox);
     row.Children.Add(launchLabel);
     row.Children.Add(instanceBox);
     row.Children.Add(remove);
+    card.Child = row;
 
-    var entry = (accountBox, instanceBox, row);
+    var entry = (accountBox, instanceBox, card, indexText);
     _multiRows.Add(entry);
-    MultiRowsPanel.Children.Add(row);
+    MultiRowsPanel.Children.Add(card);
 
     remove.Click += (_, _) =>
     {
         _multiRows.Remove(entry);
-        MultiRowsPanel.Children.Remove(row);
+        MultiRowsPanel.Children.Remove(card);
+        RenumberMultiRows();
         UpdateMultiSelection();
     };
     accountBox.SelectionChanged += (_, _) => UpdateMultiSelection();
     instanceBox.SelectionChanged += (_, _) => UpdateMultiSelection();
     UpdateMultiSelection();
+}
+
+/// <summary>删除某一行后重排剩余行的序号。</summary>
+private void RenumberMultiRows()
+{
+    for (var i = 0; i < _multiRows.Count; i++) _multiRows[i].Index.Text = (i + 1).ToString();
 }
 
 private void UpdateMultiSelection()
@@ -1576,16 +2228,22 @@ private void MultiAccountsEmptyPlaceholder()
 {
     var hasData = _accountItems.Count > 0 && _store.Instances.Count > 0;
     if (hasData || MultiRowsPanel.Children.Count > 0) return;
-    var hint = new TextBlock
+    var hintText = new TextBlock
     {
         Text = _accountItems.Count == 0
             ? "先在「账户」页添加账户，再回来配置多开方案。"
             : "先在「版本」页创建并安装版本，再回来配置多开方案。",
-        Margin = new Thickness(0, 8, 0, 8),
-        Opacity = 0.75,
+        Style = (Style)FindResource("MutedText"),
+        TextAlignment = TextAlignment.Center,
         TextWrapping = TextWrapping.Wrap,
     };
-    MultiRowsPanel.Children.Add(hint);
+    MultiRowsPanel.Children.Add(new Border
+    {
+        Style = (Style)FindResource("EmptyStateCard"),
+        Padding = new Thickness(18, 16, 18, 16),
+        Margin = new Thickness(0, 4, 0, 4),
+        Child = hintText,
+    });
 }
 
 private void OpenInstances_Click(object sender, RoutedEventArgs e)
@@ -1794,8 +2452,12 @@ private async void MultiLaunch_Click(object sender, RoutedEventArgs e)
         {
             AppServices.Log("读取存档备份失败：" + ex.Message);
         }
-        BackupsTitle.Visibility = _backups.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
-        BackupsEmpty.Visibility = _backups.Count > 0 ? Visibility.Collapsed : Visibility.Visible;
+        // 有备份时显示标题与列表；没有备份时只显示空态卡片，避免「标题在、内容空」的断裂感。
+        var hasBackups = _backups.Count > 0;
+        BackupsHeader.Visibility = hasBackups ? Visibility.Visible : Visibility.Collapsed;
+        BackupsTitle.Visibility = BackupsHeader.Visibility;
+        BackupsEmpty.Visibility = hasBackups ? Visibility.Collapsed : Visibility.Visible;
+        BackupsEmptyCard.Visibility = BackupsEmpty.Visibility;
     }
 
     private void OpenBackup_Click(object sender, RoutedEventArgs e)
@@ -1942,10 +2604,11 @@ private async void MultiLaunch_Click(object sender, RoutedEventArgs e)
     /// </summary>
     public sealed class SaveGroup
     {
-        public SaveGroup(string instanceId, string title)
+        public SaveGroup(string instanceId, string title, bool isActive = false)
         {
             InstanceId = instanceId;
             Title = title;
+            IsActive = isActive;
         }
 
         /// <summary>所属版本的 Id；游戏根目录为空字符串。</summary>
@@ -1953,6 +2616,9 @@ private async void MultiLaunch_Click(object sender, RoutedEventArgs e)
 
         /// <summary>分组标题（版本名）。</summary>
         public string Title { get; }
+
+        /// <summary>是否是当前启动版本（用于在分组标题上显示「当前版本」标记）。</summary>
+        public bool IsActive { get; }
     }
 
     public sealed class SaveItem : INotifyPropertyChanged
@@ -1967,6 +2633,11 @@ private async void MultiLaunch_Click(object sender, RoutedEventArgs e)
 
         /// <summary>归属版本的显示名，例如「生存 · 1.20.1 · Fabric」；游戏根目录存档为「游戏根目录」。</summary>
         public string InstanceName { get; init; } = "";
+
+        /// <summary>「进入」按钮的提示：明确会用哪个版本启动，避免同名存档点错版本。</summary>
+        public string EnterHint => string.IsNullOrWhiteSpace(InstanceName)
+            ? "使用存档所属版本启动并进入这个世界"
+            : $"使用「{InstanceName}」启动并进入这个世界（模组与皮肤补丁按该版本加载）";
 
         /// <summary>归属版本；游戏根目录存档为 null。</summary>
         public Instance? Instance { get; init; }
@@ -1986,11 +2657,14 @@ private async void MultiLaunch_Click(object sender, RoutedEventArgs e)
                 PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(IsFavorite)));
                 PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(FavoriteGlyph)));
                 PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(FavoriteLabel)));
+                PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(FavoriteActionText)));
             }
         }
 
         public string FavoriteGlyph => IsFavorite ? "★" : "☆";
         public string FavoriteLabel => IsFavorite ? "取消收藏" : "收藏存档";
+        /// <summary>右键菜单文案（与版本列表的菜单风格一致）：收藏 / 取消收藏。</summary>
+        public string FavoriteActionText => IsFavorite ? "取消收藏" : "收藏";
 
         public bool IsHidden { get; init; }
 

@@ -14,6 +14,25 @@
     <Window.Resources>
         <!-- 应用内模态层（LCML 风格）的压暗背景：深色半透明，深浅主题下都能把居中的玻璃卡片托出来 -->
         <SolidColorBrush x:Key="ModalDimBrush" Color="#99000000" />
+
+        <!-- 标题栏窗口按钮：扁平图标 + 悬停反馈；关闭按钮悬停变红 -->
+        <Style x:Key="TitleBarButton" TargetType="Button" BasedOn="{StaticResource GhostButton}">
+            <Setter Property="Width" Value="36" />
+            <Setter Property="Height" Value="30" />
+            <Setter Property="Padding" Value="0" />
+            <Setter Property="FontFamily" Value="Segoe MDL2 Assets" />
+            <Setter Property="FontSize" Value="10" />
+            <Setter Property="FontWeight" Value="Normal" />
+            <Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}" />
+        </Style>
+        <Style x:Key="TitleBarCloseButton" TargetType="Button" BasedOn="{StaticResource TitleBarButton}">
+            <Style.Triggers>
+                <Trigger Property="IsMouseOver" Value="True">
+                    <Setter Property="Background" Value="{DynamicResource RedBrush}" />
+                    <Setter Property="Foreground" Value="White" />
+                </Trigger>
+            </Style.Triggers>
+        </Style>
     </Window.Resources>
 
     <shell:WindowChrome.WindowChrome>
@@ -33,10 +52,10 @@
             <Grid.RowDefinitions>
                 <RowDefinition Height="46" />
                 <RowDefinition Height="*" />
-                <RowDefinition Height="0" />
+                <RowDefinition Height="30" />
             </Grid.RowDefinitions>
             <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="236" />
+                <ColumnDefinition Width="204" />
                 <ColumnDefinition Width="*" />
             </Grid.ColumnDefinitions>
 
@@ -51,34 +70,50 @@
             <!-- 新布局：顶部只保留品牌 / 当前页面 / 窗口按钮；主导航移到左侧竖向侧栏 -->
             <Grid Grid.Row="0" Grid.ColumnSpan="2" Background="{DynamicResource GlassBrush}" MouseLeftButtonDown="TitleBar_MouseLeftButtonDown">
                 <Border BorderBrush="{DynamicResource LineBrush}" BorderThickness="0,0,0,1" />
-                <Grid Margin="18,0,8,0">
+                <Grid Margin="14,0,8,0">
                     <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                        <Image Width="25" Height="25" Source="/Assets/app.png" Stretch="Uniform" RenderOptions.BitmapScalingMode="HighQuality" />
+                        <Border Width="30" Height="30" CornerRadius="9" Background="{DynamicResource AccentGradientBrush}">
+                            <Image Width="21" Height="21" Source="/Assets/app.png" Stretch="Uniform"
+                                   RenderOptions.BitmapScalingMode="HighQuality" />
+                        </Border>
                         <TextBlock Text="Lively Craft Launcher" FontSize="13" FontWeight="Bold" Margin="9,0,0,0"
                                    Foreground="{DynamicResource TextBrush}" VerticalAlignment="Center" />
-                        <Border Width="1" Height="18" Background="{DynamicResource LineBrush}" Margin="14,0" />
+                        <Border Width="1" Height="18" Background="{DynamicResource LineBrush}" Margin="12,0" />
                         <TextBlock Text="{Binding PageTitle}" FontSize="12.5" FontWeight="SemiBold"
                                    Foreground="{DynamicResource TextBrush}" VerticalAlignment="Center" />
                         <TextBlock Text="{Binding CrumbSuffix}" FontSize="12"
                                    Foreground="{DynamicResource MutedBrush}" VerticalAlignment="Center" />
                     </StackPanel>
                     <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
-                        <Button Content="⌕ 搜索" Style="{StaticResource GhostButton}" Height="28" Padding="10,0"
-                                FontSize="11.5" Margin="0,0,8,0" Click="CommandPalette_Click"
-                                ToolTip="快速跳转页面 / 设置（Ctrl+K）" />
-                        <Button Content="—" Style="{StaticResource GhostButton}" Width="36" Height="28" Click="Minimize_Click" />
-                        <Button Content="×" Style="{StaticResource GhostButton}" Width="36" Height="28" Click="Close_Click" />
+                        <Button Style="{StaticResource GhostButton}" Height="30" Padding="9,0" Margin="0,0,8,0"
+                                Click="CommandPalette_Click" ToolTip="快速跳转页面 / 设置（Ctrl+K）">
+                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                <TextBlock Text="&#xE721;" FontFamily="Segoe MDL2 Assets" FontSize="11"
+                                           VerticalAlignment="Center" />
+                                <TextBlock Text="搜索" FontSize="11.5" Margin="6,0,0,0" VerticalAlignment="Center" />
+                                <Border Background="{DynamicResource SurfaceAltBrush}" CornerRadius="5" Padding="5,1"
+                                        Margin="8,0,0,0" VerticalAlignment="Center">
+                                    <TextBlock Text="Ctrl K" FontSize="9.5" Foreground="{DynamicResource MutedBrush}" />
+                                </Border>
+                            </StackPanel>
+                        </Button>
+                        <Button Content="&#xE921;" Style="{StaticResource TitleBarButton}" Click="Minimize_Click"
+                                ToolTip="最小化" />
+                        <Button x:Name="MaximizeButton" Content="&#xE922;" Style="{StaticResource TitleBarButton}"
+                                Click="Maximize_Click" ToolTip="最大化（双击标题栏）" />
+                        <Button Content="&#xE8BB;" Style="{StaticResource TitleBarCloseButton}" Click="Close_Click"
+                                ToolTip="关闭" />
                     </StackPanel>
                 </Grid>
             </Grid>
 
             <!-- 左侧竖向主导航：品牌 / 页面入口 / 当前页子菜单 / 底部账户与下载任务 -->
-            <Border Grid.Row="1" Grid.Column="0" Grid.RowSpan="2" Background="{DynamicResource GlassBrush}"
+            <Border Grid.Row="1" Grid.Column="0" Background="{DynamicResource GlassBrush}"
                     BorderBrush="{DynamicResource LineBrush}" BorderThickness="0,0,1,0">
                 <DockPanel Margin="12,12,12,12">
                     <StackPanel DockPanel.Dock="Bottom">
-                        <Border Height="1" Background="{DynamicResource LineBrush}" Margin="2,8,2,10" />
-                        <Button Style="{StaticResource GhostButton}" Height="54" Padding="8,0"
+                        <Border Height="1" Background="{DynamicResource LineBrush}" Margin="2,6,2,8" />
+                        <Button Style="{StaticResource GhostButton}" Height="50" Padding="8,0"
                                 HorizontalContentAlignment="Stretch" Click="SidebarAccount_Click"
                                 ToolTip="打开账户设置">
                             <Grid>
@@ -88,28 +123,44 @@
                                     <ColumnDefinition Width="Auto" />
                                 </Grid.ColumnDefinitions>
                                 <Border Width="30" Height="30" CornerRadius="15" Background="{DynamicResource AccentGradientBrush}">
-                                    <TextBlock Text="{Binding AccountInitial}" Foreground="White" FontSize="12" FontWeight="Bold"
-                                               HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                    <Grid>
+                                        <TextBlock Text="{Binding AccountInitial}" Foreground="White" FontSize="12" FontWeight="Bold"
+                                                   HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                        <Image Source="{Binding AccountAvatar}" Width="30" Height="30" Stretch="UniformToFill"
+                                               RenderOptions.BitmapScalingMode="NearestNeighbor"
+                                               Visibility="{Binding HasAccountAvatar, Converter={StaticResource BoolToVisibility}}">
+                                            <Image.Clip>
+                                                <RectangleGeometry Rect="0,0,30,30" RadiusX="15" RadiusY="15" />
+                                            </Image.Clip>
+                                        </Image>
+                                    </Grid>
                                 </Border>
                                 <StackPanel Grid.Column="1" Margin="9,0,6,0" VerticalAlignment="Center">
                                     <TextBlock Text="{Binding AccountName}" FontSize="12" FontWeight="SemiBold"
                                                Foreground="{DynamicResource TextBrush}" TextTrimming="CharacterEllipsis" />
                                     <TextBlock Text="{Binding AccountType}" FontSize="10.5"
-                                               Foreground="{DynamicResource MutedBrush}" TextTrimming="CharacterEllipsis" />
+                                               Foreground="{DynamicResource MutedBrush}" TextTrimming="CharacterEllipsis"
+                                               Visibility="{Binding ShowAccountType, Converter={StaticResource BoolToVisibility}}" />
                                 </StackPanel>
                                 <TextBlock Grid.Column="2" Text="›" FontSize="15"
                                            Foreground="{DynamicResource FaintBrush}" VerticalAlignment="Center" />
                             </Grid>
                         </Button>
-                        <Button Content="⤓  下载任务" Style="{StaticResource GhostButton}" Height="32" Margin="0,6,0,0"
+                        <Button Style="{StaticResource GhostButton}" Height="32" Margin="0,4,0,0"
                                 HorizontalContentAlignment="Left" Padding="10,0"
-                                Click="DownloadTasksNav_Click" ToolTip="查看进行中与已结束的下载 / 安装任务" />
+                                Click="DownloadTasksNav_Click" ToolTip="查看进行中与已结束的下载 / 安装任务">
+                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                <TextBlock Text="&#xE896;" FontFamily="Segoe MDL2 Assets" FontSize="12"
+                                           VerticalAlignment="Center" />
+                                <TextBlock Text="下载任务" FontSize="12" Margin="8,0,0,0" VerticalAlignment="Center" />
+                            </StackPanel>
+                        </Button>
                     </StackPanel>
 
                     <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
                                   Focusable="False">
                         <StackPanel>
-                            <TextBlock Text="导航" Style="{StaticResource EyebrowText}" Margin="10,2,0,7" />
+                            <TextBlock Text="导航" Style="{StaticResource EyebrowText}" Margin="10,0,0,6" />
                             <ItemsControl ItemsSource="{Binding NavItems}">
                                 <ItemsControl.ItemTemplate>
                                     <DataTemplate>
@@ -131,11 +182,11 @@
                                 </ItemsControl.ItemTemplate>
                             </ItemsControl>
 
-                            <Border Height="1" Background="{DynamicResource LineBrush}" Margin="8,10,8,4"
+                            <Border Height="1" Background="{DynamicResource LineBrush}" Margin="8,7,8,3"
                                     Visibility="{Binding HasSubNav, Converter={StaticResource BoolToVisibility}}" />
                             <StackPanel Visibility="{Binding HasSubNav, Converter={StaticResource BoolToVisibility}}">
                                 <TextBlock Text="当前分类" Style="{StaticResource EyebrowText}"
-                                           Margin="10,4,0,6" />
+                                           Margin="10,2,0,5" />
                                 <ItemsControl ItemsSource="{Binding SubItems}">
                                     <ItemsControl.ItemTemplate>
                                         <DataTemplate>
@@ -153,7 +204,7 @@
             </Border>
 
             <!-- 内容 -->
-            <ContentControl x:Name="ContentHost" Grid.Row="1" Grid.Column="1" Grid.RowSpan="2" Content="{Binding CurrentView}"
+            <ContentControl x:Name="ContentHost" Grid.Row="1" Grid.Column="1" Content="{Binding CurrentView}"
                             Background="{DynamicResource WindowBgBrush}"
                             HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch">
                 <ContentControl.RenderTransform>
@@ -163,7 +214,7 @@
             </ContentControl>
 
             <!-- 左下角任务卡片：运行中的版本 + 全局进度合并为一张卡，避免启动时两块叠在一起 -->
-            <Border x:Name="GlobalProgressCard" Grid.Row="1" Grid.RowSpan="2" Grid.Column="1" Panel.ZIndex="60"
+            <Border x:Name="GlobalProgressCard" Grid.Row="1" Grid.Column="1" Panel.ZIndex="60"
                     HorizontalAlignment="Left" VerticalAlignment="Bottom"
                     Width="246" Margin="16,0,0,12" Padding="12,9,12,10"
                     CornerRadius="12" SnapsToDevicePixels="True"
@@ -213,7 +264,7 @@
             </Border>
 
             <!-- 轻量 toast：拖拽导入等操作结果自动消失（不阻塞输入、不弹窗）；多条时替换文字并重新计时 -->
-            <Border x:Name="ToastCard" Grid.Row="1" Grid.RowSpan="2" Grid.Column="1" Panel.ZIndex="70"
+            <Border x:Name="ToastCard" Grid.Row="1" Grid.Column="1" Panel.ZIndex="70"
                     HorizontalAlignment="Right" VerticalAlignment="Bottom"
                     MaxWidth="430" Margin="0,0,16,12" Padding="14,10"
                     CornerRadius="12" SnapsToDevicePixels="True"
@@ -243,7 +294,11 @@
                         HorizontalAlignment="Center" VerticalAlignment="Top" Margin="0,88,0,0"
                         CornerRadius="18" Background="{DynamicResource GlassStrongBrush}"
                         BorderBrush="{DynamicResource GlassBorderBrush}" BorderThickness="1"
-                        MouseLeftButtonDown="CommandPaletteCard_MouseLeftButtonDown">
+                        MouseLeftButtonDown="CommandPaletteCard_MouseLeftButtonDown"
+                        RenderTransformOrigin="0.5,0.1">
+                    <Border.RenderTransform>
+                        <TranslateTransform x:Name="CommandPaletteSlide" Y="0" />
+                    </Border.RenderTransform>
                     <Border.Effect>
                         <DropShadowEffect BlurRadius="26" ShadowDepth="6" Direction="270" Color="#55111114" Opacity="0.45" />
                     </Border.Effect>
@@ -366,7 +421,7 @@
             </Border>
 
             <!-- 状态栏 -->
-            <Grid Grid.Row="2" Grid.ColumnSpan="2" Background="{DynamicResource GlassBrush}" Visibility="Collapsed">
+            <Grid Grid.Row="2" Grid.ColumnSpan="2" Background="{DynamicResource GlassBrush}">
                 <Border BorderBrush="{DynamicResource LineBrush}" BorderThickness="0,1,0,0" />
                 <Grid Margin="16,0">
                     <StackPanel Orientation="Horizontal" VerticalAlignment="Center">

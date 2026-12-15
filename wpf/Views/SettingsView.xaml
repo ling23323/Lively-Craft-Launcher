@@ -35,6 +35,37 @@
             <Setter Property="Background" Value="{DynamicResource LineBrush}" />
             <Setter Property="Margin" Value="0,16,0,0" />
         </Style>
+        <!-- 卡片标题左侧的小图标：统一 32×32 圆角淡强调底，给每张卡片一个视觉锚点 -->
+        <Style x:Key="CardIcon" TargetType="Border">
+            <Setter Property="Width" Value="32" />
+            <Setter Property="Height" Value="32" />
+            <Setter Property="CornerRadius" Value="10" />
+            <Setter Property="Background" Value="{DynamicResource AccentSoftBrush}" />
+            <Setter Property="VerticalAlignment" Value="Top" />
+            <Setter Property="Margin" Value="0,0,10,0" />
+        </Style>
+        <Style x:Key="CardIconText" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="15" />
+            <Setter Property="HorizontalAlignment" Value="Center" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+        </Style>
+        <!-- 帮助 / 关于页卡片：与 Card 一致，悬停时描边略微加强，提示可阅读 / 可操作 -->
+        <Style x:Key="SoftHoverCard" TargetType="Border" BasedOn="{StaticResource Card}">
+            <Style.Triggers>
+                <Trigger Property="IsMouseOver" Value="True">
+                    <Setter Property="BorderBrush" Value="{DynamicResource LineStrongBrush}" />
+                </Trigger>
+            </Style.Triggers>
+        </Style>
+        <!-- 关于页统计小卡 / 元信息块 -->
+        <Style x:Key="StatTile" TargetType="Border">
+            <Setter Property="Background" Value="{DynamicResource GlassBrush}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource LineBrush}" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="CornerRadius" Value="12" />
+            <Setter Property="Padding" Value="14,12" />
+            <Setter Property="SnapsToDevicePixels" Value="True" />
+        </Style>
         <!-- 行内小字说明：控件名下方的一行提示 -->
         <Style x:Key="RowHint" TargetType="TextBlock" BasedOn="{StaticResource CaptionText}">
             <Setter Property="Margin" Value="0,3,0,0" />
@@ -119,7 +150,7 @@
                 <DataTrigger Binding="{Binding IsGhost}" Value="True">
                     <Setter Property="Background" Value="Transparent" />
                     <Setter Property="BorderThickness" Value="0" />
-                    <Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}" />
+                    <Setter Property="Foreground" Value="{DynamicResource AccentTextBrush}" />
                 </DataTrigger>
             </Style.Triggers>
         </Style>
@@ -141,15 +172,29 @@
             <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
 
+        <!-- 页头：小标签 + 标题 + 说明；保存反馈显示为右上角胶囊提示 -->
         <Grid>
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
             <StackPanel VerticalAlignment="Center">
-                <TextBlock Text="{Binding Title}" Style="{StaticResource H1Text}" />
-                <TextBlock Text="{Binding Subtitle}" Style="{StaticResource BodyText}" Margin="0,6,0,0" />
+                <TextBlock Text="设置" Style="{StaticResource EyebrowText}" />
+                <TextBlock Text="{Binding Title}" Style="{StaticResource H1Text}" Margin="0,4,0,0" />
+                <TextBlock Text="{Binding Subtitle}" Style="{StaticResource BodyText}" Margin="0,6,0,0"
+                           TextWrapping="Wrap" MaxWidth="660" HorizontalAlignment="Left" />
             </StackPanel>
-            <TextBlock Text="{Binding StatusText}" Style="{StaticResource CaptionText}" HorizontalAlignment="Right"
-                       VerticalAlignment="Center" Foreground="{DynamicResource AccentTextBrush}" MaxWidth="360"
-                       TextTrimming="CharacterEllipsis"
-                       Visibility="{Binding HasStatus, Converter={StaticResource BoolToVisibility}}" />
+            <Border Grid.Column="1" HorizontalAlignment="Right" VerticalAlignment="Center" MaxWidth="380"
+                    Margin="16,0,0,0" Padding="10,6" CornerRadius="10"
+                    Background="{DynamicResource AccentSoftBrush}" BorderBrush="{DynamicResource AccentBrush}"
+                    BorderThickness="1" Visibility="{Binding HasStatus, Converter={StaticResource BoolToVisibility}}">
+                <StackPanel Orientation="Horizontal">
+                    <Ellipse Width="6" Height="6" Fill="{DynamicResource AccentBrush}" VerticalAlignment="Center" />
+                    <TextBlock Text="{Binding StatusText}" Style="{StaticResource BodyText}" FontSize="12"
+                               Foreground="{DynamicResource AccentTextBrush}" Margin="7,0,0,0"
+                               MaxWidth="336" TextTrimming="CharacterEllipsis" />
+                </StackPanel>
+            </Border>
         </Grid>
 
         <ScrollViewer x:Name="SectionScroll" Grid.Row="1" Margin="0,18,0,0" VerticalScrollBarVisibility="Auto"
@@ -161,9 +206,16 @@
                     <!-- 常用：内存分配 -->
                     <Border Style="{StaticResource Card}" Padding="20">
                         <StackPanel>
-                            <TextBlock Text="内存" Style="{StaticResource CardTitle}" />
-                            <TextBlock Style="{StaticResource CardDesc}"
-                                       Text="给游戏进程分配的最大堆内存，模组越多需要越大。" />
+                            <StackPanel Orientation="Horizontal">
+                                <Border Style="{StaticResource CardIcon}">
+                                    <TextBlock Text="🧠" Style="{StaticResource CardIconText}" />
+                                </Border>
+                                <StackPanel>
+                                    <TextBlock Text="内存" Style="{StaticResource CardTitle}" />
+                                    <TextBlock Style="{StaticResource CardDesc}"
+                                               Text="给游戏进程分配的最大堆内存，模组越多需要越大。" />
+                                </StackPanel>
+                            </StackPanel>
 
                             <Grid Margin="0,16,0,0">
                                 <Grid.ColumnDefinitions>
@@ -198,10 +250,17 @@
                     <!-- 常用：Java 运行时与下载 -->
                     <Border Style="{StaticResource Card}" Padding="20" Margin="0,14,0,0">
                         <StackPanel>
-                            <TextBlock Text="Java 运行时" Style="{StaticResource CardTitle}" />
-                            <TextBlock Text="{Binding JavaSummary}" Style="{StaticResource CardDesc}" />
-                            <TextBlock Style="{StaticResource RowHint}"
-                                       Text="缺少可用的 Java 时，启动游戏会提示下载推荐版本；也可以在这里导入本机已有的 JDK。" />
+                            <StackPanel Orientation="Horizontal">
+                                <Border Style="{StaticResource CardIcon}">
+                                    <TextBlock Text="☕" Style="{StaticResource CardIconText}" />
+                                </Border>
+                                <StackPanel>
+                                    <TextBlock Text="Java 运行时" Style="{StaticResource CardTitle}" />
+                                    <TextBlock Text="{Binding JavaSummary}" Style="{StaticResource CardDesc}" />
+                                    <TextBlock Style="{StaticResource RowHint}"
+                                               Text="缺少可用的 Java 时，启动游戏会提示下载推荐版本；也可以在这里导入本机已有的 JDK。" />
+                                </StackPanel>
+                            </StackPanel>
 
                             <Grid Margin="0,14,0,0">
                                 <Grid.ColumnDefinitions>
@@ -267,9 +326,16 @@
                     <!-- 常用：启动行为（版本隔离 / JVM 预设 / 窗口 / 启动器行为） -->
                     <Border Style="{StaticResource Card}" Padding="20" Margin="0,14,0,0">
                         <StackPanel>
-                            <TextBlock Text="启动行为" Style="{StaticResource CardTitle}" />
-                            <TextBlock Style="{StaticResource CardDesc}"
-                                       Text="启动游戏时应用的行为；离开本页时如有改动会询问是否保存。" />
+                            <StackPanel Orientation="Horizontal">
+                                <Border Style="{StaticResource CardIcon}">
+                                    <TextBlock Text="🚀" Style="{StaticResource CardIconText}" />
+                                </Border>
+                                <StackPanel>
+                                    <TextBlock Text="启动行为" Style="{StaticResource CardTitle}" />
+                                    <TextBlock Style="{StaticResource CardDesc}"
+                                               Text="启动游戏时应用的行为；离开本页时如有改动会询问是否保存。" />
+                                </StackPanel>
+                            </StackPanel>
 
                             <Grid Margin="0,16,0,0">
                                 <Grid.ColumnDefinitions>
@@ -355,10 +421,15 @@
                                     <ColumnDefinition Width="*" />
                                     <ColumnDefinition Width="Auto" />
                                 </Grid.ColumnDefinitions>
-                                <StackPanel>
-                                    <TextBlock Text="进阶设置" Style="{StaticResource CardTitle}" />
-                            <TextBlock Style="{StaticResource CardDesc}"
-                                       Text="启动参数、进程优先级与诊断选项；离开本页时如有改动会询问是否保存。" />
+                                <StackPanel Orientation="Horizontal">
+                                    <Border Style="{StaticResource CardIcon}">
+                                        <TextBlock Text="🛠" Style="{StaticResource CardIconText}" />
+                                    </Border>
+                                    <StackPanel>
+                                        <TextBlock Text="进阶设置" Style="{StaticResource CardTitle}" />
+                                        <TextBlock Style="{StaticResource CardDesc}"
+                                                   Text="启动参数、进程优先级与诊断选项；离开本页时如有改动会询问是否保存。" />
+                                    </StackPanel>
                                 </StackPanel>
                                 <Button x:Name="LaunchAdvancedToggle" Grid.Column="1" Content="展开"
                                         Style="{StaticResource MoreToggleButton}" VerticalAlignment="Top"
@@ -461,9 +532,16 @@
                     <!-- 常用：下载来源（下载源 / 版本列表源 / 快照 / CurseForge Key） -->
                     <Border Style="{StaticResource Card}" Padding="20">
                         <StackPanel>
-                            <TextBlock Text="下载来源" Style="{StaticResource CardTitle}" />
-                            <TextBlock Style="{StaticResource CardDesc}"
-                                       Text="官方源直连官方站点，BMCLAPI 镜像国内更快；「优先官方」会先直连官方，失败后自动换镜像。下载源与版本列表源互相独立，可按需分别设置。" />
+                            <StackPanel Orientation="Horizontal">
+                                <Border Style="{StaticResource CardIcon}">
+                                    <TextBlock Text="🌐" Style="{StaticResource CardIconText}" />
+                                </Border>
+                                <StackPanel>
+                                    <TextBlock Text="下载来源" Style="{StaticResource CardTitle}" />
+                                    <TextBlock Style="{StaticResource CardDesc}"
+                                               Text="官方源直连官方站点，BMCLAPI 镜像国内更快；「优先官方」会先直连官方，失败后自动换镜像。下载源与版本列表源互相独立，可按需分别设置。" />
+                                </StackPanel>
+                            </StackPanel>
 
                             <Grid Margin="0,16,0,0">
                                 <Grid.ColumnDefinitions>
@@ -582,9 +660,16 @@
                     <!-- 常用：下载速度 -->
                     <Border Style="{StaticResource Card}" Padding="20" Margin="0,14,0,0">
                         <StackPanel>
-                            <TextBlock Text="下载速度" Style="{StaticResource CardTitle}" />
-                            <TextBlock Style="{StaticResource CardDesc}"
-                                       Text="并发越高下载越快，但更占带宽；限速对整体下载生效，拖动后立即保存。" />
+                            <StackPanel Orientation="Horizontal">
+                                <Border Style="{StaticResource CardIcon}">
+                                    <TextBlock Text="⚡" Style="{StaticResource CardIconText}" />
+                                </Border>
+                                <StackPanel>
+                                    <TextBlock Text="下载速度" Style="{StaticResource CardTitle}" />
+                                    <TextBlock Style="{StaticResource CardDesc}"
+                                               Text="并发越高下载越快，但更占带宽；限速对整体下载生效，拖动后立即保存。" />
+                                </StackPanel>
+                            </StackPanel>
 
                             <Grid Margin="0,16,0,0">
                                 <Grid.ColumnDefinitions>
@@ -644,10 +729,15 @@
                                     <ColumnDefinition Width="*" />
                                     <ColumnDefinition Width="Auto" />
                                 </Grid.ColumnDefinitions>
-                                <StackPanel>
-                                    <TextBlock Text="更多下载设置" Style="{StaticResource CardTitle}" />
-                                    <TextBlock Style="{StaticResource CardDesc}"
-                                               Text="模组更新检查、网络代理与文件校验；一般保持默认即可。" />
+                                <StackPanel Orientation="Horizontal">
+                                    <Border Style="{StaticResource CardIcon}">
+                                        <TextBlock Text="🛠" Style="{StaticResource CardIconText}" />
+                                    </Border>
+                                    <StackPanel>
+                                        <TextBlock Text="更多下载设置" Style="{StaticResource CardTitle}" />
+                                        <TextBlock Style="{StaticResource CardDesc}"
+                                                   Text="模组更新检查、网络代理与文件校验；一般保持默认即可。" />
+                                    </StackPanel>
                                 </StackPanel>
                                 <Button x:Name="DownloadAdvancedToggle" Grid.Column="1" Content="展开"
                                         Style="{StaticResource MoreToggleButton}" VerticalAlignment="Top"
@@ -783,11 +873,18 @@
                     <!-- 常用：外观预设（内置 + 自定义） -->
                     <Border Style="{StaticResource Card}" Padding="20">
                         <StackPanel>
-                            <TextBlock Text="外观预设" Style="{StaticResource CardTitle}" />
-                            <TextBlock Style="{StaticResource CardDesc}"
-                                       Text="一键更换整套配色：内置预设会一起切换主题、强调色与面板色调；也可以把当前外观存成自定义预设。" />
-                            <TextBlock Style="{StaticResource RowHint}"
-                                       Text="默认是浅色 + 粉色，贴合启动器图标；原野偏清透青绿，暮色偏暖橙，夜幕是深色蓝调。手动改主题 / 强调色 / 面板色后会回到「自定义」。" />
+                            <StackPanel Orientation="Horizontal">
+                                <Border Style="{StaticResource CardIcon}">
+                                    <TextBlock Text="🎨" Style="{StaticResource CardIconText}" />
+                                </Border>
+                                <StackPanel>
+                                    <TextBlock Text="外观预设" Style="{StaticResource CardTitle}" />
+                                    <TextBlock Style="{StaticResource CardDesc}"
+                                               Text="一键更换整套配色：内置预设会一起切换主题、强调色与面板色调；也可以把当前外观存成自定义预设。" />
+                                    <TextBlock Style="{StaticResource RowHint}"
+                                               Text="默认是浅色 + 粉色，贴合启动器图标；原野偏清透青绿，暮色偏暖橙，夜幕是深色蓝调。手动改主题 / 强调色 / 面板色后会回到「自定义」。" />
+                                </StackPanel>
+                            </StackPanel>
 
                             <WrapPanel Margin="0,12,0,0">
 
@@ -872,25 +969,34 @@
                     <!-- 常用：背景与面板（原「背景」「背景效果」「面板」三块合并，玻璃风格说明只保留一处） -->
                     <Border Style="{StaticResource Card}" Padding="20" Margin="0,14,0,0">
                         <StackPanel>
-                            <TextBlock Text="背景与面板" Style="{StaticResource CardTitle}" />
-                            <TextBlock Style="{StaticResource CardDesc}"
-                                       Text="背景可以跟随主题、使用纯色或本地图片；面板调整玻璃色调与透明程度。" />
+                            <StackPanel Orientation="Horizontal">
+                                <Border Style="{StaticResource CardIcon}">
+                                    <TextBlock Text="🖼" Style="{StaticResource CardIconText}" />
+                                </Border>
+                                <StackPanel>
+                                    <TextBlock Text="背景与面板" Style="{StaticResource CardTitle}" />
+                                    <TextBlock Style="{StaticResource CardDesc}"
+                                               Text="背景可以跟随主题、使用纯色或本地图片；面板调整玻璃色调与透明程度。" />
+                                </StackPanel>
+                            </StackPanel>
 
                             <TextBlock Text="背景" Style="{StaticResource CardSubTitle}" Margin="0,14,0,0" />
                             <TextBlock Style="{StaticResource RowHint}"
                                        Text="支持 PNG / JPG / BMP / WebP，选择后立即生效；卡片仍是半透明玻璃，建议图片对比度不要太高以保证文字可读。" />
 
-                            <StackPanel Orientation="Horizontal" Margin="0,12,0,0">
-                                <RadioButton Content="跟随主题" Style="{StaticResource TopNavButton}" GroupName="BgMode"
-                                             Height="30" Padding="16,0"
-                                             IsChecked="{Binding BackgroundModeTheme, Mode=TwoWay}" />
-                                <RadioButton Content="纯色" Style="{StaticResource TopNavButton}" GroupName="BgMode"
-                                             Height="30" Padding="16,0" Margin="6,0,0,0"
-                                             IsChecked="{Binding BackgroundModeColor, Mode=TwoWay}" />
-                                <RadioButton Content="图片" Style="{StaticResource TopNavButton}" GroupName="BgMode"
-                                             Height="30" Padding="16,0" Margin="6,0,0,0"
-                                             IsChecked="{Binding BackgroundModeImage, Mode=TwoWay}" />
-                            </StackPanel>
+                            <Border Style="{StaticResource SegmentGroup}" HorizontalAlignment="Left" Margin="0,12,0,0">
+                                <StackPanel Orientation="Horizontal">
+                                    <RadioButton Content="跟随主题" Style="{StaticResource SegmentButton}" GroupName="BgMode"
+                                                 Height="30" Padding="16,0"
+                                                 IsChecked="{Binding BackgroundModeTheme, Mode=TwoWay}" />
+                                    <RadioButton Content="纯色" Style="{StaticResource SegmentButton}" GroupName="BgMode"
+                                                 Height="30" Padding="16,0" Margin="4,0,0,0"
+                                                 IsChecked="{Binding BackgroundModeColor, Mode=TwoWay}" />
+                                    <RadioButton Content="图片" Style="{StaticResource SegmentButton}" GroupName="BgMode"
+                                                 Height="30" Padding="16,0" Margin="4,0,0,0"
+                                                 IsChecked="{Binding BackgroundModeImage, Mode=TwoWay}" />
+                                </StackPanel>
+                            </Border>
                             <TextBlock Style="{StaticResource RowHint}" Margin="0,8,0,0"
                                        Text="{Binding BackgroundModeText, StringFormat=当前背景：{0}}" />
 
@@ -1044,9 +1150,16 @@
                     <!-- 常用：界面风格与主题 -->
                     <Border Style="{StaticResource Card}" Padding="20" Margin="0,14,0,0">
                         <StackPanel>
-                            <TextBlock Text="风格与主题" Style="{StaticResource CardTitle}" />
-                            <TextBlock Style="{StaticResource CardDesc}"
-                                       Text="两种界面风格与浅色 / 深色主题；选中后立即应用到整个启动器。" />
+                            <StackPanel Orientation="Horizontal">
+                                <Border Style="{StaticResource CardIcon}">
+                                    <TextBlock Text="🌗" Style="{StaticResource CardIconText}" />
+                                </Border>
+                                <StackPanel>
+                                    <TextBlock Text="风格与主题" Style="{StaticResource CardTitle}" />
+                                    <TextBlock Style="{StaticResource CardDesc}"
+                                               Text="两种界面风格与浅色 / 深色主题；选中后立即应用到整个启动器。" />
+                                </StackPanel>
+                            </StackPanel>
 
                             <TextBlock Text="界面风格" Style="{StaticResource CardSubTitle}" Margin="0,14,0,0" />
                             <Grid Margin="0,10,0,0">
@@ -1165,7 +1278,7 @@
                         </StackPanel>
                     </Border>
 
-                    <!-- 进阶：折叠区（主页布局 / 入口 / 导航 / 动画；默认收起） -->
+                    <!-- 进阶：折叠区（主页模块 / 显示条数 / 侧栏导航 / 动画；默认收起） -->
                     <Border Style="{StaticResource Card}" Padding="20" Margin="0,14,0,0">
                         <StackPanel>
                             <Grid>
@@ -1173,10 +1286,15 @@
                                     <ColumnDefinition Width="*" />
                                     <ColumnDefinition Width="Auto" />
                                 </Grid.ColumnDefinitions>
-                                <StackPanel>
-                                    <TextBlock Text="主页与动效" Style="{StaticResource CardTitle}" />
-                                    <TextBlock Style="{StaticResource CardDesc}"
-                                               Text="主页问候语、入口与模块、侧栏导航和界面动画；导航入口隐藏后需重启启动器生效。" />
+                                <StackPanel Orientation="Horizontal">
+                                    <Border Style="{StaticResource CardIcon}">
+                                        <TextBlock Text="✨" Style="{StaticResource CardIconText}" />
+                                    </Border>
+                                    <StackPanel>
+                                        <TextBlock Text="主页与动效" Style="{StaticResource CardTitle}" />
+                                        <TextBlock Style="{StaticResource CardDesc}"
+                                                   Text="主页问候语、模块与最近内容条数、侧栏导航和界面动画；导航入口隐藏后需重启启动器生效。" />
+                                    </StackPanel>
                                 </StackPanel>
                                 <Button x:Name="AppearanceAdvancedToggle" Grid.Column="1" Content="展开"
                                         Style="{StaticResource MoreToggleButton}" VerticalAlignment="Top"
@@ -1205,39 +1323,10 @@
                                     </StackPanel>
                                 </Grid>
 
-                                <TextBlock Text="游戏页入口" Style="{StaticResource CardSubTitle}" />
-                                <TextBlock Style="{StaticResource RowHint}" Text="关掉的入口不会出现在侧栏「游戏」子菜单与主页相关卡片中。" />
-
-                                <Grid Margin="0,12,0,0">
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="200" />
-                                        <ColumnDefinition Width="*" />
-                                    </Grid.ColumnDefinitions>
-                                    <TextBlock Text="单人存档" Style="{StaticResource BodyText}" Foreground="{DynamicResource TextBrush}" VerticalAlignment="Center" />
-                                    <ToggleButton Grid.Column="1" Style="{StaticResource Switch}" HorizontalAlignment="Left"
-                                                  IsChecked="{Binding ShowHomeSaves, Mode=TwoWay}" />
-                                </Grid>
-                                <Grid Margin="0,10,0,0">
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="200" />
-                                        <ColumnDefinition Width="*" />
-                                    </Grid.ColumnDefinitions>
-                                    <TextBlock Text="服务器列表" Style="{StaticResource BodyText}" Foreground="{DynamicResource TextBrush}" VerticalAlignment="Center" />
-                                    <ToggleButton Grid.Column="1" Style="{StaticResource Switch}" HorizontalAlignment="Left" IsChecked="{Binding ShowHomeServers, Mode=TwoWay}" />
-                                </Grid>
-                                <Grid Margin="0,10,0,0">
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="200" />
-                                        <ColumnDefinition Width="*" />
-                                    </Grid.ColumnDefinitions>
-                                    <TextBlock Text="联机" Style="{StaticResource BodyText}" Foreground="{DynamicResource TextBrush}" VerticalAlignment="Center" />
-                                    <ToggleButton Grid.Column="1" Style="{StaticResource Switch}" HorizontalAlignment="Left" IsChecked="{Binding ShowHomeJoin, Mode=TwoWay}" />
-                                </Grid>
-
-                                <!-- 模块开关：默认全部显示 -->
+                                <!-- 模块开关：对应新仪表盘 = Hero 启动区 / 统计条 / 最近存档 / 最近服务器 / 最近版本 -->
                                 <TextBlock Text="主页显示模块" Style="{StaticResource CardSubTitle}" />
                                 <TextBlock Style="{StaticResource RowHint}"
-                                           Text="关掉的模块不会在主页渲染；如果全部关掉，主页会显示一张提示卡片。" />
+                                           Text="关掉的模块不会在主页渲染；如果全部关掉，主页会显示一张提示卡片。Hero 启动区包含当前版本信息、启动按钮与版本设置入口。" />
 
                                 <Grid Margin="0,12,0,0">
                                     <Grid.ColumnDefinitions>
@@ -1245,11 +1334,11 @@
                                         <ColumnDefinition Width="*" />
                                     </Grid.ColumnDefinitions>
                                     <StackPanel>
-                                        <TextBlock Text="当前版本" Style="{StaticResource BodyText}" Foreground="{DynamicResource TextBrush}" />
-                                        <TextBlock Text="显示当前版本卡片（名称、版本与版本设置按钮）" Style="{StaticResource RowHint}" />
+                                        <TextBlock Text="Hero 启动区" Style="{StaticResource BodyText}" Foreground="{DynamicResource TextBrush}" />
+                                        <TextBlock Text="当前版本信息 + 启动按钮 + 版本设置入口（整个 Hero 卡片）" Style="{StaticResource RowHint}" />
                                     </StackPanel>
                                     <ToggleButton Grid.Column="1" Style="{StaticResource Switch}" HorizontalAlignment="Left"
-                                                  IsChecked="{Binding HomeShowCurrentInstance, Mode=TwoWay}" />
+                                                  IsChecked="{Binding HomeShowHero, Mode=TwoWay}" />
                                 </Grid>
 
                                 <Grid Margin="0,12,0,0">
@@ -1258,8 +1347,21 @@
                                         <ColumnDefinition Width="*" />
                                     </Grid.ColumnDefinitions>
                                     <StackPanel>
-                                        <TextBlock Text="最近单人游戏" Style="{StaticResource BodyText}" Foreground="{DynamicResource TextBrush}" />
-                                        <TextBlock Text="「最近打开的单人游戏」卡片" Style="{StaticResource RowHint}" />
+                                        <TextBlock Text="统计条" Style="{StaticResource BodyText}" Foreground="{DynamicResource TextBrush}" />
+                                        <TextBlock Text="总游玩时长 / 本周游玩 / 启动次数 / 已安装版本" Style="{StaticResource RowHint}" />
+                                    </StackPanel>
+                                    <ToggleButton Grid.Column="1" Style="{StaticResource Switch}" HorizontalAlignment="Left"
+                                                  IsChecked="{Binding HomeShowStats, Mode=TwoWay}" />
+                                </Grid>
+
+                                <Grid Margin="0,12,0,0">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="200" />
+                                        <ColumnDefinition Width="*" />
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel>
+                                        <TextBlock Text="最近存档" Style="{StaticResource BodyText}" Foreground="{DynamicResource TextBrush}" />
+                                        <TextBlock Text="「最近打开的单人游戏」卡片（最多显示条数见下方）" Style="{StaticResource RowHint}" />
                                     </StackPanel>
                                     <ToggleButton Grid.Column="1" Style="{StaticResource Switch}" HorizontalAlignment="Left"
                                                   IsChecked="{Binding HomeShowRecentSaves, Mode=TwoWay}" />
@@ -1272,7 +1374,7 @@
                                     </Grid.ColumnDefinitions>
                                     <StackPanel>
                                         <TextBlock Text="最近服务器" Style="{StaticResource BodyText}" Foreground="{DynamicResource TextBrush}" />
-                                        <TextBlock Text="「最近服务器」卡片" Style="{StaticResource RowHint}" />
+                                        <TextBlock Text="「最近服务器」卡片（最多显示条数见下方）" Style="{StaticResource RowHint}" />
                                     </StackPanel>
                                     <ToggleButton Grid.Column="1" Style="{StaticResource Switch}" HorizontalAlignment="Left"
                                                   IsChecked="{Binding HomeShowRecentServers, Mode=TwoWay}" />
@@ -1284,11 +1386,33 @@
                                         <ColumnDefinition Width="*" />
                                     </Grid.ColumnDefinitions>
                                     <StackPanel>
-                                        <TextBlock Text="启动游戏" Style="{StaticResource BodyText}" Foreground="{DynamicResource TextBrush}" />
-                                        <TextBlock Text="主页 Hero 卡片里的启动按钮" Style="{StaticResource RowHint}" />
+                                        <TextBlock Text="最近版本" Style="{StaticResource BodyText}" Foreground="{DynamicResource TextBrush}" />
+                                        <TextBlock Text="「最近版本」卡片（加载器图标，点击直接启动）" Style="{StaticResource RowHint}" />
                                     </StackPanel>
                                     <ToggleButton Grid.Column="1" Style="{StaticResource Switch}" HorizontalAlignment="Left"
-                                                  IsChecked="{Binding HomeShowLaunchCard, Mode=TwoWay}" />
+                                                  IsChecked="{Binding HomeShowRecentInstances, Mode=TwoWay}" />
+                                </Grid>
+
+                                <!-- 最近内容显示条数：只影响主页卡片条数，不删除数据 -->
+                                <TextBlock Text="最近内容显示条数" Style="{StaticResource CardSubTitle}" />
+                                <TextBlock Style="{StaticResource RowHint}"
+                                           Text="只影响主页「最近打开的单人游戏」与「最近服务器」卡片最多显示几条，不会删除任何存档或服务器。" />
+
+                                <Grid Margin="0,12,0,0">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="200" />
+                                        <ColumnDefinition Width="*" />
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel>
+                                        <TextBlock Text="最近存档" Style="{StaticResource BodyText}" Foreground="{DynamicResource TextBrush}" />
+                                        <TextBlock Text="「最近打开的单人游戏」最多显示几条" Style="{StaticResource RowHint}" />
+                                    </StackPanel>
+                                    <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                                        <ComboBox Style="{StaticResource GlassComboBox}" Width="120"
+                                                  ItemsSource="{Binding HomeRecentLimitOptions}"
+                                                  SelectedItem="{Binding HomeRecentSavesLimit, Mode=TwoWay}" />
+                                        <TextBlock Text="条" Style="{StaticResource BodyText}" VerticalAlignment="Center" Margin="8,0,0,0" />
+                                    </StackPanel>
                                 </Grid>
 
                                 <Grid Margin="0,12,0,0">
@@ -1297,41 +1421,29 @@
                                         <ColumnDefinition Width="*" />
                                     </Grid.ColumnDefinitions>
                                     <StackPanel>
-                                        <TextBlock Text="最近版本" Style="{StaticResource BodyText}" Foreground="{DynamicResource TextBrush}" />
-                                        <TextBlock Text="右下角的「最近版本」头像卡片" Style="{StaticResource RowHint}" />
+                                        <TextBlock Text="最近服务器" Style="{StaticResource BodyText}" Foreground="{DynamicResource TextBrush}" />
+                                        <TextBlock Text="「最近服务器」最多显示几条" Style="{StaticResource RowHint}" />
                                     </StackPanel>
-                                    <ToggleButton Grid.Column="1" Style="{StaticResource Switch}" HorizontalAlignment="Left"
-                                                  IsChecked="{Binding HomeShowRecentInstances, Mode=TwoWay}" />
+                                    <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                                        <ComboBox Style="{StaticResource GlassComboBox}" Width="120"
+                                                  ItemsSource="{Binding HomeRecentLimitOptions}"
+                                                  SelectedItem="{Binding HomeRecentServersLimit, Mode=TwoWay}" />
+                                        <TextBlock Text="条" Style="{StaticResource BodyText}" VerticalAlignment="Center" Margin="8,0,0,0" />
+                                    </StackPanel>
                                 </Grid>
 
                                 <TextBlock Text="侧栏导航" Style="{StaticResource CardSubTitle}" />
                                 <TextBlock Style="{StaticResource RowHint}"
-                                           Text="不需要的功能可以隐藏侧栏导航入口，让界面更清爽；「主页」与「设置」始终保留。隐藏后需重启启动器生效（或重新打开页面）。" />
+                                           Text="不需要的功能可以隐藏侧栏导航入口，让界面更清爽；「主页」与「设置」始终保留。隐藏后需重启启动器生效；游戏页入口（单人存档 / 服务器列表 / 联机）在下方「侧栏 / 游戏页入口」单独控制。" />
 
                                 <Grid Margin="0,12,0,0">
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="200" />
-                                        <ColumnDefinition Width="*" />
-                                    </Grid.ColumnDefinitions>
-                                    <TextBlock Text="隐藏「主页」入口" Style="{StaticResource BodyText}" VerticalAlignment="Center" />
-                                    <ToggleButton Grid.Column="1" Style="{StaticResource Switch}" HorizontalAlignment="Left" IsChecked="{Binding HideNavHome, Mode=TwoWay}" />
-                                </Grid>
-                                <Grid Margin="0,10,0,0">
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="200" />
-                                        <ColumnDefinition Width="*" />
-                                    </Grid.ColumnDefinitions>
-                                    <TextBlock Text="隐藏「联机」入口" Style="{StaticResource BodyText}" VerticalAlignment="Center" />
-                                    <ToggleButton Grid.Column="1" Style="{StaticResource Switch}" HorizontalAlignment="Left" IsChecked="{Binding HideNavJoin, Mode=TwoWay}" />
-                                </Grid>
-                                <Grid Margin="0,10,0,0">
                                     <Grid.ColumnDefinitions>
                                         <ColumnDefinition Width="200" />
                                         <ColumnDefinition Width="*" />
                                     </Grid.ColumnDefinitions>
                                     <StackPanel>
                                         <TextBlock Text="隐藏「游戏」入口" Style="{StaticResource BodyText}" Foreground="{DynamicResource TextBrush}" />
-                                        <TextBlock Text="侧栏导航不再显示游戏页" Style="{StaticResource RowHint}" />
+                                        <TextBlock Text="侧栏导航不再显示游戏页（含单机存档 / 服务器列表）" Style="{StaticResource RowHint}" />
                                     </StackPanel>
                                     <ToggleButton Grid.Column="1" Style="{StaticResource Switch}" HorizontalAlignment="Left"
                                                   IsChecked="{Binding HideNavInstances, Mode=TwoWay}" />
@@ -1396,60 +1508,96 @@
                                             Click="ResetHomeLayout_Click" />
                                     <TextBlock Style="{StaticResource CaptionText}" VerticalAlignment="Center" Margin="10,0,0,0"
                                                TextWrapping="Wrap"
-                                               Text="恢复为：问候语「你好」、全部模块显示。" />
+                                               Text="恢复为：问候语「你好」、Hero / 统计条 / 最近内容全部显示、最近存档与最近服务器各 4 条。" />
                                 </StackPanel>
                             </StackPanel>
                         </StackPanel>
                     </Border>
-                </StackPanel>
 
-                <!-- ===== 账户 ===== -->
-                <StackPanel Visibility="{Binding IsAccount, Converter={StaticResource BoolToVisibility}}">
-                    <!-- 当前账户：微软登录说明不再展示，登录入口统一放在「账户」页 -->
-                    <Border Style="{StaticResource Card}" Padding="20">
+                    <!-- 进阶：侧栏 / 游戏页入口（独立卡片；旧「主页入口」开关迁移到这里，避免被误认为主页设置） -->
+                    <Border Style="{StaticResource Card}" Padding="20" Margin="0,14,0,0">
                         <StackPanel>
-                            <TextBlock Text="当前账户" Style="{StaticResource CardTitle}" />
-                            <TextBlock Text="{Binding ActiveAccountText}" Style="{StaticResource BodyText}" Margin="0,6,0,0" />
-                            <Button Content="打开账户页" Style="{StaticResource SecondaryButton}" Height="34" Width="120"
-                                    HorizontalAlignment="Left" Margin="0,12,0,0" Click="OpenAccounts_Click" />
-                        </StackPanel>
-                    </Border>
-                </StackPanel>
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Orientation="Horizontal">
+                                    <Border Style="{StaticResource CardIcon}">
+                                        <TextBlock Text="🧭" Style="{StaticResource CardIconText}" />
+                                    </Border>
+                                    <StackPanel>
+                                        <TextBlock Text="侧栏 / 游戏页入口" Style="{StaticResource CardTitle}" />
+                                        <TextBlock Style="{StaticResource CardDesc}"
+                                                   Text="控制「游戏」分组里单人存档 / 服务器列表 / 联机页面入口的显示；这些不是主页模块开关，主页内容由「主页与动效」里的模块开关控制。" />
+                                    </StackPanel>
+                                </StackPanel>
+                                <Button x:Name="GameEntryAdvancedToggle" Grid.Column="1" Content="展开"
+                                        Style="{StaticResource MoreToggleButton}" VerticalAlignment="Top"
+                                        ToolTip="展开进阶选项" Tag="GameEntryAdvancedPanel"
+                                        Click="ToggleMoreSection_Click" />
+                            </Grid>
 
-                <!-- ===== 联机 ===== -->
-                <StackPanel Visibility="{Binding IsJoin, Converter={StaticResource BoolToVisibility}}">
-                    <!-- 联机说明卡：具体隧道配置在「联机」页，这里只保留介绍与服务器列表提示 -->
-                    <Border Style="{StaticResource Card}" Padding="20">
-                        <StackPanel>
-                            <TextBlock Text="联机方式" Style="{StaticResource CardTitle}" />
-                            <TextBlock Style="{StaticResource CardDesc}"
-                                       Text="启动器不自带隧道程序：在「联机」页选择 FRP / VoxLink / 陶瓦 的可执行文件并填写参数模板，由启动器负责启动与转发日志。" />
-                            <StackPanel Orientation="Horizontal" Margin="0,14,0,0">
-                                <Border Style="{StaticResource AccentBadge}" Margin="0,0,8,0" Padding="10,5">
-                                    <TextBlock Text="FRP 内网穿透" />
-                                </Border>
-                                <Border Style="{StaticResource BlueBadge}" Margin="0,0,8,0" Padding="10,5">
-                                    <TextBlock Text="VoxLink 点对点" />
-                                </Border>
-                                <Border Style="{StaticResource GreenBadge}" Padding="10,5">
-                                    <TextBlock Text="陶瓦联机" />
-                                </Border>
+                            <StackPanel x:Name="GameEntryAdvancedPanel" Visibility="Collapsed">
+                                <TextBlock Style="{StaticResource RowHint}"
+                                           Text="关闭后，从主页「全部 →」或命令面板进入被关闭的页面时会改开其它可见入口；若三个入口全部关闭，进入游戏分组会自动回到主页。不会影响主页上的「最近存档 / 最近服务器」模块。" />
+
+                                <Grid Margin="0,12,0,0">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="200" />
+                                        <ColumnDefinition Width="*" />
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel>
+                                        <TextBlock Text="单人存档" Style="{StaticResource BodyText}" Foreground="{DynamicResource TextBrush}" />
+                                        <TextBlock Text="「游戏」分组里的单人存档页面入口" Style="{StaticResource RowHint}" />
+                                    </StackPanel>
+                                    <ToggleButton Grid.Column="1" Style="{StaticResource Switch}" HorizontalAlignment="Left"
+                                                  IsChecked="{Binding ShowHomeSaves, Mode=TwoWay}" />
+                                </Grid>
+                                <Grid Margin="0,10,0,0">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="200" />
+                                        <ColumnDefinition Width="*" />
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel>
+                                        <TextBlock Text="服务器列表" Style="{StaticResource BodyText}" Foreground="{DynamicResource TextBrush}" />
+                                        <TextBlock Text="「游戏」分组里的服务器列表页面入口" Style="{StaticResource RowHint}" />
+                                    </StackPanel>
+                                    <ToggleButton Grid.Column="1" Style="{StaticResource Switch}" HorizontalAlignment="Left"
+                                                  IsChecked="{Binding ShowHomeServers, Mode=TwoWay}" />
+                                </Grid>
+                                <Grid Margin="0,10,0,0">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="200" />
+                                        <ColumnDefinition Width="*" />
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel>
+                                        <TextBlock Text="联机" Style="{StaticResource BodyText}" Foreground="{DynamicResource TextBrush}" />
+                                        <TextBlock Text="「游戏」分组里的联机页面入口" Style="{StaticResource RowHint}" />
+                                    </StackPanel>
+                                    <ToggleButton Grid.Column="1" Style="{StaticResource Switch}" HorizontalAlignment="Left"
+                                                  IsChecked="{Binding ShowHomeJoin, Mode=TwoWay}" />
+                                </Grid>
                             </StackPanel>
-                            <Border Style="{StaticResource CardDivider}" />
-                            <TextBlock Style="{StaticResource RowHint}" Margin="0,12,0,0"
-                                       Text="在「服务器列表」页可以添加朋友的直连地址（host 或 host:port），点「进入」即可用当前版本与账户加入游戏。" />
                         </StackPanel>
                     </Border>
                 </StackPanel>
 
                 <!-- ===== 数据 ===== -->
                 <StackPanel Visibility="{Binding IsData, Converter={StaticResource BoolToVisibility}}">
-                    <!-- 游戏目录与启动器数据目录合并为一张卡，说明压缩到一行 -->
+                    <!-- 游戏目录 -->
                     <Border Style="{StaticResource Card}" Padding="20">
                         <StackPanel>
-                            <TextBlock Text="游戏目录" Style="{StaticResource CardTitle}" />
-                            <TextBlock Style="{StaticResource CardDesc}"
-                                       Text="版本、模组与存档都存放在这里；留空使用默认 .minecraft 目录。" />
+                            <StackPanel Orientation="Horizontal">
+                                <Border Style="{StaticResource CardIcon}">
+                                    <TextBlock Text="📁" Style="{StaticResource CardIconText}" />
+                                </Border>
+                                <StackPanel>
+                                    <TextBlock Text="游戏目录" Style="{StaticResource CardTitle}" />
+                                    <TextBlock Style="{StaticResource CardDesc}"
+                                               Text="版本、模组与存档都存放在这里；留空使用默认 .minecraft 目录。" />
+                                </StackPanel>
+                            </StackPanel>
                             <TextBox Style="{StaticResource GlassTextBox}" Margin="0,12,0,0"
                                      Text="{Binding GameDir, UpdateSourceTrigger=LostFocus}" />
                             <StackPanel Orientation="Horizontal" Margin="0,10,0,0">
@@ -1460,47 +1608,71 @@
                                 <Button Content="恢复默认" Style="{StaticResource GhostButton}" Height="34" Width="92"
                                         Margin="8,0,0,0" Click="ResetGameDir_Click" />
                             </StackPanel>
+                        </StackPanel>
+                    </Border>
 
-                            <Border Style="{StaticResource CardDivider}" />
-
-                            <TextBlock Text="启动器数据" Style="{StaticResource CardSubTitle}" Margin="0,14,0,0" />
-                            <TextBlock Style="{StaticResource RowHint}" Text="配置、日志与缓存文件的存放位置。" />
-                            <TextBlock Text="{Binding DataDirMode}" Style="{StaticResource CaptionText}" Margin="0,8,0,0"
-                                       TextWrapping="Wrap" />
-                            <TextBlock Text="{Binding DataDir}" Style="{StaticResource MutedText}" Margin="0,10,0,0"
-                                       Foreground="{DynamicResource TextSecondaryBrush}" TextTrimming="CharacterEllipsis"
-                                       ToolTip="{Binding DataDir}" />
-                            <Button Content="打开数据目录" Style="{StaticResource SecondaryButton}" Height="34" Width="120"
-                                    HorizontalAlignment="Left" Margin="0,10,0,0" Click="OpenDataDir_Click" />
-                            <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
+                    <!-- 启动器数据 -->
+                    <Border Style="{StaticResource Card}" Padding="20" Margin="0,14,0,0">
+                        <StackPanel>
+                            <StackPanel Orientation="Horizontal">
+                                <Border Style="{StaticResource CardIcon}">
+                                    <TextBlock Text="💾" Style="{StaticResource CardIconText}" />
+                                </Border>
+                                <StackPanel>
+                                    <TextBlock Text="启动器数据" Style="{StaticResource CardTitle}" />
+                                    <TextBlock Style="{StaticResource CardDesc}" Text="配置、日志与缓存文件的存放位置。" />
+                                </StackPanel>
+                            </StackPanel>
+                            <Border Margin="0,12,0,0" Padding="12,10" CornerRadius="10"
+                                    Background="{DynamicResource GlassBrush}"
+                                    BorderBrush="{DynamicResource LineBrush}" BorderThickness="1">
+                                <StackPanel>
+                                    <TextBlock Text="{Binding DataDirMode}" Style="{StaticResource CaptionText}"
+                                               TextWrapping="Wrap" />
+                                    <TextBlock Text="{Binding DataDir}" Style="{StaticResource BodyText}" Margin="0,6,0,0"
+                                               Foreground="{DynamicResource TextSecondaryBrush}"
+                                               TextTrimming="CharacterEllipsis" ToolTip="{Binding DataDir}" />
+                                </StackPanel>
+                            </Border>
+                            <StackPanel Orientation="Horizontal" Margin="0,12,0,0">
+                                <Button Content="打开数据目录" Style="{StaticResource SecondaryButton}" Height="34" Width="120"
+                                        Click="OpenDataDir_Click" />
                                 <Button Content="导出数据…" Style="{StaticResource SecondaryButton}" Height="34" Width="104"
-                                        Click="ExportData_Click"
+                                        Margin="8,0,0,0" Click="ExportData_Click"
                                         ToolTip="把设置、实例、服务器、账户记录（含本机加密令牌）导出为 zip 备份" />
                                 <Button Content="导入数据…" Style="{StaticResource SecondaryButton}" Height="34" Width="104"
                                         Margin="8,0,0,0" Click="ImportData_Click"
                                         ToolTip="从备份 zip 恢复数据；导入后会自动重启启动器" />
                             </StackPanel>
-                            <TextBlock Style="{StaticResource RowHint}" Margin="0,6,0,0" TextWrapping="Wrap"
+                            <TextBlock Style="{StaticResource RowHint}" Margin="0,8,0,0" TextWrapping="Wrap"
                                        Text="备份包含 launcher.json 与 auth.json；令牌仅在同一 Windows 用户下可用。导入会覆盖当前配置并重启启动器。" />
                         </StackPanel>
                     </Border>
 
-                    <!-- 游戏日志 / 清理：从设置侧栏移到数据页，功能仍由嵌入的工具页提供 -->
+                    <!-- 游戏日志 / 清理：原「工具」页已删除，内容以嵌入方式合并到数据页 -->
                     <Border Style="{StaticResource Card}" Padding="20" Margin="0,14,0,0">
                         <StackPanel>
-                            <TextBlock Text="游戏日志与清理" Style="{StaticResource CardTitle}" />
-                            <TextBlock Style="{StaticResource CardDesc}"
-                                       Text="查看日志分析 / 日志分享，或清理启动器缓存、旧日志与下载残片。" />
+                            <StackPanel Orientation="Horizontal">
+                                <Border Style="{StaticResource CardIcon}">
+                                    <TextBlock Text="🧹" Style="{StaticResource CardIconText}" />
+                                </Border>
+                                <StackPanel>
+                                    <TextBlock Text="游戏日志与清理" Style="{StaticResource CardTitle}" />
+                                    <TextBlock Style="{StaticResource CardDesc}"
+                                               Text="查看日志分析 / 日志分享，或清理启动器缓存、旧日志与下载残片。" />
+                                </StackPanel>
+                            </StackPanel>
                             <StackPanel Orientation="Horizontal" Margin="0,14,0,0">
-                                <Button Content="打开游戏日志" Style="{StaticResource SecondaryButton}" Height="34" Width="124"
+                                <Button Content="游戏日志" Style="{StaticResource SecondaryButton}" Height="34" Width="108"
                                         Click="OpenGameLogsSection_Click"
-                                        ToolTip="打开日志分析与日志分享分区" />
+                                        ToolTip="展开日志分析与日志分享" />
                                 <Button Content="清理缓存" Style="{StaticResource SecondaryButton}" Height="34" Width="104"
                                         Margin="8,0,0,0" Click="OpenCleanupSection_Click"
-                                        ToolTip="只清理启动器缓存、日志与下载残片，不碰存档 / 模组 / 备份" />
+                                        ToolTip="展开存储与清理：清理缓存、旧日志与下载残片（默认勾选全部可清理项）" />
                             </StackPanel>
                             <TextBlock Style="{StaticResource RowHint}" Margin="0,8,0,0" TextWrapping="Wrap"
                                        Text="清理不会删除存档、模组、资源包、光影和备份，也不进回收站。" />
+                            <ContentControl x:Name="DataToolsHost" Margin="0,12,0,0" Visibility="Collapsed" />
                         </StackPanel>
                     </Border>
                 </StackPanel>
@@ -1524,19 +1696,6 @@
                             <TextBlock Text="启动、安装、账户、崩溃排查、联机与数据备份的常见问题都在这里；输入关键词可以过滤下面的帮助卡片，需要更详细的资料可以打开卡片里的官方 / 社区文档。"
                                        Style="{StaticResource MutedText}" Margin="0,10,0,0" TextWrapping="Wrap" />
 
-                            <!-- 设置入口：账户 / 联机已从设置侧栏移到帮助页，这里保留两个直达入口 -->
-                            <TextBlock Text="设置入口" Style="{StaticResource EyebrowText}" Margin="0,16,0,0" />
-                            <TextBlock Style="{StaticResource RowHint}" TextWrapping="Wrap"
-                                       Text="「账户」「联机」设置不再占用设置侧栏，从这里直接打开原来的分区。" />
-                            <WrapPanel Margin="0,8,0,0">
-                                <Button Content="账户设置" Style="{StaticResource HelpQuickButton}"
-                                        Click="OpenAccountSettings_Click"
-                                        ToolTip="打开设置 → 账户分区" />
-                                <Button Content="联机设置" Style="{StaticResource HelpQuickButton}"
-                                        Click="OpenJoinSettings_Click"
-                                        ToolTip="打开设置 → 联机分区" />
-                            </WrapPanel>
-
                             <!-- 搜索框：标题 / 正文 / 链接文字都参与过滤 -->
                             <Grid Margin="0,14,0,0">
                                 <Grid.ColumnDefinitions>
@@ -1545,9 +1704,13 @@
                                 </Grid.ColumnDefinitions>
                                 <Grid>
                                     <TextBox Style="{StaticResource GlassTextBox}" Height="38"
+                                             Padding="36,0,10,0"
                                              Text="{Binding HelpSearchText, UpdateSourceTrigger=PropertyChanged}" />
+                                    <TextBlock Text="&#xE721;" FontFamily="Segoe MDL2 Assets" FontSize="12"
+                                               Foreground="{DynamicResource MutedBrush}" Margin="14,0,0,0"
+                                               VerticalAlignment="Center" IsHitTestVisible="False" />
                                     <TextBlock Text="搜索帮助内容，例如「Java」「模组」「崩溃」" Style="{StaticResource MutedText}"
-                                               Margin="12,0,0,0" VerticalAlignment="Center" IsHitTestVisible="False"
+                                               Margin="36,0,0,0" VerticalAlignment="Center" IsHitTestVisible="False"
                                                Visibility="{Binding HasHelpSearch, Converter={StaticResource NotBoolToVisibility}}" />
                                 </Grid>
                                 <Button Grid.Column="1" Content="清空" Style="{StaticResource GhostButton}" Width="72" Height="38"
@@ -1574,17 +1737,70 @@
                         </StackPanel>
                     </Border>
 
+                    <!-- 账户 / 联机：原来独立的设置页已合并到帮助页，内容直接呈现在这里 -->
+                    <Grid Margin="0,14,0,0">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="12" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <Border Grid.Column="0" Style="{StaticResource SoftHoverCard}" Padding="18,16">
+                            <StackPanel>
+                                <StackPanel Orientation="Horizontal">
+                                    <Border Style="{StaticResource CardIcon}" Width="30" Height="30">
+                                        <TextBlock Text="👤" FontSize="14" HorizontalAlignment="Center"
+                                                   VerticalAlignment="Center" />
+                                    </Border>
+                                    <TextBlock Text="当前账户" Style="{StaticResource CardTitle}" VerticalAlignment="Center" />
+                                </StackPanel>
+                                <TextBlock Text="{Binding ActiveAccountText}" Style="{StaticResource BodyText}"
+                                           Foreground="{DynamicResource TextBrush}" FontWeight="SemiBold"
+                                           Margin="0,10,0,0" TextWrapping="Wrap" />
+                                <TextBlock Style="{StaticResource RowHint}" TextWrapping="Wrap"
+                                           Text="登录、皮肤与账户切换在账户页管理；令牌只保存在本机。" />
+                                <Button Content="打开账户页" Style="{StaticResource SecondaryButton}" Height="32" Width="116"
+                                        HorizontalAlignment="Left" Margin="0,12,0,0" Click="OpenAccounts_Click" />
+                            </StackPanel>
+                        </Border>
+                        <Border Grid.Column="2" Style="{StaticResource SoftHoverCard}" Padding="18,16">
+                            <StackPanel>
+                                <StackPanel Orientation="Horizontal">
+                                    <Border Style="{StaticResource CardIcon}" Width="30" Height="30">
+                                        <TextBlock Text="🌐" FontSize="14" HorizontalAlignment="Center"
+                                                   VerticalAlignment="Center" />
+                                    </Border>
+                                    <TextBlock Text="联机方式" Style="{StaticResource CardTitle}" VerticalAlignment="Center" />
+                                </StackPanel>
+                                <TextBlock Style="{StaticResource RowHint}" Margin="0,10,0,0" TextWrapping="Wrap"
+                                           Text="启动器不自带隧道程序：在「联机」页选择 FRP / VoxLink / 陶瓦 的可执行文件并填写参数模板，由启动器启动并转发日志。" />
+                                <WrapPanel Margin="0,10,0,0">
+                                    <Border Style="{StaticResource AccentBadge}" Margin="0,0,8,0" Padding="10,5">
+                                        <TextBlock Text="FRP 内网穿透" />
+                                    </Border>
+                                    <Border Style="{StaticResource BlueBadge}" Margin="0,0,8,0" Padding="10,5">
+                                        <TextBlock Text="VoxLink 点对点" />
+                                    </Border>
+                                    <Border Style="{StaticResource GreenBadge}" Margin="0,0,8,6" Padding="10,5">
+                                        <TextBlock Text="陶瓦联机" />
+                                    </Border>
+                                </WrapPanel>
+                                <TextBlock Style="{StaticResource RowHint}" Margin="0,10,0,0" TextWrapping="Wrap"
+                                           Text="在「服务器列表」页可以添加朋友的直连地址（host 或 host:port），点「进入」即可用当前版本与账户加入游戏。" />
+                                <Button Content="打开联机页" Style="{StaticResource SecondaryButton}" Height="32" Width="116"
+                                        HorizontalAlignment="Left" Margin="0,12,0,0" Click="OpenJoinPage_Click" />
+                            </StackPanel>
+                        </Border>
+                    </Grid>
+
                     <!-- 帮助卡片：按搜索词过滤后的结果 -->
                     <ItemsControl ItemsSource="{Binding VisibleHelpSections}" Margin="0,14,0,0">
                         <ItemsControl.ItemTemplate>
                             <DataTemplate>
-                                <Border Style="{StaticResource Card}" Padding="20" Margin="0,0,0,14">
+                                <Border Style="{StaticResource SoftHoverCard}" Padding="20" Margin="0,0,0,14">
                                     <StackPanel>
                                         <!-- 图标 + 分组标题 -->
                                         <StackPanel Orientation="Horizontal">
-                                            <Border Width="34" Height="34" CornerRadius="10"
-                                                    Background="{DynamicResource GlassBrush}"
-                                                    BorderBrush="{DynamicResource LineBrush}" BorderThickness="1">
+                                            <Border Style="{StaticResource CardIcon}" Width="34" Height="34">
                                                 <TextBlock Text="{Binding Icon}" FontSize="16"
                                                            HorizontalAlignment="Center" VerticalAlignment="Center" />
                                             </Border>
@@ -1596,8 +1812,9 @@
                                         <ItemsControl ItemsSource="{Binding Paragraphs}" Margin="0,10,0,0">
                                             <ItemsControl.ItemTemplate>
                                                 <DataTemplate>
-                                                    <TextBlock Text="{Binding}" Style="{StaticResource MutedText}"
-                                                               TextWrapping="Wrap" LineHeight="19" Margin="0,0,0,6" />
+                                                    <TextBlock Text="{Binding}" Style="{StaticResource BodyText}"
+                                                               Foreground="{DynamicResource TextSecondaryBrush}"
+                                                               TextWrapping="Wrap" LineHeight="20" Margin="0,0,0,6" />
                                                 </DataTemplate>
                                             </ItemsControl.ItemTemplate>
                                         </ItemsControl>
@@ -1632,11 +1849,16 @@
                     </ItemsControl>
 
                     <!-- 空状态：搜索没有命中 -->
-                    <Border Style="{StaticResource Card}" Padding="28,24" Margin="0,14,0,0"
+                    <Border Style="{StaticResource Card}" Padding="28,26" Margin="0,14,0,0"
                             Visibility="{Binding HasHelpResults, Converter={StaticResource NotBoolToVisibility}}">
                         <StackPanel>
-                            <TextBlock Text="⌕" FontSize="24" HorizontalAlignment="Center"
-                                       Foreground="{DynamicResource FaintBrush}" />
+                            <Border Width="44" Height="44" CornerRadius="14" HorizontalAlignment="Center"
+                                    Background="{DynamicResource GlassBrush}"
+                                    BorderBrush="{DynamicResource LineBrush}" BorderThickness="1">
+                                <TextBlock Text="&#xE721;" FontFamily="Segoe MDL2 Assets" FontSize="18"
+                                           Foreground="{DynamicResource MutedBrush}"
+                                           HorizontalAlignment="Center" VerticalAlignment="Center" />
+                            </Border>
                             <TextBlock Text="没有匹配的帮助内容" Style="{StaticResource BodyText}"
                                        Foreground="{DynamicResource TextBrush}"
                                        HorizontalAlignment="Center" Margin="0,10,0,0" />
@@ -1651,93 +1873,169 @@
 
                 <!-- ===== 关于 ===== -->
                 <StackPanel Visibility="{Binding IsAbout, Converter={StaticResource BoolToVisibility}}">
-                    <!-- 应用信息 + 运行环境 + 游玩统计合并为一张卡（游玩统计仍由 Store.Stats 提供） -->
-                    <Border Style="{StaticResource Card}" Padding="20">
+                    <!-- 品牌 Hero：Logo + 名称 + 版本徽标 + 标语 + 简介；游玩统计与常用链接集中在这张卡 -->
+                    <Border Style="{StaticResource Card}" Padding="0">
+                        <Grid>
+                            <!-- 淡强调色底：让关于页首屏与普通设置卡区分开 -->
+                            <Border CornerRadius="15" Background="{DynamicResource AccentSoftBrush}" />
+                            <StackPanel Margin="22,22,22,20">
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <Border Width="64" Height="64" CornerRadius="18"
+                                            Background="{DynamicResource AccentGradientBrush}">
+                                        <Image Width="44" Height="44" Source="/Assets/app.png" Stretch="Uniform"
+                                               RenderOptions.BitmapScalingMode="HighQuality" />
+                                    </Border>
+                                    <StackPanel Grid.Column="1" Margin="16,0,0,0" VerticalAlignment="Center">
+                                        <StackPanel Orientation="Horizontal">
+                                            <TextBlock Text="{Binding AppName}" Style="{StaticResource H1Text}" FontSize="24"
+                                                       VerticalAlignment="Center" />
+                                            <Border Style="{StaticResource AccentBadge}" Margin="10,0,0,0" Padding="9,4"
+                                                    VerticalAlignment="Center">
+                                                <TextBlock Text="{Binding AppVersion, StringFormat=v{0}}" />
+                                            </Border>
+                                        </StackPanel>
+                                    </StackPanel>
+                                    <Border Grid.Column="2" Style="{StaticResource GreenBadge}" Padding="9,5"
+                                            VerticalAlignment="Top" Margin="10,2,0,0">
+                                        <TextBlock Text="本机数据 · 无遥测" />
+                                    </Border>
+                                </Grid>
+
+                                <TextBlock Text="{Binding AboutSummary}" Style="{StaticResource BodyText}"
+                                           Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,16,0,0"
+                                           TextWrapping="Wrap" LineHeight="20" />
+                                <WrapPanel Margin="0,12,0,0">
+                                    <Border Style="{StaticResource Badge}" Padding="9,4" Margin="0,0,8,6">
+                                        <TextBlock Text="{Binding RuntimeText}" />
+                                    </Border>
+                                    <Border Style="{StaticResource AccentBadge}" Padding="9,4" Margin="0,0,8,6">
+                                        <TextBlock Text="GPL-3.0-only" />
+                                    </Border>
+                                    <Border Style="{StaticResource BlueBadge}" Padding="9,4" Margin="0,0,8,6">
+                                        <TextBlock Text="第三方非官方启动器" />
+                                    </Border>
+                                </WrapPanel>
+
+                                <Border Style="{StaticResource CardDivider}" />
+
+                                <!-- 游玩统计：数据来自 Store.Stats，切换分区时由空属性名通知整体重新求值 -->
+                                <TextBlock Text="游玩统计" Style="{StaticResource CardSubTitle}" Margin="0,14,0,0" />
+                                <Grid Margin="0,10,0,0">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="10" />
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="10" />
+                                        <ColumnDefinition Width="*" />
+                                    </Grid.ColumnDefinitions>
+                                    <Border Grid.Column="0" Style="{StaticResource StatTile}">
+                                        <StackPanel>
+                                            <StackPanel Orientation="Horizontal">
+                                                <TextBlock Text="🕒" FontSize="13" VerticalAlignment="Center" />
+                                                <TextBlock Text="总游玩时长" Style="{StaticResource CaptionText}"
+                                                           Margin="6,0,0,0" VerticalAlignment="Center" />
+                                            </StackPanel>
+                                            <TextBlock Text="{Binding TotalPlayText}" Style="{StaticResource H2Text}"
+                                                       FontSize="18" Margin="0,8,0,0" />
+                                        </StackPanel>
+                                    </Border>
+                                    <Border Grid.Column="2" Style="{StaticResource StatTile}">
+                                        <StackPanel>
+                                            <StackPanel Orientation="Horizontal">
+                                                <TextBlock Text="📅" FontSize="13" VerticalAlignment="Center" />
+                                                <TextBlock Text="本周时长" Style="{StaticResource CaptionText}"
+                                                           Margin="6,0,0,0" VerticalAlignment="Center" />
+                                            </StackPanel>
+                                            <TextBlock Text="{Binding WeekPlayText}" Style="{StaticResource H2Text}"
+                                                       FontSize="18" Margin="0,8,0,0" />
+                                        </StackPanel>
+                                    </Border>
+                                    <Border Grid.Column="4" Style="{StaticResource StatTile}">
+                                        <StackPanel>
+                                            <StackPanel Orientation="Horizontal">
+                                                <TextBlock Text="🚀" FontSize="13" VerticalAlignment="Center" />
+                                                <TextBlock Text="启动次数" Style="{StaticResource CaptionText}"
+                                                           Margin="6,0,0,0" VerticalAlignment="Center" />
+                                            </StackPanel>
+                                            <TextBlock Text="{Binding LaunchCountText}" Style="{StaticResource H2Text}"
+                                                       FontSize="18" Margin="0,8,0,0" />
+                                        </StackPanel>
+                                    </Border>
+                                </Grid>
+
+                                <Border Style="{StaticResource CardDivider}" />
+
+                                <!-- 链接层次：项目主页用主按钮，查看日志次之，打开目录用透明按钮 -->
+                                <WrapPanel Margin="0,14,0,0">
+                                    <Button Content="GitHub 项目主页" Style="{StaticResource PrimaryButton}" Height="36" Width="148"
+                                            Margin="0,0,8,6"
+                                            Tag="https://github.com/ling23323/Lively-Craft-Launcher" Click="OpenUrl_Click" />
+                                    <Button Content="查看日志" Style="{StaticResource SecondaryButton}" Height="36" Width="108"
+                                            Margin="0,0,8,6" Click="OpenLogs_Click" />
+                                    <Button Content="打开日志目录" Style="{StaticResource GhostButton}" Height="36" Width="126"
+                                            Margin="0,0,8,6" Click="OpenLogsFolder_Click" />
+                                </WrapPanel>
+                            </StackPanel>
+                        </Grid>
+                    </Border>
+
+                    <!-- 运行环境 -->
+                    <Border Style="{StaticResource Card}" Padding="20" Margin="0,14,0,0">
                         <StackPanel>
                             <StackPanel Orientation="Horizontal">
-                                <Border Width="46" Height="46" CornerRadius="14" Background="{DynamicResource AccentGradientBrush}">
-                                    <TextBlock Text="◆" Foreground="White" FontSize="17" HorizontalAlignment="Center"
-                                               VerticalAlignment="Center" />
+                                <Border Style="{StaticResource CardIcon}">
+                                    <TextBlock Text="💻" Style="{StaticResource CardIconText}" />
                                 </Border>
-                                <StackPanel Margin="12,0,0,0" VerticalAlignment="Center">
-                                    <TextBlock Text="{Binding AppName}" Style="{StaticResource H2Text}" />
-                                    <TextBlock Style="{StaticResource CaptionText}" Margin="0,3,0,0"
-                                               Text="{Binding AppVersion, StringFormat=版本 {0}}" />
+                                <StackPanel>
+                                    <TextBlock Text="运行环境" Style="{StaticResource CardTitle}" />
+                                    <TextBlock Style="{StaticResource CardDesc}"
+                                               Text="当前启动器使用的运行时、系统版本与数据目录（只读）。" />
                                 </StackPanel>
                             </StackPanel>
-                            <TextBlock Text="{Binding AboutSummary}" Style="{StaticResource MutedText}" Margin="0,14,0,0"
-                                       TextWrapping="Wrap" />
-
-                            <Border Style="{StaticResource CardDivider}" />
-
-                            <TextBlock Text="运行环境" Style="{StaticResource CardSubTitle}" Margin="0,14,0,0" />
-                            <Grid Margin="0,10,0,0">
+                            <Grid Margin="0,14,0,0">
                                 <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="140" />
+                                    <ColumnDefinition Width="120" />
                                     <ColumnDefinition Width="*" />
                                 </Grid.ColumnDefinitions>
-                                <StackPanel>
-                                    <TextBlock Text="运行环境" Style="{StaticResource CaptionText}" />
-                                    <TextBlock Text="系统版本" Style="{StaticResource CaptionText}" Margin="0,10,0,0" />
-                                    <TextBlock Text="数据目录" Style="{StaticResource CaptionText}" Margin="0,10,0,0" />
-                                </StackPanel>
-                                <StackPanel Grid.Column="1">
-                                    <TextBlock Text="{Binding RuntimeText}" Style="{StaticResource MutedText}"
-                                               Foreground="{DynamicResource TextSecondaryBrush}" />
-                                    <TextBlock Text="{Binding OsText}" Style="{StaticResource MutedText}" Margin="0,10,0,0"
-                                               Foreground="{DynamicResource TextSecondaryBrush}" />
-                                    <TextBlock Text="{Binding DataDir}" Style="{StaticResource MutedText}" Margin="0,10,0,0"
-                                               TextTrimming="CharacterEllipsis" ToolTip="{Binding DataDir}" />
-                                </StackPanel>
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="Auto" />
+                                </Grid.RowDefinitions>
+                                <TextBlock Text="运行环境" Style="{StaticResource CaptionText}" VerticalAlignment="Center" />
+                                <TextBlock Grid.Column="1" Text="{Binding RuntimeText}" Style="{StaticResource BodyText}"
+                                           Foreground="{DynamicResource TextSecondaryBrush}" />
+                                <TextBlock Grid.Row="1" Text="系统版本" Style="{StaticResource CaptionText}" Margin="0,10,0,0"
+                                           VerticalAlignment="Center" />
+                                <TextBlock Grid.Row="1" Grid.Column="1" Text="{Binding OsText}" Style="{StaticResource BodyText}"
+                                           Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,10,0,0" />
+                                <TextBlock Grid.Row="2" Text="数据目录" Style="{StaticResource CaptionText}" Margin="0,10,0,0"
+                                           VerticalAlignment="Center" />
+                                <TextBlock Grid.Row="2" Grid.Column="1" Text="{Binding DataDir}" Style="{StaticResource BodyText}"
+                                           Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,10,0,0"
+                                           TextTrimming="CharacterEllipsis" ToolTip="{Binding DataDir}" />
                             </Grid>
-
-                            <Border Style="{StaticResource CardDivider}" />
-
-                            <!-- 游玩统计：数据来自 Store.Stats，切换分区时由空属性名通知整体重新求值 -->
-                            <TextBlock Text="游玩统计" Style="{StaticResource CardSubTitle}" Margin="0,14,0,0" />
-                            <Grid Margin="0,10,0,0">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="*" />
-                                    <ColumnDefinition Width="*" />
-                                    <ColumnDefinition Width="*" />
-                                </Grid.ColumnDefinitions>
-                                <StackPanel>
-                                    <TextBlock Text="总游玩时长" Style="{StaticResource CaptionText}" />
-                                    <TextBlock Text="{Binding TotalPlayText}" Style="{StaticResource BodyText}"
-                                               Foreground="{DynamicResource TextBrush}" Margin="0,6,0,0" />
-                                </StackPanel>
-                                <StackPanel Grid.Column="1">
-                                    <TextBlock Text="本周时长" Style="{StaticResource CaptionText}" />
-                                    <TextBlock Text="{Binding WeekPlayText}" Style="{StaticResource BodyText}"
-                                               Foreground="{DynamicResource TextBrush}" Margin="0,6,0,0" />
-                                </StackPanel>
-                                <StackPanel Grid.Column="2">
-                                    <TextBlock Text="启动次数" Style="{StaticResource CaptionText}" />
-                                    <TextBlock Text="{Binding LaunchCountText}" Style="{StaticResource BodyText}"
-                                               Foreground="{DynamicResource TextBrush}" Margin="0,6,0,0" />
-                                </StackPanel>
-                            </Grid>
-
-                            <Border Style="{StaticResource CardDivider}" />
-
-                            <StackPanel Orientation="Horizontal" Margin="0,14,0,0">
-                                <Button Content="GitHub 项目主页" Style="{StaticResource SecondaryButton}" Height="34" Width="132"
-                                        Tag="https://github.com/ling23323/Lively-Craft-Launcher" Click="OpenUrl_Click" />
-                                <Button Content="查看日志" Style="{StaticResource SecondaryButton}" Height="34" Width="108"
-                                        Margin="8,0,0,0"
-                                        Click="OpenLogs_Click" />
-                                <Button Content="打开日志目录" Style="{StaticResource SecondaryButton}" Height="34" Width="126"
-                                        Margin="8,0,0,0" Click="OpenLogsFolder_Click" />
-                            </StackPanel>
                         </StackPanel>
                     </Border>
 
-                    <Border Style="{StaticResource Card}" Padding="20" Margin="0,12,0,0">
+                    <Border Style="{StaticResource Card}" Padding="20" Margin="0,14,0,0">
                         <StackPanel>
-                            <TextBlock Text="启动器更新" Style="{StaticResource CardTitle}" />
-                            <TextBlock Text="填写更新清单 JSON 地址（version / url / sha256 / notes）。留空则不联网检查；检测到新版本会下载到数据目录，并在下次启动时自动替换、重启。"
-                                       Style="{StaticResource MutedText}" Margin="0,10,0,0" TextWrapping="Wrap" />
-                            <Grid Margin="0,12,0,0">
+                            <StackPanel Orientation="Horizontal">
+                                <Border Style="{StaticResource CardIcon}">
+                                    <TextBlock Text="🔄" Style="{StaticResource CardIconText}" />
+                                </Border>
+                                <StackPanel>
+                                    <TextBlock Text="启动器更新" Style="{StaticResource CardTitle}" />
+                                    <TextBlock Text="填写更新清单 JSON 地址（version / url / sha256 / notes）。留空则不联网检查；检测到新版本会下载到数据目录，并在下次启动时自动替换、重启。"
+                                               Style="{StaticResource CardDesc}" TextWrapping="Wrap" />
+                                </StackPanel>
+                            </StackPanel>
+                            <Grid Margin="0,14,0,0">
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="*" />
                                     <ColumnDefinition Width="Auto" />
@@ -1752,15 +2050,44 @@
                         </StackPanel>
                     </Border>
                     <!-- 许可与免责声明：发布为单文件时也要能在界面里看到，不必依赖仓库文件 -->
-                    <Border Style="{StaticResource Card}" Padding="20" Margin="0,12,0,0">
+                    <Border Style="{StaticResource Card}" Padding="20" Margin="0,14,0,0">
                         <StackPanel>
-                            <TextBlock Text="许可与免责声明" Style="{StaticResource CardTitle}" />
+                            <StackPanel Orientation="Horizontal">
+                                <Border Style="{StaticResource CardIcon}">
+                                    <TextBlock Text="📜" Style="{StaticResource CardIconText}" />
+                                </Border>
+                                <StackPanel>
+                                    <TextBlock Text="许可与免责声明" Style="{StaticResource CardTitle}" />
+                                    <TextBlock Style="{StaticResource CardDesc}"
+                                               Text="开源许可、第三方声明与使用须知。" />
+                                </StackPanel>
+                            </StackPanel>
+                            <WrapPanel Margin="0,14,0,0">
+                                <Border Style="{StaticResource GreenBadge}" Padding="10,5" Margin="0,0,8,6">
+                                    <TextBlock Text="GPL-3.0-only" />
+                                </Border>
+                                <Border Style="{StaticResource AccentBadge}" Padding="10,5" Margin="0,0,8,6">
+                                    <TextBlock Text="第三方非官方启动器" />
+                                </Border>
+                                <Border Style="{StaticResource BlueBadge}" Padding="10,5" Margin="0,0,8,6">
+                                    <TextBlock Text="本机数据 · 无遥测" />
+                                </Border>
+                            </WrapPanel>
                             <TextBlock Text="本程序以 GPL-3.0-only 发布，完整许可证文本与第三方声明见发布仓库根目录的 LICENSE / THIRD-PARTY-NOTICES.md。"
-                                       Style="{StaticResource MutedText}" Margin="0,10,0,0" TextWrapping="Wrap" />
-                            <TextBlock Text="本程序是独立开发的第三方启动器，非 Minecraft 官方产品，与 Mojang Studios / Microsoft 无隶属或背书关系；Minecraft、Mojang、Microsoft 是其各自所有者的商标。使用本启动器需要你自行拥有合法的 Minecraft: Java Edition 副本。"
-                                       Style="{StaticResource MutedText}" Margin="0,8,0,0" TextWrapping="Wrap" />
-                            <TextBlock Text="微软登录使用内置应用 ID 的设备码流程；令牌仅保存在本机并以 Windows DPAPI 加密。本项目不收集遥测数据。"
-                                       Style="{StaticResource MutedText}" Margin="0,8,0,0" TextWrapping="Wrap" />
+                                       Style="{StaticResource BodyText}" Foreground="{DynamicResource TextSecondaryBrush}"
+                                       Margin="0,10,0,0" TextWrapping="Wrap" LineHeight="20" />
+                            <Border Margin="0,12,0,0" Padding="12,10" CornerRadius="10"
+                                    Background="{DynamicResource GlassBrush}"
+                                    BorderBrush="{DynamicResource LineBrush}" BorderThickness="1">
+                                <StackPanel>
+                                    <TextBlock Text="本程序是独立开发的第三方启动器，非 Minecraft 官方产品，与 Mojang Studios / Microsoft 无隶属或背书关系；Minecraft、Mojang、Microsoft 是其各自所有者的商标。使用本启动器需要你自行拥有合法的 Minecraft: Java Edition 副本。"
+                                               Style="{StaticResource BodyText}" Foreground="{DynamicResource TextSecondaryBrush}"
+                                               TextWrapping="Wrap" LineHeight="20" />
+                                    <TextBlock Text="微软登录使用内置应用 ID 的设备码流程；令牌仅保存在本机并以 Windows DPAPI 加密。本项目不收集遥测数据。"
+                                               Style="{StaticResource BodyText}" Foreground="{DynamicResource TextSecondaryBrush}"
+                                               TextWrapping="Wrap" LineHeight="20" Margin="0,8,0,0" />
+                                </StackPanel>
+                            </Border>
                         </StackPanel>
                     </Border>
                 </StackPanel>

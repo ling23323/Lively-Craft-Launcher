@@ -38,6 +38,11 @@
                                         <Trigger Property="IsMouseOver" Value="True">
                                             <Setter TargetName="bd" Property="Background" Value="{DynamicResource HoverBrush}" />
                                         </Trigger>
+                                        <!-- 当前账户：整行淡强调色底，不依赖悬停也能一眼认出 -->
+                                        <DataTrigger Binding="{Binding IsActive}" Value="True">
+                                            <Setter TargetName="bd" Property="Background" Value="{DynamicResource AccentSoftBrush}" />
+                                            <Setter TargetName="bd" Property="BorderBrush" Value="{DynamicResource LineBrush}" />
+                                        </DataTrigger>
                                         <Trigger Property="IsSelected" Value="True">
                                             <Setter TargetName="bd" Property="Background" Value="{DynamicResource HoverBrush}" />
                                             <Setter TargetName="bd" Property="BorderBrush" Value="{DynamicResource LineBrush}" />
@@ -188,17 +193,19 @@
 
                             <!-- 大头像 + 登录状态点 + 当前皮肤 2D 预览（导入本地皮肤后这里会立即刷新） -->
                             <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                                <Grid Width="56" Height="56" VerticalAlignment="Center">
-                                    <Border CornerRadius="18" Background="{DynamicResource AccentSoftBrush}">
-                                        <TextBlock Text="{Binding ActiveAccount.Initial, FallbackValue='?'}" FontSize="20"
+                                <Grid Width="64" Height="64" VerticalAlignment="Center">
+                                    <Border CornerRadius="22" Background="{DynamicResource AccentSoftBrush}" />
+                                    <Border CornerRadius="20" ClipToBounds="True">
+                                        <TextBlock Text="{Binding ActiveAccount.Initial, FallbackValue='?'}" FontSize="22"
                                                    FontWeight="Bold" HorizontalAlignment="Center" VerticalAlignment="Center"
                                                    Foreground="{DynamicResource AccentTextBrush}" />
                                     </Border>
-                                    <Border CornerRadius="18" ClipToBounds="True">
-                                        <Image Source="{Binding ActiveAccount.Avatar}" Stretch="UniformToFill" RenderOptions.BitmapScalingMode="NearestNeighbor" />
+                                    <Border CornerRadius="20" ClipToBounds="True" Margin="3">
+                                        <Image Source="{Binding ActiveAccount.Avatar}" Stretch="UniformToFill"
+                                               RenderOptions.BitmapScalingMode="NearestNeighbor" />
                                     </Border>
-                                    <Border Width="13" Height="13" CornerRadius="7" Margin="0,0,-2,-2"
-                                            HorizontalAlignment="Right" VerticalAlignment="Bottom" BorderThickness="2"
+                                    <Border Width="15" Height="15" CornerRadius="8" Margin="0,0,-3,-3"
+                                            HorizontalAlignment="Right" VerticalAlignment="Bottom" BorderThickness="2.5"
                                             BorderBrush="{DynamicResource PanelStrongBrush}" ToolTip="{Binding ActiveAccountStatusText}">
                                         <Border.Style>
                                             <Style TargetType="Border">
@@ -219,9 +226,9 @@
                             </StackPanel>
 
                             <!-- 名称 / 类型 / 登录状态 / 最近使用 -->
-                            <StackPanel Grid.Column="1" Margin="14,0,16,0" VerticalAlignment="Center">
+                            <StackPanel Grid.Column="1" Margin="16,0,16,0" VerticalAlignment="Center">
                                 <StackPanel Orientation="Horizontal">
-                                    <TextBlock Text="{Binding ActiveAccount.Name, FallbackValue=未登录}" FontSize="18"
+                                    <TextBlock Text="{Binding ActiveAccount.Name, FallbackValue=未登录}" FontSize="19"
                                                FontWeight="Bold" Foreground="{DynamicResource TextBrush}"
                                                TextTrimming="CharacterEllipsis" MaxWidth="260" />
                                     <Border Style="{StaticResource AccentBadge}" Margin="10,0,0,0">
@@ -260,12 +267,12 @@
                                            ToolTip="{Binding ActiveAccount.Uuid}" />
                                 <!-- 皮肤 / 披风信息：只读展示本地皮肤与登录令牌里已有的披风数据，不发起联网请求 -->
                                 <WrapPanel Margin="0,8,0,0" VerticalAlignment="Center">
-                                    <TextBlock Text="{Binding ActiveAccountSkinText}" Style="{StaticResource CaptionText}"
-                                               VerticalAlignment="Center" />
-                                    <TextBlock Text=" · " Style="{StaticResource CaptionText}" VerticalAlignment="Center" />
-                                    <TextBlock Text="{Binding ActiveAccountCapeText}" Style="{StaticResource CaptionText}"
-                                               VerticalAlignment="Center"
-                                               ToolTip="{Binding ActiveAccountCapeToolTip}" />
+                                    <Border Style="{StaticResource Badge}" Margin="0,0,6,0">
+                                        <TextBlock Text="{Binding ActiveAccountSkinText}" />
+                                    </Border>
+                                    <Border Style="{StaticResource Badge}" ToolTip="{Binding ActiveAccountCapeToolTip}">
+                                        <TextBlock Text="{Binding ActiveAccountCapeText}" />
+                                    </Border>
                                 </WrapPanel>
                                 <TextBlock Text="{Binding ActiveAccountCapeAddress}" Style="{StaticResource CaptionText}"
                                            Margin="0,3,0,0" MaxWidth="360" TextTrimming="CharacterEllipsis"
@@ -273,29 +280,33 @@
                                            Visibility="{Binding HasActiveAccountCapeAddress, Converter={StaticResource BoolToVisibility}}" />
                             </StackPanel>
 
-                            <!-- 快捷操作 -->
+                            <!-- 快捷操作：主操作在上、次操作在下，窄窗口下也不会被挤成一行溢出 -->
                             <Grid Grid.Column="2" VerticalAlignment="Center">
-                                <StackPanel x:Name="SummaryActionBar" Orientation="Horizontal">
-                                    <Button Content="重新登录" Style="{StaticResource SecondaryButton}" Height="32"
-                                            Padding="12,0" Foreground="{DynamicResource RedBrush}"
-                                            Visibility="{Binding ActiveAccountNeedsLogin, Converter={StaticResource BoolToVisibility}}"
-                                            ToolTip="微软登录已过期：重新登录后会替换当前账户的旧令牌"
-                                            Click="Relogin_Click" />
-                                    <Button Content="切换账户" Style="{StaticResource SecondaryButton}"
-                                            Height="32" Padding="12,0" Margin="6,0,0,0"
-                                            IsEnabled="{Binding HasMultipleAccounts}"
-                                            ToolTip="选择另一个账户设为当前账户"
-                                            Click="SwitchAccount_Click" />
-                                    <Button Content="皮肤与披风" Style="{StaticResource GhostButton}" Height="32" Padding="12,0"
-                                            Margin="8,0,0,0" Click="OpenSkinPage_Click"
-                                            ToolTip="更换并保存当前账户的皮肤与披风" />
-                                    <Button Content="导入本地皮肤" Style="{StaticResource GhostButton}" Height="32"
-                                            Padding="12,0" Margin="6,0,0,0" Click="ImportSkin_Click"
-                                            ToolTip="选择一张 64×64 或 64×32 的皮肤 PNG，保存到当前账户并在启动器里作为头像 / 皮肤预览（不改变游戏内皮肤）" />
-                                    <Button Content="＋ 添加账户" Style="{StaticResource PrimaryButton}" Height="32"
-                                            Padding="14,0" Margin="8,0,0,0"
-                                            ToolTip="添加离线账户、微软正版账户或第三方账户"
-                                            Click="AddAccount_Click" />
+                                <StackPanel x:Name="SummaryActionBar" Orientation="Vertical">
+                                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                                        <Button Content="重新登录" Style="{StaticResource SecondaryButton}" Height="32"
+                                                Padding="12,0" Foreground="{DynamicResource RedBrush}"
+                                                Visibility="{Binding ActiveAccountNeedsLogin, Converter={StaticResource BoolToVisibility}}"
+                                                ToolTip="微软登录已过期：重新登录后会替换当前账户的旧令牌"
+                                                Click="Relogin_Click" />
+                                        <Button Content="切换账户" Style="{StaticResource SecondaryButton}"
+                                                Height="32" Padding="12,0" Margin="6,0,0,0"
+                                                IsEnabled="{Binding HasMultipleAccounts}"
+                                                ToolTip="选择另一个账户设为当前账户"
+                                                Click="SwitchAccount_Click" />
+                                        <Button Content="＋ 添加账户" Style="{StaticResource PrimaryButton}" Height="32"
+                                                Padding="14,0" Margin="8,0,0,0"
+                                                ToolTip="添加离线账户、微软正版账户或第三方账户"
+                                                Click="AddAccount_Click" />
+                                    </StackPanel>
+                                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,8,0,0">
+                                        <Button Content="皮肤与披风" Style="{StaticResource GhostButton}" Height="30"
+                                                Padding="10,0" Click="OpenSkinPage_Click"
+                                                ToolTip="更换并保存当前账户的皮肤与披风" />
+                                        <Button Content="导入本地皮肤" Style="{StaticResource GhostButton}" Height="30"
+                                                Padding="10,0" Margin="4,0,0,0" Click="ImportSkin_Click"
+                                                ToolTip="选择一张 64×64 或 64×32 的皮肤 PNG，保存到当前账户并在启动器里作为头像 / 皮肤预览（不改变游戏内皮肤）" />
+                                    </StackPanel>
                                 </StackPanel>
 
                                 <!-- 切换账户浮层：点一行即设为当前账户（点外部自动收起） -->
@@ -395,12 +406,13 @@
                         <Grid>
                             <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                                 <TextBlock Text="全部账户" Style="{StaticResource EyebrowText}" />
-                                <TextBlock Text="· 悬停行尾可切换 / 重命名 / 删除，双击行可设为当前"
-                                           Style="{StaticResource CaptionText}" Margin="8,0,0,0"
+                                <Border Style="{StaticResource Badge}" Margin="8,0,0,0">
+                                    <TextBlock Text="{Binding AccountsCountText}" />
+                                </Border>
+                                <TextBlock Text="悬停行尾可重命名 / 删除，双击行可设为当前"
+                                           Style="{StaticResource CaptionText}" Margin="10,0,0,0"
                                            VerticalAlignment="Center" />
                             </StackPanel>
-                            <TextBlock Text="{Binding AccountsCountText}" Style="{StaticResource CaptionText}"
-                                       HorizontalAlignment="Right" VerticalAlignment="Center" />
                         </Grid>
 
                         <ListBox Style="{StaticResource AccountList}" Margin="0,8,0,0"
@@ -416,20 +428,21 @@
                                             <ColumnDefinition Width="Auto" />
                                         </Grid.ColumnDefinitions>
 
-                                        <Grid Width="38" Height="38" VerticalAlignment="Center">
+                                        <Grid Width="40" Height="40" VerticalAlignment="Center">
                                             <Border CornerRadius="12" Background="{DynamicResource AccentSoftBrush}">
-                                                <TextBlock Text="{Binding Initial}" FontSize="14" FontWeight="Bold"
+                                                <TextBlock Text="{Binding Initial}" FontSize="15" FontWeight="Bold"
                                                            HorizontalAlignment="Center" VerticalAlignment="Center"
                                                            Foreground="{DynamicResource AccentTextBrush}" />
                                             </Border>
-                                            <Border CornerRadius="12" ClipToBounds="True">
+                                            <Border CornerRadius="12" ClipToBounds="True" Margin="2"
+                                                    Background="{DynamicResource SurfaceAltBrush}">
                                                 <Image Source="{Binding Avatar}" Stretch="UniformToFill" RenderOptions.BitmapScalingMode="NearestNeighbor" />
                                             </Border>
                                         </Grid>
 
                                         <StackPanel Grid.Column="1" Margin="12,0,10,0" VerticalAlignment="Center">
                                             <StackPanel Orientation="Horizontal">
-                                                <TextBlock Text="{Binding Name}" FontSize="13.5" FontWeight="SemiBold"
+                                                <TextBlock Text="{Binding Name}" FontSize="14" FontWeight="SemiBold"
                                                            Foreground="{DynamicResource TextBrush}"
                                                            TextTrimming="CharacterEllipsis" MaxWidth="230" />
                                                 <Border Margin="8,0,0,0">
@@ -505,10 +518,11 @@
                         <StackPanel>
                             <Grid>
                                 <TextBlock Text="皮肤预览" Style="{StaticResource EyebrowText}" VerticalAlignment="Center" />
-                                <TextBlock Text="2D" Style="{StaticResource CaptionText}" HorizontalAlignment="Right"
-                                           VerticalAlignment="Center" />
+                                <Border Style="{StaticResource Badge}" HorizontalAlignment="Right" VerticalAlignment="Center">
+                                    <TextBlock Text="2D 本地预览" />
+                                </Border>
                             </Grid>
-                            <Border Height="268" Margin="0,10,0,0" CornerRadius="14" ClipToBounds="True"
+                            <Border Height="280" Margin="0,10,0,0" CornerRadius="14" ClipToBounds="True"
                                     Background="{DynamicResource SurfaceAltBrush}"
                                     BorderBrush="{DynamicResource LineBrush}" BorderThickness="1">
                                 <controls:SkinPreview Source="{Binding SelectedSkin.Image}"
@@ -522,13 +536,18 @@
                                        TextTrimming="CharacterEllipsis" ToolTip="{Binding SelectedSkin.FileName}" />
                             <Border Height="1" Background="{DynamicResource LineBrush}" Margin="0,12,0,10" />
                             <!-- 当前账户的皮肤 / 披风信息：披风地址只展示登录令牌已有的数据，不联网请求 -->
-                            <TextBlock Text="{Binding ActiveAccountSkinText}" Style="{StaticResource CaptionText}"
+                            <TextBlock Text="当前账户的皮肤 / 披风" Style="{StaticResource CaptionText}"
                                        HorizontalAlignment="Center" />
-                            <TextBlock Text="{Binding ActiveAccountCapeText}" Style="{StaticResource CaptionText}"
-                                       HorizontalAlignment="Center" Margin="0,3,0,0"
-                                       ToolTip="{Binding ActiveAccountCapeToolTip}" />
+                            <WrapPanel HorizontalAlignment="Center" Margin="0,8,0,0">
+                                <Border Style="{StaticResource Badge}" Margin="0,0,6,0">
+                                    <TextBlock Text="{Binding ActiveAccountSkinText}" />
+                                </Border>
+                                <Border Style="{StaticResource Badge}" ToolTip="{Binding ActiveAccountCapeToolTip}">
+                                    <TextBlock Text="{Binding ActiveAccountCapeText}" />
+                                </Border>
+                            </WrapPanel>
                             <TextBlock Text="{Binding ActiveAccountCapeAddress}" Style="{StaticResource CaptionText}"
-                                       Margin="0,3,0,0" TextWrapping="Wrap" TextAlignment="Center"
+                                       Margin="0,7,0,0" TextWrapping="Wrap" TextAlignment="Center"
                                        ToolTip="{Binding ActiveAccountCapeAddress}"
                                        Visibility="{Binding HasActiveAccountCapeAddress, Converter={StaticResource BoolToVisibility}}" />
                         </StackPanel>
@@ -541,6 +560,9 @@
                             <Grid>
                                 <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                                     <TextBlock Text="皮肤库" Style="{StaticResource EyebrowText}" />
+                                    <Border Style="{StaticResource Badge}" Margin="8,0,0,0">
+                                        <TextBlock Text="{Binding SkinCountText}" />
+                                    </Border>
                                 </StackPanel>
                                 <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
                                     <Button Content="＋ 添加皮肤" Style="{StaticResource SecondaryButton}" Height="28"
@@ -554,55 +576,57 @@
                                 </StackPanel>
                             </Grid>
 
-                            <Grid Margin="0,12,0,0">
-                                <ListBox Style="{StaticResource SkinList}"
-                                         ItemsSource="{Binding Skins}"
-                                         SelectedItem="{Binding SelectedSkin, Mode=TwoWay}"
-                                         Visibility="{Binding ShowSkinEmpty, Converter={StaticResource NotBoolToVisibility}}">
-                                    <ListBox.ItemTemplate>
-                                        <DataTemplate>
-                                            <Image Source="{Binding Image}" Stretch="Uniform"
-                                                   RenderOptions.BitmapScalingMode="NearestNeighbor"
-                                                   ToolTip="{Binding DisplayName}" />
-                                        </DataTemplate>
-                                    </ListBox.ItemTemplate>
-                                </ListBox>
+                            <!-- 皮肤库网格：内凹玻璃底板，空态与网格共用同一块区域，切换时页面不跳动 -->
+                            <Border Margin="0,12,0,0" Padding="10" CornerRadius="12"
+                                    Background="{DynamicResource SurfaceAltBrush}"
+                                    BorderBrush="{DynamicResource LineBrush}" BorderThickness="1">
+                                <Grid>
+                                    <ListBox Style="{StaticResource SkinList}"
+                                             ItemsSource="{Binding Skins}"
+                                             SelectedItem="{Binding SelectedSkin, Mode=TwoWay}"
+                                             Visibility="{Binding ShowSkinEmpty, Converter={StaticResource NotBoolToVisibility}}">
+                                        <ListBox.ItemTemplate>
+                                            <DataTemplate>
+                                                <Image Source="{Binding Image}" Stretch="Uniform"
+                                                       RenderOptions.BitmapScalingMode="NearestNeighbor"
+                                                       ToolTip="{Binding DisplayName}" />
+                                            </DataTemplate>
+                                        </ListBox.ItemTemplate>
+                                    </ListBox>
 
-                                <!-- 皮肤库空态：引导添加 / 打开目录 -->
-                                <Border CornerRadius="12" BorderThickness="1" BorderBrush="{DynamicResource LineBrush}"
-                                        Padding="24,20" HorizontalAlignment="Stretch"
-                                        Visibility="{Binding ShowSkinEmpty, Converter={StaticResource BoolToVisibility}}">
-                                    <StackPanel>
-                                        <Border Width="46" Height="46" CornerRadius="14" HorizontalAlignment="Center"
-                                                Background="{DynamicResource SurfaceAltBrush}">
-                                            <TextBlock Text="◇" FontSize="17" HorizontalAlignment="Center"
-                                                       VerticalAlignment="Center" Foreground="{DynamicResource FaintBrush}" />
-                                        </Border>
-                                        <TextBlock Text="皮肤库是空的" Style="{StaticResource H2Text}"
-                                                   HorizontalAlignment="Center" Margin="0,12,0,0" />
-                                        <TextBlock Text="把 64×64 的皮肤 PNG 放进皮肤目录后点「重新扫描」，也可以直接点「＋ 添加皮肤」。"
-                                                   Style="{StaticResource MutedText}" HorizontalAlignment="Center"
-                                                   Margin="0,6,0,0" TextAlignment="Center" TextWrapping="Wrap" MaxWidth="380" />
-                                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,12,0,0">
-                                            <Button Content="＋ 添加皮肤" Style="{StaticResource PrimaryButton}"
-                                                    Height="32" Width="124" Click="AddSkin_Click" />
-                                            <Button Content="打开皮肤目录" Style="{StaticResource SecondaryButton}"
-                                                    Height="32" Width="124" Margin="8,0,0,0"
-                                                    Click="OpenSkinFolder_Click" />
+                                    <!-- 皮肤库空态：引导添加 / 打开目录 -->
+                                    <Border Padding="22,18" HorizontalAlignment="Stretch" BorderThickness="0"
+                                            Visibility="{Binding ShowSkinEmpty, Converter={StaticResource BoolToVisibility}}">
+                                        <StackPanel>
+                                            <Border Width="46" Height="46" CornerRadius="14" HorizontalAlignment="Center"
+                                                    Background="{DynamicResource GlassBrush}">
+                                                <TextBlock Text="◇" FontSize="17" HorizontalAlignment="Center"
+                                                           VerticalAlignment="Center" Foreground="{DynamicResource FaintBrush}" />
+                                            </Border>
+                                            <TextBlock Text="皮肤库是空的" Style="{StaticResource H2Text}"
+                                                       HorizontalAlignment="Center" Margin="0,12,0,0" />
+                                            <TextBlock Text="把 64×64 的皮肤 PNG 放进皮肤目录后点「重新扫描」，也可以直接点「＋ 添加皮肤」。"
+                                                       Style="{StaticResource MutedText}" HorizontalAlignment="Center"
+                                                       Margin="0,6,0,0" TextAlignment="Center" TextWrapping="Wrap" MaxWidth="380" />
+                                            <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,12,0,0">
+                                                <Button Content="＋ 添加皮肤" Style="{StaticResource PrimaryButton}"
+                                                        Height="32" Width="124" Click="AddSkin_Click" />
+                                                <Button Content="打开皮肤目录" Style="{StaticResource SecondaryButton}"
+                                                        Height="32" Width="124" Margin="8,0,0,0"
+                                                        Click="OpenSkinFolder_Click" />
+                                            </StackPanel>
                                         </StackPanel>
-                                    </StackPanel>
-                                </Border>
-                            </Grid>
+                                    </Border>
+                                </Grid>
+                            </Border>
 
                             <Border Height="1" Background="{DynamicResource LineBrush}" Margin="0,12,0,10" />
-                            <Grid>
-                                <TextBlock Text="{Binding SkinsDirectory}" Style="{StaticResource CaptionText}"
-                                           VerticalAlignment="Center" TextTrimming="CharacterEllipsis"
-                                           ToolTip="{Binding SkinsDirectory}" />
-                            </Grid>
+                            <TextBlock Text="{Binding SkinsDirectory}" Style="{StaticResource CaptionText}"
+                                       VerticalAlignment="Center" TextTrimming="CharacterEllipsis"
+                                       ToolTip="{Binding SkinsDirectory}" />
                             <TextBlock x:Name="SkinImportStatus" Style="{StaticResource MutedText}"
                                        Margin="0,6,0,0" TextWrapping="Wrap" Visibility="Collapsed" />
-                            <TextBlock Text="只显示皮肤目录里的 PNG；仅用于预览，不会改变游戏内皮肤。"
+                            <TextBlock Text="单击缩略图在左侧预览；只显示皮肤目录里的 PNG，仅用于预览，不会改变游戏内皮肤。"
                                        Style="{StaticResource CaptionText}" Margin="0,6,0,0" TextWrapping="Wrap" />
                         </StackPanel>
                     </Border>

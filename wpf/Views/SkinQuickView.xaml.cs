@@ -62,7 +62,7 @@ public partial class SkinQuickView : UserControl
         StatusText.Text = "披风已保存。";
     }
 
-        private static string? PickPng(string title)
+    private static string? PickPng(string title)
     {
         var dialog = new Microsoft.Win32.OpenFileDialog
         {

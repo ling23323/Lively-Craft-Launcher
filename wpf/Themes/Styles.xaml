@@ -7,6 +7,28 @@
     <conv:BoolToVisibilityConverter x:Key="BoolToVisibility" />
     <vm:NotBoolToVisibilityConverter x:Key="NotBoolToVisibility" />
 
+    <!-- 键盘焦点环：只在键盘导航时显示，鼠标点击不出现；颜色跟随强调色 -->
+    <Style x:Key="AppFocusVisual">
+        <Setter Property="Control.Template">
+            <Setter.Value>
+                <ControlTemplate>
+                    <Border Margin="-2" CornerRadius="10" SnapsToDevicePixels="True"
+                            BorderBrush="{DynamicResource AccentBrush}" BorderThickness="1.5" />
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <!-- 图标底座：统一 34×34 圆角方块，用于空态 / 信息卡 / 列表图标 -->
+    <Style x:Key="IconTile" TargetType="Border">
+        <Setter Property="Width" Value="34" />
+        <Setter Property="Height" Value="34" />
+        <Setter Property="CornerRadius" Value="10" />
+        <Setter Property="Background" Value="{DynamicResource AccentSoftBrush}" />
+        <Setter Property="VerticalAlignment" Value="Center" />
+        <Setter Property="SnapsToDevicePixels" Value="True" />
+    </Style>
+
     <!-- ======== 文本 ======== -->
     <Style x:Key="H1Text" TargetType="TextBlock">
         <Setter Property="FontSize" Value="28" />
@@ -71,7 +93,7 @@
         <Setter Property="Height" Value="34" />
         <Setter Property="Padding" Value="14,0" />
         <Setter Property="Cursor" Value="Hand" />
-        <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+        <Setter Property="FocusVisualStyle" Value="{StaticResource AppFocusVisual}" />
         <Setter Property="SnapsToDevicePixels" Value="True" />
         <Setter Property="Template">
             <Setter.Value>
@@ -486,8 +508,8 @@
     <Style x:Key="SubNavButton" TargetType="RadioButton">
         <Setter Property="Foreground" Value="{DynamicResource TextBrush}" />
         <Setter Property="FontSize" Value="13" />
-        <Setter Property="Height" Value="34" />
-        <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+        <Setter Property="Height" Value="32" />
+        <Setter Property="FocusVisualStyle" Value="{StaticResource AppFocusVisual}" />
         <!-- 二级菜单文字加清晰度：Display 模式 + 主文本色 -->
         <Setter Property="TextOptions.TextFormattingMode" Value="Display" />
         <Setter Property="Cursor" Value="Hand" />
@@ -583,8 +605,8 @@
         <Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}" />
         <Setter Property="FontSize" Value="13" />
         <Setter Property="FontWeight" Value="SemiBold" />
-        <Setter Property="Height" Value="42" />
-        <Setter Property="Margin" Value="0,2" />
+        <Setter Property="Height" Value="40" />
+        <Setter Property="Margin" Value="0,1" />
         <Setter Property="Cursor" Value="Hand" />
         <Setter Property="GroupName" Value="SideNav" />
         <Setter Property="HorizontalContentAlignment" Value="Stretch" />
@@ -593,6 +615,8 @@
                 <ControlTemplate TargetType="RadioButton">
                     <Grid Background="Transparent">
                         <Border x:Name="bd" CornerRadius="11" Background="Transparent" />
+                        <!-- 选中底色单独一层，切换时淡入 / 淡出，避免硬切 -->
+                        <Border x:Name="sel" CornerRadius="11" Background="{DynamicResource AccentSoftBrush}" Opacity="0" />
                         <Border x:Name="bar" Width="3" Margin="0,9" HorizontalAlignment="Left"
                                 CornerRadius="0,2,2,0" Background="Transparent" Opacity="0" />
                         <ContentPresenter Margin="13,0,10,0" VerticalAlignment="Center" />
@@ -603,10 +627,34 @@
                             <Setter Property="Foreground" Value="{DynamicResource TextBrush}" />
                         </Trigger>
                         <Trigger Property="IsChecked" Value="True">
-                            <Setter TargetName="bd" Property="Background" Value="{DynamicResource AccentSoftBrush}" />
+                            <Setter TargetName="sel" Property="Opacity" Value="1" />
                             <Setter TargetName="bar" Property="Background" Value="{DynamicResource AccentBrush}" />
                             <Setter TargetName="bar" Property="Opacity" Value="1" />
                             <Setter Property="Foreground" Value="{DynamicResource AccentTextBrush}" />
+                            <Trigger.EnterActions>
+                                <BeginStoryboard x:Name="SideNavSelectIn" HandoffBehavior="SnapshotAndReplace">
+                                    <Storyboard>
+                                        <DoubleAnimation Storyboard.TargetName="sel" Storyboard.TargetProperty="Opacity"
+                                                         From="0" To="1" Duration="0:0:0.16">
+                                            <DoubleAnimation.EasingFunction><QuadraticEase EasingMode="EaseOut" /></DoubleAnimation.EasingFunction>
+                                        </DoubleAnimation>
+                                        <DoubleAnimation Storyboard.TargetName="bar" Storyboard.TargetProperty="Opacity"
+                                                         From="0" To="1" Duration="0:0:0.16">
+                                            <DoubleAnimation.EasingFunction><QuadraticEase EasingMode="EaseOut" /></DoubleAnimation.EasingFunction>
+                                        </DoubleAnimation>
+                                    </Storyboard>
+                                </BeginStoryboard>
+                            </Trigger.EnterActions>
+                            <Trigger.ExitActions>
+                                <BeginStoryboard x:Name="SideNavSelectOut" HandoffBehavior="SnapshotAndReplace">
+                                    <Storyboard>
+                                        <DoubleAnimation Storyboard.TargetName="sel" Storyboard.TargetProperty="Opacity"
+                                                         From="1" To="0" Duration="0:0:0.12" />
+                                        <DoubleAnimation Storyboard.TargetName="bar" Storyboard.TargetProperty="Opacity"
+                                                         From="1" To="0" Duration="0:0:0.12" />
+                                    </Storyboard>
+                                </BeginStoryboard>
+                            </Trigger.ExitActions>
                         </Trigger>
                     </ControlTemplate.Triggers>
                 </ControlTemplate>
@@ -1003,6 +1051,107 @@
                             </Trigger.EnterActions>
                         </Trigger>
                     </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <!-- ======== 右键菜单（版本卡片 / 版本列表共用） ======== -->
+    <!-- 隐式样式：把系统默认的直角白底菜单换成圆角玻璃面板 + 图标菜单项；
+         菜单项支持 Icon、Header、InputGestureText（用于标题行副标题），危险项用红色文字标记。 -->
+    <Style TargetType="ContextMenu">
+        <Setter Property="OverridesDefaultStyle" Value="True" />
+        <Setter Property="SnapsToDevicePixels" Value="True" />
+        <Setter Property="HasDropShadow" Value="False" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="ContextMenu">
+                    <Border x:Name="MenuRoot" Margin="12" MinWidth="218"
+                            Background="{DynamicResource GlassStrongBrush}"
+                            BorderBrush="{DynamicResource GlassBorderBrush}"
+                            BorderThickness="1" CornerRadius="14" Padding="6"
+                            SnapsToDevicePixels="True">
+                        <Border.Effect>
+                            <DropShadowEffect BlurRadius="24" ShadowDepth="6" Direction="270"
+                                              Color="#33111114" Opacity="0.35" />
+                        </Border.Effect>
+                        <StackPanel IsItemsHost="True" KeyboardNavigation.DirectionalNavigation="Cycle" />
+                    </Border>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <Style TargetType="MenuItem">
+        <Setter Property="OverridesDefaultStyle" Value="True" />
+        <Setter Property="Foreground" Value="{DynamicResource TextBrush}" />
+        <Setter Property="FontFamily" Value="Microsoft YaHei UI, Segoe UI" />
+        <Setter Property="FontSize" Value="13" />
+        <Setter Property="Height" Value="36" />
+        <Setter Property="Padding" Value="8,0,10,0" />
+        <Setter Property="Cursor" Value="Hand" />
+        <Setter Property="FocusVisualStyle" Value="{StaticResource AppFocusVisual}" />
+        <Setter Property="SnapsToDevicePixels" Value="True" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="MenuItem">
+                    <Border x:Name="Root" Background="Transparent" CornerRadius="8"
+                            Height="{TemplateBinding Height}"
+                            Padding="{TemplateBinding Padding}"
+                            SnapsToDevicePixels="True">
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="22" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <ContentPresenter Grid.Column="0" ContentSource="Icon"
+                                              VerticalAlignment="Center" HorizontalAlignment="Center" />
+                            <ContentPresenter Grid.Column="1" ContentSource="Header"
+                                              RecognizesAccessKey="True"
+                                              VerticalAlignment="Center" Margin="8,0,0,0" />
+                        </Grid>
+                    </Border>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsHighlighted" Value="True">
+                            <Setter TargetName="Root" Property="Background" Value="{DynamicResource HoverBrush}" />
+                        </Trigger>
+                        <Trigger Property="IsEnabled" Value="False">
+                            <Setter Property="Opacity" Value="0.42" />
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <!-- 菜单标题行：显示版本名 + 版本/加载器信息，不参与点击与高亮 -->
+    <Style x:Key="ContextMenuHeaderItem" TargetType="MenuItem">
+        <Setter Property="OverridesDefaultStyle" Value="True" />
+        <Setter Property="IsEnabled" Value="False" />
+        <Setter Property="Focusable" Value="False" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="MenuItem">
+                    <Border Padding="9,7,9,6">
+                        <StackPanel>
+                            <TextBlock Text="{TemplateBinding Header}" FontSize="13" FontWeight="SemiBold"
+                                       Foreground="{DynamicResource TextBrush}" TextTrimming="CharacterEllipsis" />
+                            <TextBlock Text="{TemplateBinding InputGestureText}" FontSize="11"
+                                       Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,2,0,0"
+                                       TextTrimming="CharacterEllipsis" />
+                        </StackPanel>
+                    </Border>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <Style TargetType="Separator">
+        <Setter Property="OverridesDefaultStyle" Value="True" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="Separator">
+                    <Border Height="1" Margin="8,5" Background="{DynamicResource LineBrush}" />
                 </ControlTemplate>
             </Setter.Value>
         </Setter>

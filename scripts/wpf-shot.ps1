@@ -59,18 +59,27 @@ public class WpfCapture
     public static IntPtr FindByTitle(string title)
     {
         IntPtr found = IntPtr.Zero;
+        IntPtr substring = IntPtr.Zero;
         EnumWindows((hWnd, lParam) =>
         {
             if (!IsWindowVisible(hWnd)) return true;
             var sb = new StringBuilder(512);
             GetWindowText(hWnd, sb, sb.Capacity);
-            if (sb.Length > 0 && sb.ToString().IndexOf(title, StringComparison.OrdinalIgnoreCase) >= 0)
+            if (sb.Length == 0) return true;
+            var text = sb.ToString();
+            // 精确标题优先：资源管理器窗口标题也包含「Lively Craft Launcher」，不能误截成它。
+            if (string.Equals(text, title, StringComparison.OrdinalIgnoreCase))
             {
                 found = hWnd;
                 return false;
             }
+            if (substring == IntPtr.Zero && text.IndexOf(title, StringComparison.OrdinalIgnoreCase) >= 0)
+            {
+                substring = hWnd;
+            }
             return true;
         }, IntPtr.Zero);
+        if (found == IntPtr.Zero) found = substring;
         return found;
     }
 }

@@ -141,7 +141,6 @@ public sealed class ServersViewModel : PageVmBase
 
     private bool _isRefreshing;
     private bool _isBusy;
-    /// <summary>「添加账户」选择器打开期间为 true，防止弹窗时重复点击再开一个对话框。</summary>
     private string _newName = "";
     private string _newAddress = "";
     private string _addError = "";
@@ -151,7 +150,7 @@ public sealed class ServersViewModel : PageVmBase
     private string _progressStage = "";
     private string _progressDetail = "";
 
-    // ---------- 列表筛选 / 行内编辑（新增，原 Servers 列表保持不变） ----------
+    // ---------- 列表筛选 / 行内编辑 ----------
     private string _searchText = "";
     private bool _onlyFavorites;
     private bool _isEditing;
@@ -262,7 +261,7 @@ public sealed class ServersViewModel : PageVmBase
 
     public bool ShowEmpty => Servers.Count == 0;
 
-    // ---------- 搜索 / 仅看收藏 / 行内编辑（视觉改版新增，均不影响原有 Servers 列表） ----------
+    // ---------- 搜索 / 仅看收藏 / 行内编辑 ----------
 
     public string SearchText
     {
@@ -341,7 +340,7 @@ public sealed class ServersViewModel : PageVmBase
         StatusText = row.Entry.Favorite ? $"已收藏「{row.Name}」。" : $"已取消收藏「{row.Name}」。";
     }
 
-    /// <summary>把某一行载入右侧表单进入编辑模式（原「添加」流程不变）。</summary>
+    /// <summary>把某一行载入列表上方的编辑表单。</summary>
     public void BeginEdit(ServerRow row)
     {
         _editingRow = row;

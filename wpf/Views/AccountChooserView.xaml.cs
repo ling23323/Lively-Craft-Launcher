@@ -8,7 +8,7 @@ namespace LivelyCraft.Views;
 
 /// <summary>
 /// 「添加账户」选择器（内置模态层的 UserControl 版本）：离线 / 微软正版 / 第三方。
-/// 与旧的 <see cref="AddAccountWindow"/> 逻辑一致，但不再新开窗口：作为主窗口模态卡片显示。
+/// 收集账户类型 / 离线账户 / 登录结果，作为主窗口模态卡片显示。
 /// 只负责收集（或通过 <see cref="LoginView"/> 登录得到）账户，不写启动器配置；
 /// 写配置统一由 <see cref="AccountsViewModel.AddAccount"/>（或静态的
 /// <see cref="AccountsViewModel.AddAccountToStore"/>）完成，保证账户只添加一次。

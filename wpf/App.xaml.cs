@@ -159,18 +159,8 @@ public partial class App : Application
             return false;
         }
 
-        // 模态层不可用（极端情况）：退回旧独立窗口。
-        var dialog = new Views.AgreementWindow();
-        var previousMode = Application.Current.ShutdownMode;
-        Application.Current.ShutdownMode = ShutdownMode.OnExplicitShutdown;
-        var accepted = dialog.ShowDialog() == true;
-        Application.Current.ShutdownMode = previousMode;
-        if (accepted)
-        {
-            settings.AgreementAccepted = true;
-            AppServices.Store.Save();
-            return true;
-        }
+        // 旧的独立协议窗口已移除；模态层不可用时按未同意处理（正常启动流程主窗口一定存在）。
+        AppServices.Log("无法显示用户协议：主窗口模态层不可用。");
         return false;
     }
 

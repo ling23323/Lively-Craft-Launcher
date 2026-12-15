@@ -50,8 +50,8 @@
 
         <!-- 行首头像块：按在线状态换配色 -->
         <Style x:Key="ServerAvatarTile" TargetType="Border">
-            <Setter Property="Width" Value="38" />
-            <Setter Property="Height" Value="38" />
+            <Setter Property="Width" Value="40" />
+            <Setter Property="Height" Value="40" />
             <Setter Property="CornerRadius" Value="12" />
             <Setter Property="VerticalAlignment" Value="Center" />
             <Setter Property="Background" Value="{DynamicResource SurfaceAltBrush}" />
@@ -131,6 +131,37 @@
                 </DataTrigger>
             </Style.Triggers>
         </Style>
+
+        <!-- 行尾次要操作：统一 30 高、11.5 字号，避免行尾按钮比服务器名还抢眼 -->
+        <Style x:Key="ServerRowAction" TargetType="Button" BasedOn="{StaticResource GhostButton}">
+            <Setter Property="Height" Value="30" />
+            <Setter Property="Padding" Value="8,0" />
+            <Setter Property="FontSize" Value="11.5" />
+            <Setter Property="Margin" Value="3,0,0,0" />
+        </Style>
+
+        <!-- 联机方式卡片 -->
+        <Style x:Key="MethodCard" TargetType="Border" BasedOn="{StaticResource Card}">
+            <Setter Property="Padding" Value="20" />
+        </Style>
+        <Style x:Key="MethodIconTile" TargetType="Border">
+            <Setter Property="Width" Value="40" />
+            <Setter Property="Height" Value="40" />
+            <Setter Property="CornerRadius" Value="12" />
+            <Setter Property="Background" Value="{DynamicResource AccentSoftBrush}" />
+        </Style>
+        <Style x:Key="MethodIconGlyph" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="16" />
+            <Setter Property="FontWeight" Value="Bold" />
+            <Setter Property="Foreground" Value="{DynamicResource AccentTextBrush}" />
+            <Setter Property="HorizontalAlignment" Value="Center" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+        </Style>
+        <Style x:Key="FormLabel" TargetType="TextBlock" BasedOn="{StaticResource CaptionText}">
+            <Setter Property="FontSize" Value="11" />
+            <Setter Property="Foreground" Value="{DynamicResource MutedBrush}" />
+            <Setter Property="Margin" Value="1,0,0,5" />
+        </Style>
     </UserControl.Resources>
 
     <Grid x:Name="Root" Margin="24">
@@ -151,7 +182,7 @@
                            TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" />
             </StackPanel>
             <StackPanel Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
-                <Button Content="添加服务器" Style="{StaticResource PrimaryButton}" Height="36" Padding="14,0"
+                <Button Content="＋ 添加服务器" Style="{StaticResource PrimaryButton}" Height="36" Padding="14,0"
                         Click="OpenAddServer_Click"
                         ToolTip="打开添加服务器窗口"
                         Visibility="{Binding IsServerPage, Converter={StaticResource BoolToVisibility}}" />
@@ -185,11 +216,14 @@
                     <ColumnDefinition Width="Auto" />
                 </Grid.ColumnDefinitions>
 
-                <Grid Width="248" VerticalAlignment="Center">
-                    <TextBox Style="{StaticResource GlassTextBox}" Height="32"
+                <Grid Width="260" VerticalAlignment="Center">
+                    <TextBox Style="{StaticResource GlassTextBox}" Height="34" Padding="30,0,10,0"
                              Text="{Binding SearchText, UpdateSourceTrigger=PropertyChanged}"
                              ToolTip="按服务器名称、地址或 MOTD 筛选" />
-                    <TextBlock Text="搜索名称 / 地址…" Margin="12,0,0,0" FontSize="12"
+                    <TextBlock Text="⌕" FontSize="15" Margin="11,0,0,1" VerticalAlignment="Center"
+                               HorizontalAlignment="Left" IsHitTestVisible="False"
+                               Foreground="{DynamicResource MutedBrush}" />
+                    <TextBlock Text="搜索名称 / 地址 / MOTD…" Margin="31,0,0,0" FontSize="12"
                                VerticalAlignment="Center" IsHitTestVisible="False"
                                Foreground="{DynamicResource FaintBrush}">
                         <TextBlock.Style>
@@ -219,31 +253,77 @@
                     <ProgressBar Style="{StaticResource GlassProgressBar}" IsIndeterminate="True" Width="72" Height="4"
                                  Margin="0,0,10,0" VerticalAlignment="Center"
                                  Visibility="{Binding IsRefreshing, Converter={StaticResource BoolToVisibility}}" />
-                    <TextBlock Text="{Binding CountText}" Style="{StaticResource CaptionText}" VerticalAlignment="Center" />
                 </StackPanel>
             </Grid>
 
             <Grid Grid.Row="1" Margin="0,12,0,0">
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="*" />
-                    <ColumnDefinition Width="0" />
-                </Grid.ColumnDefinitions>
-
                 <!-- 列表卡片 -->
                 <Border Style="{StaticResource Card}" Padding="16" Margin="0">
                     <Grid>
                         <Grid.RowDefinitions>
                             <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
                             <RowDefinition Height="*" />
+                            <RowDefinition Height="Auto" />
                         </Grid.RowDefinitions>
 
                         <Grid>
-                            <TextBlock Text="★ 收藏 · ✎ 编辑"
+                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                <TextBlock Text="全部服务器" Style="{StaticResource EyebrowText}" />
+                                <Border Style="{StaticResource Badge}" Margin="8,0,0,0">
+                                    <TextBlock Text="{Binding CountText}" />
+                                </Border>
+                            </StackPanel>
+                            <TextBlock Text="行尾可收藏 / 编辑 / 删除；「进入」会用行内选择的版本直连服务器"
                                        Style="{StaticResource CaptionText}" HorizontalAlignment="Right"
                                        VerticalAlignment="Center" />
                         </Grid>
 
-                        <ListBox Grid.Row="1" Style="{StaticResource ServerList}" Margin="0,8,0,0"
+                        <!-- 编辑表单：点击行尾「编辑」后在列表上方展开（原来的右侧表单列已废弃） -->
+                        <Border Grid.Row="1" Margin="0,10,0,2" Padding="14" CornerRadius="12"
+                                Background="{DynamicResource SurfaceAltBrush}"
+                                BorderBrush="{DynamicResource AccentBrush}" BorderThickness="1"
+                                Visibility="{Binding IsEditing, Converter={StaticResource BoolToVisibility}}">
+                            <StackPanel>
+                                <Grid>
+                                    <StackPanel>
+                                        <TextBlock Text="{Binding FormTitle}" Style="{StaticResource H2Text}" FontSize="14" />
+                                        <TextBlock Text="{Binding FormSubtitle}" Style="{StaticResource MutedText}"
+                                                   Margin="0,4,0,0" TextWrapping="Wrap" />
+                                    </StackPanel>
+                                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
+                                        <Button Content="取消" Style="{StaticResource GhostButton}" Height="30" Padding="10,0"
+                                                Click="CancelEdit_Click" />
+                                        <Button Content="保存修改" Style="{StaticResource PrimaryButton}" Height="30"
+                                                Padding="14,0" Margin="6,0,0,0" Click="SaveEdit_Click" />
+                                    </StackPanel>
+                                </Grid>
+                                <Grid Margin="0,12,0,0">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="*" />
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel>
+                                        <TextBlock Text="名称" Style="{StaticResource FormLabel}" />
+                                        <TextBox x:Name="AddNameBox" Style="{StaticResource GlassTextBox}" Height="34"
+                                                 Text="{Binding NewName, UpdateSourceTrigger=PropertyChanged}" />
+                                    </StackPanel>
+                                    <StackPanel Grid.Column="1" Margin="10,0,0,0">
+                                        <TextBlock Text="地址" Style="{StaticResource FormLabel}" />
+                                        <TextBox x:Name="AddAddressBox" Style="{StaticResource GlassTextBox}" Height="34"
+                                                 Text="{Binding NewAddress, UpdateSourceTrigger=PropertyChanged}" />
+                                    </StackPanel>
+                                </Grid>
+                                <Border Margin="0,8,0,0" Padding="10,7" CornerRadius="9"
+                                        Background="{DynamicResource RedSoftBrush}"
+                                        Visibility="{Binding HasAddError, Converter={StaticResource BoolToVisibility}}">
+                                    <TextBlock Text="{Binding AddError}" Style="{StaticResource CaptionText}"
+                                               FontSize="11.5" Foreground="{DynamicResource RedBrush}" TextWrapping="Wrap" />
+                                </Border>
+                            </StackPanel>
+                        </Border>
+
+                        <ListBox Grid.Row="2" Style="{StaticResource ServerList}" Margin="0,8,0,0"
                                  ItemsSource="{Binding VisibleServers}"
                                  Visibility="{Binding ShowList, Converter={StaticResource BoolToVisibility}}">
                             <ListBox.ItemTemplate>
@@ -255,13 +335,36 @@
                                             <ColumnDefinition Width="Auto" />
                                         </Grid.ColumnDefinitions>
 
-                                        <Border Style="{StaticResource ServerAvatarTile}">
-                                            <Grid>
-                                                <TextBlock Text="{Binding Initial}" Style="{StaticResource ServerAvatarText}" />
-                                                <Image Source="{Binding Icon}" Stretch="UniformToFill"
-                                                       RenderOptions.BitmapScalingMode="NearestNeighbor" />
-                                            </Grid>
-                                        </Border>
+                                        <!-- 头像 / 图标 + 右下角在线状态点 -->
+                                        <Grid Width="40" Height="40" VerticalAlignment="Center">
+                                            <Border Style="{StaticResource ServerAvatarTile}">
+                                                <Grid>
+                                                    <TextBlock Text="{Binding Initial}" Style="{StaticResource ServerAvatarText}" />
+                                                    <Image Source="{Binding Icon}" Stretch="UniformToFill"
+                                                           RenderOptions.BitmapScalingMode="NearestNeighbor" />
+                                                </Grid>
+                                            </Border>
+                                            <Border Width="13" Height="13" CornerRadius="7" Margin="0,0,-2,-2"
+                                                    HorizontalAlignment="Right" VerticalAlignment="Bottom"
+                                                    BorderThickness="2" BorderBrush="{DynamicResource PanelStrongBrush}">
+                                                <Border.Style>
+                                                    <Style TargetType="Border">
+                                                        <Setter Property="Background" Value="{DynamicResource FaintBrush}" />
+                                                        <Style.Triggers>
+                                                            <DataTrigger Binding="{Binding Status}" Value="online">
+                                                                <Setter Property="Background" Value="{DynamicResource GreenBrush}" />
+                                                            </DataTrigger>
+                                                            <DataTrigger Binding="{Binding Status}" Value="offline">
+                                                                <Setter Property="Background" Value="{DynamicResource RedBrush}" />
+                                                            </DataTrigger>
+                                                            <DataTrigger Binding="{Binding Status}" Value="checking">
+                                                                <Setter Property="Background" Value="{DynamicResource BlueBrush}" />
+                                                            </DataTrigger>
+                                                        </Style.Triggers>
+                                                    </Style>
+                                                </Border.Style>
+                                            </Border>
+                                        </Grid>
 
                                         <StackPanel Grid.Column="1" Margin="12,0,12,0" VerticalAlignment="Center">
                                             <Grid>
@@ -328,7 +431,7 @@
                                         </StackPanel>
 
                                         <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
-                                            <ComboBox Width="150" Height="30" Style="{StaticResource GlassComboBox}"
+                                            <ComboBox Width="144" Height="30" Style="{StaticResource GlassComboBox}"
                                                       Margin="0,0,6,0" FontSize="11.5"
                                                       ItemsSource="{Binding InstanceOptions}"
                                                       SelectedItem="{Binding SelectedInstanceOption, Mode=TwoWay}"
@@ -340,17 +443,16 @@
                                                     </DataTemplate>
                                                 </ComboBox.ItemTemplate>
                                             </ComboBox>
-                                            <Button Content="进入" Style="{StaticResource PrimaryButton}" Height="30" Width="60"
+                                            <Button Content="进入" Style="{StaticResource PrimaryButton}" Height="30" Width="58"
                                                     Padding="0" FontSize="12.5" Click="Join_Click"
                                                     ToolTip="用当前版本与账户直接连接" />
                                             <Button Content="{Binding FavoriteGlyph}" Style="{StaticResource ServerFavoriteButton}"
                                                     Height="30" Width="30" Padding="0" Margin="3,0,0,0"
                                                     ToolTip="{Binding FavoriteLabel}" Click="ToggleFavorite_Click" />
-                                            <Button Content="编辑" Style="{StaticResource GhostButton}" Height="30" Padding="7,0"
-                                                    FontSize="11.5" Margin="3,0,0,0"
+                                            <Button Content="编辑" Style="{StaticResource ServerRowAction}"
                                                     ToolTip="编辑名称与地址" Click="Edit_Click" />
-                                            <Button Content="✕" Style="{StaticResource GhostButton}" Height="30" Width="30"
-                                                    Margin="3,0,0,0" ToolTip="删除服务器" Click="Delete_Click" />
+                                            <Button Content="✕" Style="{StaticResource ServerRowAction}" Width="30" Padding="0"
+                                                    ToolTip="删除服务器" Click="Delete_Click" />
                                         </StackPanel>
                                     </Grid>
                                 </DataTemplate>
@@ -358,87 +460,54 @@
                         </ListBox>
 
                         <!-- 空态：一个服务器都没有 -->
-                        <Border Grid.Row="1" CornerRadius="14" BorderThickness="1"
+                        <Border Grid.Row="2" CornerRadius="14" BorderThickness="1"
                                 BorderBrush="{DynamicResource LineBrush}"
-                                Padding="26,24" VerticalAlignment="Center" HorizontalAlignment="Center"
+                                Padding="30,26" VerticalAlignment="Center" HorizontalAlignment="Center"
                                 Visibility="{Binding ShowEmpty, Converter={StaticResource BoolToVisibility}}">
                             <StackPanel>
-                                <Border Width="48" Height="48" CornerRadius="14" HorizontalAlignment="Center"
-                                        Background="{DynamicResource SurfaceAltBrush}">
-                                    <TextBlock Text="◎" FontSize="18" HorizontalAlignment="Center" VerticalAlignment="Center"
-                                               Foreground="{DynamicResource FaintBrush}" />
+                                <Border Width="52" Height="52" CornerRadius="15" HorizontalAlignment="Center"
+                                        Background="{DynamicResource AccentSoftBrush}">
+                                    <TextBlock Text="◎" FontSize="20" HorizontalAlignment="Center" VerticalAlignment="Center"
+                                               Foreground="{DynamicResource AccentTextBrush}" />
                                 </Border>
                                 <TextBlock Text="还没有服务器" Style="{StaticResource H2Text}" HorizontalAlignment="Center"
                                            Margin="0,12,0,0" />
-                                <TextBlock Text="点击页面上方「添加服务器」，添加后会自动检测在线状态与延迟。"
+                                <TextBlock Text="添加服务器后会自动检测在线状态与延迟；也可以从游戏目录导入已有的 servers.dat。"
                                            Style="{StaticResource MutedText}" HorizontalAlignment="Center" Margin="0,6,0,0"
-                                           TextWrapping="Wrap" MaxWidth="280" TextAlignment="Center" />
+                                           TextWrapping="Wrap" MaxWidth="340" TextAlignment="Center" />
+                                <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,14,0,0">
+                                    <Button Content="＋ 添加服务器" Style="{StaticResource PrimaryButton}" Height="34"
+                                            Padding="16,0" Click="OpenAddServer_Click" />
+                                    <Button Content="导入 servers.dat" Style="{StaticResource SecondaryButton}" Height="34"
+                                            Padding="14,0" Margin="8,0,0,0" Click="ImportServersDat_Click" />
+                                </StackPanel>
                             </StackPanel>
                         </Border>
 
                         <!-- 空态：有服务器但被筛选掉了 -->
-                        <Border Grid.Row="1" CornerRadius="14" BorderThickness="1"
+                        <Border Grid.Row="2" CornerRadius="14" BorderThickness="1"
                                 BorderBrush="{DynamicResource LineBrush}"
-                                Padding="26,24" VerticalAlignment="Center" HorizontalAlignment="Center"
+                                Padding="30,26" VerticalAlignment="Center" HorizontalAlignment="Center"
                                 Visibility="{Binding ShowNoResults, Converter={StaticResource BoolToVisibility}}">
                             <StackPanel>
-                                <TextBlock Text="没有匹配的服务器" Style="{StaticResource H2Text}" HorizontalAlignment="Center" />
+                                <Border Width="48" Height="48" CornerRadius="14" HorizontalAlignment="Center"
+                                        Background="{DynamicResource SurfaceAltBrush}">
+                                    <TextBlock Text="⌕" FontSize="20" HorizontalAlignment="Center" VerticalAlignment="Center"
+                                               Foreground="{DynamicResource FaintBrush}" />
+                                </Border>
+                                <TextBlock Text="没有匹配的服务器" Style="{StaticResource H2Text}" HorizontalAlignment="Center"
+                                           Margin="0,12,0,0" />
                                 <TextBlock Text="换个关键词试试，或清除搜索 / 收藏筛选。"
                                            Style="{StaticResource MutedText}" HorizontalAlignment="Center" Margin="0,6,0,0"
-                                           TextWrapping="Wrap" MaxWidth="260" TextAlignment="Center" />
+                                           TextWrapping="Wrap" MaxWidth="280" TextAlignment="Center" />
                                 <Button Content="清除筛选" Style="{StaticResource SecondaryButton}" Height="32" Padding="14,0"
                                         HorizontalAlignment="Center" Margin="0,14,0,0" Click="ClearFilters_Click" />
                             </StackPanel>
                         </Border>
-                    </Grid>
-                </Border>
 
-                <!-- 右侧：添加 / 编辑表单 + 联机状态 -->
-                <StackPanel Grid.Column="1" Visibility="Collapsed">
-                    <Border Style="{StaticResource Card}" Padding="18"
-                            Visibility="{Binding IsEditing, Converter={StaticResource BoolToVisibility}}">
-                        <StackPanel>
-                            <TextBlock Text="{Binding FormTitle}" Style="{StaticResource H2Text}" />
-                            <TextBlock Text="{Binding FormSubtitle}" Style="{StaticResource MutedText}"
-                                       Margin="0,6,0,0" TextWrapping="Wrap" />
-
-                            <TextBlock Text="名称" Style="{StaticResource CaptionText}" Margin="0,14,0,0" />
-                            <TextBox x:Name="AddNameBox" Style="{StaticResource GlassTextBox}" Margin="0,6,0,0"
-                                     Text="{Binding NewName, UpdateSourceTrigger=PropertyChanged}" />
-
-                            <TextBlock Text="地址" Style="{StaticResource CaptionText}" Margin="0,10,0,0" />
-                            <TextBox x:Name="AddAddressBox" Style="{StaticResource GlassTextBox}" Margin="0,6,0,0"
-                                     Text="{Binding NewAddress, UpdateSourceTrigger=PropertyChanged}" />
-
-                            <TextBlock Text="{Binding AddError}" Style="{StaticResource MutedText}"
-                                       Foreground="{DynamicResource RedBrush}"
-                                       Margin="0,8,0,0" TextWrapping="Wrap"
-                                       Visibility="{Binding HasAddError, Converter={StaticResource BoolToVisibility}}" />
-
-                            <!-- 编辑模式 -->
-                            <Grid Margin="0,12,0,0"
-                                  Visibility="{Binding IsEditing, Converter={StaticResource BoolToVisibility}}">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="*" />
-                                    <ColumnDefinition Width="Auto" />
-                                </Grid.ColumnDefinitions>
-                                <Button Content="保存修改" Style="{StaticResource PrimaryButton}" Height="36"
-                                        Click="SaveEdit_Click" />
-                                <Button Grid.Column="1" Content="取消" Style="{StaticResource GhostButton}" Height="36"
-                                        Margin="8,0,0,0" Padding="12,0" Click="CancelEdit_Click" />
-                            </Grid>
-                        </StackPanel>
-                    </Border>
-
-                    <Border Style="{StaticResource Card}" Padding="18" Margin="0,14,0,0">
-                        <StackPanel>
-                            <TextBlock Text="进入游戏" Style="{StaticResource EyebrowText}" />
-                            <TextBlock Text="{Binding JoinTargetText}" Style="{StaticResource BodyText}"
-                                       Margin="0,8,0,0" TextWrapping="Wrap" />
-                            <TextBlock Text="点行尾「进入」会用当前版本与当前账户直连服务器。"
-                                       Style="{StaticResource MutedText}" Margin="0,6,0,0" TextWrapping="Wrap" />
-
-                            <StackPanel Margin="0,12,0,0"
+                        <!-- 底部状态：刷新 / 收藏 / 进入游戏的进度与错误都显示在这里，不占列表空间 -->
+                        <StackPanel Grid.Row="3" Margin="0,8,0,0">
+                            <StackPanel Margin="0,0,0,4"
                                         Visibility="{Binding ShowProgress, Converter={StaticResource BoolToVisibility}}">
                                 <Grid>
                                     <TextBlock Text="{Binding ProgressStage}" Style="{StaticResource CaptionText}"
@@ -451,17 +520,16 @@
                                 <TextBlock Text="{Binding ProgressDetail}" Style="{StaticResource CaptionText}" Margin="0,6,0,0"
                                            TextTrimming="CharacterEllipsis" />
                             </StackPanel>
-
-                            <TextBlock Text="{Binding StatusText}" Style="{StaticResource MutedText}" Margin="0,12,0,0"
+                            <TextBlock Text="{Binding StatusText}" Style="{StaticResource MutedText}" Margin="0,2,0,0"
                                        TextWrapping="Wrap"
                                        Visibility="{Binding HasStatus, Converter={StaticResource BoolToVisibility}}" />
                             <TextBlock Text="{Binding ErrorText}" Style="{StaticResource MutedText}"
                                        Foreground="{DynamicResource RedBrush}"
-                                       Margin="0,10,0,0" TextWrapping="Wrap"
+                                       Margin="0,2,0,0" TextWrapping="Wrap"
                                        Visibility="{Binding HasError, Converter={StaticResource BoolToVisibility}}" />
                         </StackPanel>
-                    </Border>
-                </StackPanel>
+                    </Grid>
+                </Border>
             </Grid>
         </Grid>
 
@@ -470,13 +538,20 @@
                       HorizontalScrollBarVisibility="Disabled"
                       Visibility="{Binding IsJoinPage, Converter={StaticResource BoolToVisibility}}">
             <StackPanel>
+                <Grid Margin="0,0,0,12">
+                    <StackPanel>
+                        <TextBlock Text="选择联机方式" Style="{StaticResource EyebrowText}" />
+                        <TextBlock Text="FRP / VoxLink / 陶瓦 都在「主页 → 联机」里配置与启动；这里先了解各自的适用场景。"
+                                   Style="{StaticResource MutedText}" Margin="0,5,0,0" TextWrapping="Wrap" />
+                    </StackPanel>
+                </Grid>
+
                 <UniformGrid Columns="3">
-                    <Border Style="{StaticResource Card}" Padding="20" Margin="0,0,14,0">
+                    <Border Style="{StaticResource MethodCard}" Margin="0,0,14,0">
                         <StackPanel>
                             <StackPanel Orientation="Horizontal">
-                                <Border Width="38" Height="38" CornerRadius="12" Background="{DynamicResource AccentSoftBrush}">
-                                    <TextBlock Text="⇄" FontSize="16" HorizontalAlignment="Center" VerticalAlignment="Center"
-                                               Foreground="{DynamicResource AccentTextBrush}" />
+                                <Border Style="{StaticResource MethodIconTile}">
+                                    <TextBlock Text="⇄" Style="{StaticResource MethodIconGlyph}" />
                                 </Border>
                                 <StackPanel Margin="10,0,0,0" VerticalAlignment="Center">
                                     <TextBlock Text="FRP 内网穿透" Style="{StaticResource H2Text}" />
@@ -491,11 +566,11 @@
                         </StackPanel>
                     </Border>
 
-                    <Border Style="{StaticResource Card}" Padding="20" Margin="7,0,7,0">
+                    <Border Style="{StaticResource MethodCard}" Margin="7,0,7,0">
                         <StackPanel>
                             <StackPanel Orientation="Horizontal">
-                                <Border Width="38" Height="38" CornerRadius="12" Background="{DynamicResource BlueSoftBrush}">
-                                    <TextBlock Text="◇" FontSize="16" HorizontalAlignment="Center" VerticalAlignment="Center"
+                                <Border Style="{StaticResource MethodIconTile}" Background="{DynamicResource BlueSoftBrush}">
+                                    <TextBlock Text="◇" Style="{StaticResource MethodIconGlyph}"
                                                Foreground="{DynamicResource BlueBrush}" />
                                 </Border>
                                 <StackPanel Margin="10,0,0,0" VerticalAlignment="Center">
@@ -511,11 +586,11 @@
                         </StackPanel>
                     </Border>
 
-                    <Border Style="{StaticResource Card}" Padding="20" Margin="14,0,0,0">
+                    <Border Style="{StaticResource MethodCard}" Margin="14,0,0,0">
                         <StackPanel>
                             <StackPanel Orientation="Horizontal">
-                                <Border Width="38" Height="38" CornerRadius="12" Background="{DynamicResource GreenSoftBrush}">
-                                    <TextBlock Text="◈" FontSize="16" HorizontalAlignment="Center" VerticalAlignment="Center"
+                                <Border Style="{StaticResource MethodIconTile}" Background="{DynamicResource GreenSoftBrush}">
+                                    <TextBlock Text="◈" Style="{StaticResource MethodIconGlyph}"
                                                Foreground="{DynamicResource GreenBrush}" />
                                 </Border>
                                 <StackPanel Margin="10,0,0,0" VerticalAlignment="Center">
@@ -537,7 +612,10 @@
                         <TextBlock Text="当前状态" Style="{StaticResource EyebrowText}" />
                         <TextBlock Style="{StaticResource BodyText}" Margin="0,8,0,0" TextWrapping="Wrap"
                                    Text="三种联机方式都需要自备隧道程序与服务端：在「主页 → 联机」里选择 FRP / VoxLink / 陶瓦 的可执行文件、填写参数模板后由启动器启动并转发日志。没有隧道程序时，可以先用「服务器列表」直连朋友的公网服务器。" />
-                        <TextBlock Text="{Binding JoinTargetText}" Style="{StaticResource CaptionText}" Margin="0,10,0,0" />
+                        <Border Style="{StaticResource AccentBadge}" HorizontalAlignment="Left" Margin="0,12,0,0"
+                                Padding="9,4">
+                            <TextBlock Text="{Binding JoinTargetText}" FontSize="11.5" />
+                        </Border>
                     </StackPanel>
                 </Border>
             </StackPanel>

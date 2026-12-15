@@ -14,16 +14,68 @@
             <Setter Property="Margin" Value="0,0,0,6" />
             <Setter Property="Cursor" Value="Hand" />
             <Setter Property="SnapsToDevicePixels" Value="True" />
+            <Setter Property="RenderTransform">
+                <Setter.Value>
+                    <TranslateTransform X="0" />
+                </Setter.Value>
+            </Setter>
             <Style.Triggers>
                 <Trigger Property="IsMouseOver" Value="True">
                     <Setter Property="Background" Value="{DynamicResource HoverBrush}" />
+                    <Trigger.EnterActions>
+                        <BeginStoryboard x:Name="RecentRowIn" HandoffBehavior="SnapshotAndReplace">
+                            <Storyboard>
+                                <DoubleAnimation Storyboard.TargetProperty="(UIElement.RenderTransform).(TranslateTransform.X)"
+                                                 To="2" Duration="0:0:0.12">
+                                    <DoubleAnimation.EasingFunction><QuadraticEase EasingMode="EaseOut" /></DoubleAnimation.EasingFunction>
+                                </DoubleAnimation>
+                            </Storyboard>
+                        </BeginStoryboard>
+                    </Trigger.EnterActions>
+                    <Trigger.ExitActions>
+                        <BeginStoryboard x:Name="RecentRowOut" HandoffBehavior="SnapshotAndReplace">
+                            <Storyboard>
+                                <DoubleAnimation Storyboard.TargetProperty="(UIElement.RenderTransform).(TranslateTransform.X)"
+                                                 To="0" Duration="0:0:0.12" />
+                            </Storyboard>
+                        </BeginStoryboard>
+                    </Trigger.ExitActions>
                 </Trigger>
             </Style.Triggers>
         </Style>
 
         <!-- 顶部统计小卡 -->
         <Style x:Key="StatCard" TargetType="Border" BasedOn="{StaticResource Card}">
-            <Setter Property="Padding" Value="16,13" />
+            <Setter Property="Padding" Value="14,12" />
+        </Style>
+
+        <!-- 统计卡左侧的彩色图标块：用主题里的 Soft 画刷做底色，形成强调色层次 -->
+        <Style x:Key="StatIconTile" TargetType="Border">
+            <Setter Property="Width" Value="34" />
+            <Setter Property="Height" Value="34" />
+            <Setter Property="CornerRadius" Value="10" />
+            <Setter Property="Margin" Value="0,0,10,0" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+            <Setter Property="SnapsToDevicePixels" Value="True" />
+        </Style>
+
+        <!-- 最近内容卡片标题左侧的小图标块 -->
+        <Style x:Key="SectionIconTile" TargetType="Border">
+            <Setter Property="Width" Value="28" />
+            <Setter Property="Height" Value="28" />
+            <Setter Property="CornerRadius" Value="9" />
+            <Setter Property="Background" Value="{DynamicResource AccentSoftBrush}" />
+            <Setter Property="Margin" Value="0,0,9,0" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+            <Setter Property="SnapsToDevicePixels" Value="True" />
+        </Style>
+
+        <!-- 最近内容卡片里的空态：柔和的底色块 + 居中图标 / 文案，比一行灰字更完整 -->
+        <Style x:Key="EmptyStatePanel" TargetType="Border">
+            <Setter Property="Background" Value="{DynamicResource SurfaceAltBrush}" />
+            <Setter Property="CornerRadius" Value="12" />
+            <Setter Property="Padding" Value="14,16" />
+            <Setter Property="Margin" Value="0,10,0,0" />
         </Style>
     </UserControl.Resources>
 
@@ -57,7 +109,7 @@
                         <TextBlock Text="主页模块都被隐藏了" FontSize="16" FontWeight="SemiBold"
                                    Foreground="{DynamicResource TextBrush}" />
                         <TextBlock Margin="0,6,0,0" TextWrapping="Wrap" Style="{StaticResource MutedText}"
-                                   Text="到「设置 → 外观 → 主页布局」打开需要的模块，或点底部的「恢复默认布局」。" />
+                                   Text="到「设置 → 外观 → 主页与动效」展开后打开需要的模块，或点底部的「恢复默认主页」。" />
                     </StackPanel>
                 </Border>
 
@@ -65,6 +117,15 @@
                 <Border Style="{StaticResource Card}" Margin="0,20,0,0" Padding="0" ClipToBounds="True"
                         Visibility="{Binding ShowHero, Converter={StaticResource BoolToVisibility}}">
                     <Grid>
+                        <!-- 左侧强调色渐变底：让 Hero 与普通卡片拉开层次，不参与命中测试 -->
+                        <Border CornerRadius="16" IsHitTestVisible="False">
+                            <Border.Background>
+                                <LinearGradientBrush StartPoint="0,0" EndPoint="1,0">
+                                    <GradientStop Color="{DynamicResource AccentSoftColor}" Offset="0" />
+                                    <GradientStop Color="Transparent" Offset="0.62" />
+                                </LinearGradientBrush>
+                            </Border.Background>
+                        </Border>
                         <!-- 右侧装饰光斑，不参与命中测试 -->
                         <Border Width="360" Height="260" CornerRadius="130" HorizontalAlignment="Right"
                                 VerticalAlignment="Center" Margin="0,0,-80,0" Opacity="0.12"
@@ -77,6 +138,8 @@
 
                             <StackPanel>
                                 <StackPanel Orientation="Horizontal">
+                                    <Border Width="6" Height="6" CornerRadius="3" VerticalAlignment="Center"
+                                            Margin="0,0,7,0" Background="{DynamicResource AccentBrush}" />
                                     <TextBlock Text="当前版本" Style="{StaticResource EyebrowText}" VerticalAlignment="Center" />
                                     <Border Style="{StaticResource AccentBadge}" Margin="10,0,0,0">
                                         <TextBlock Text="{Binding Status}" TextTrimming="CharacterEllipsis" MaxWidth="360"
@@ -88,16 +151,24 @@
                                            Foreground="{DynamicResource TextBrush}" TextTrimming="CharacterEllipsis" />
                                 <TextBlock Text="{Binding InstanceMeta}" Style="{StaticResource MutedText}" Margin="0,5,0,0" />
 
-                                <WrapPanel Margin="0,11,0,0">
-                                    <Border Style="{StaticResource Badge}" Margin="0,0,8,6">
-                                        <TextBlock Text="{Binding JavaText}" />
+                                <WrapPanel Margin="0,12,0,0">
+                                    <Border Style="{StaticResource GreenBadge}" Margin="0,0,8,6">
+                                        <StackPanel Orientation="Horizontal">
+                                            <TextBlock Text="&#xE945;" FontFamily="Segoe MDL2 Assets" FontSize="10"
+                                                       Margin="0,0,5,0" VerticalAlignment="Center" />
+                                            <TextBlock Text="{Binding JavaText}" />
+                                        </StackPanel>
                                     </Border>
                                     <Border Style="{StaticResource Badge}" Margin="0,0,8,6" MaxWidth="360">
-                                        <TextBlock Text="{Binding GameDir}" TextTrimming="CharacterEllipsis" />
+                                        <StackPanel Orientation="Horizontal">
+                                            <TextBlock Text="&#xE8B7;" FontFamily="Segoe MDL2 Assets" FontSize="10"
+                                                       Margin="0,0,5,0" VerticalAlignment="Center" />
+                                            <TextBlock Text="{Binding GameDir}" TextTrimming="CharacterEllipsis" />
+                                        </StackPanel>
                                     </Border>
                                 </WrapPanel>
 
-                                <StackPanel Orientation="Horizontal" Margin="0,12,0,0">
+                                <StackPanel Orientation="Horizontal" Margin="0,13,0,0">
                                     <ComboBox Style="{StaticResource GlassComboBox}" Width="250" Height="36"
                                               ItemsSource="{Binding LaunchTargets}"
                                               SelectedItem="{Binding SelectedLaunchInstance, Mode=TwoWay}"
@@ -112,7 +183,17 @@
                                     <Button Content="{Binding LaunchButtonText}" Style="{StaticResource PrimaryButton}"
                                             Height="42" MinWidth="150" Padding="24,0" Margin="10,0,0,0"
                                             FontSize="14" Click="Launch_Click" IsEnabled="{Binding CanLaunch}"
-                                            Visibility="{Binding ShowLaunchCard, Converter={StaticResource BoolToVisibility}}" />
+                                            ToolTip="启动所选版本">
+                                        <Button.ContentTemplate>
+                                            <DataTemplate>
+                                                <StackPanel Orientation="Horizontal">
+                                                    <TextBlock Text="&#xE768;" FontFamily="Segoe MDL2 Assets" FontSize="11"
+                                                               VerticalAlignment="Center" Margin="0,0,7,0" />
+                                                    <TextBlock Text="{Binding}" VerticalAlignment="Center" />
+                                                </StackPanel>
+                                            </DataTemplate>
+                                        </Button.ContentTemplate>
+                                    </Button>
                                     <Button Content="⚙ 版本设置" Style="{StaticResource SecondaryButton}" Height="42"
                                             Margin="10,0,0,0" Padding="14,0" Click="OpenInstanceSettings_Click"
                                             IsEnabled="{Binding HasInstance}" VerticalAlignment="Center" />
@@ -138,7 +219,12 @@
 
                             <!-- 版本徽章：用版本名首字母做轻量图形，避免依赖额外图片资源 -->
                             <Border Grid.Column="1" Width="106" Height="106" CornerRadius="28" Margin="20,0,4,0"
-                                    VerticalAlignment="Center" Background="{DynamicResource AccentGradientBrush}">
+                                    VerticalAlignment="Center" Background="{DynamicResource AccentGradientBrush}"
+                                    Visibility="{Binding HasInstance, Converter={StaticResource BoolToVisibility}}">
+                                <Border.Effect>
+                                    <DropShadowEffect BlurRadius="26" ShadowDepth="8" Direction="270"
+                                                      Color="#55000000" Opacity="0.5" />
+                                </Border.Effect>
                                 <Grid>
                                     <TextBlock Text="{Binding InstanceInitial}" Foreground="White" FontSize="40" FontWeight="Bold"
                                                HorizontalAlignment="Center" VerticalAlignment="Center" />
@@ -152,7 +238,8 @@
                 </Border>
 
                 <!-- 统计条 -->
-                <Grid Margin="0,14,0,0">
+                <Grid Margin="0,14,0,0"
+                      Visibility="{Binding ShowStats, Converter={StaticResource BoolToVisibility}}">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="*" />
                         <ColumnDefinition Width="12" />
@@ -163,31 +250,59 @@
                         <ColumnDefinition Width="*" />
                     </Grid.ColumnDefinitions>
                     <Border Style="{StaticResource StatCard}">
-                        <StackPanel>
-                            <TextBlock Text="总游玩时长" Style="{StaticResource CaptionText}" />
-                            <TextBlock Text="{Binding TotalPlayText}" FontSize="19" FontWeight="Bold" Margin="0,5,0,0"
-                                       Foreground="{DynamicResource TextBrush}" />
+                        <StackPanel Orientation="Horizontal">
+                            <Border Style="{StaticResource StatIconTile}" Background="{DynamicResource AccentSoftBrush}">
+                                <TextBlock Text="&#xE823;" FontFamily="Segoe MDL2 Assets" FontSize="15"
+                                           Foreground="{DynamicResource AccentTextBrush}"
+                                           HorizontalAlignment="Center" VerticalAlignment="Center" />
+                            </Border>
+                            <StackPanel VerticalAlignment="Center">
+                                <TextBlock Text="总游玩时长" Style="{StaticResource CaptionText}" />
+                                <TextBlock Text="{Binding TotalPlayText}" FontSize="18" FontWeight="Bold" Margin="0,3,0,0"
+                                           Foreground="{DynamicResource TextBrush}" TextTrimming="CharacterEllipsis" />
+                            </StackPanel>
                         </StackPanel>
                     </Border>
                     <Border Grid.Column="2" Style="{StaticResource StatCard}">
-                        <StackPanel>
-                            <TextBlock Text="本周游玩" Style="{StaticResource CaptionText}" />
-                            <TextBlock Text="{Binding WeekPlayText}" FontSize="19" FontWeight="Bold" Margin="0,5,0,0"
-                                       Foreground="{DynamicResource TextBrush}" />
+                        <StackPanel Orientation="Horizontal">
+                            <Border Style="{StaticResource StatIconTile}" Background="{DynamicResource GreenSoftBrush}">
+                                <TextBlock Text="&#xE787;" FontFamily="Segoe MDL2 Assets" FontSize="15"
+                                           Foreground="{DynamicResource GreenBrush}"
+                                           HorizontalAlignment="Center" VerticalAlignment="Center" />
+                            </Border>
+                            <StackPanel VerticalAlignment="Center">
+                                <TextBlock Text="本周游玩" Style="{StaticResource CaptionText}" />
+                                <TextBlock Text="{Binding WeekPlayText}" FontSize="18" FontWeight="Bold" Margin="0,3,0,0"
+                                           Foreground="{DynamicResource TextBrush}" TextTrimming="CharacterEllipsis" />
+                            </StackPanel>
                         </StackPanel>
                     </Border>
                     <Border Grid.Column="4" Style="{StaticResource StatCard}">
-                        <StackPanel>
-                            <TextBlock Text="启动次数" Style="{StaticResource CaptionText}" />
-                            <TextBlock Text="{Binding LaunchCountText}" FontSize="19" FontWeight="Bold" Margin="0,5,0,0"
-                                       Foreground="{DynamicResource TextBrush}" />
+                        <StackPanel Orientation="Horizontal">
+                            <Border Style="{StaticResource StatIconTile}" Background="{DynamicResource BlueSoftBrush}">
+                                <TextBlock Text="&#xE768;" FontFamily="Segoe MDL2 Assets" FontSize="14"
+                                           Foreground="{DynamicResource BlueBrush}"
+                                           HorizontalAlignment="Center" VerticalAlignment="Center" />
+                            </Border>
+                            <StackPanel VerticalAlignment="Center">
+                                <TextBlock Text="启动次数" Style="{StaticResource CaptionText}" />
+                                <TextBlock Text="{Binding LaunchCountText}" FontSize="18" FontWeight="Bold" Margin="0,3,0,0"
+                                           Foreground="{DynamicResource TextBrush}" TextTrimming="CharacterEllipsis" />
+                            </StackPanel>
                         </StackPanel>
                     </Border>
                     <Border Grid.Column="6" Style="{StaticResource StatCard}">
-                        <StackPanel>
-                            <TextBlock Text="已安装版本" Style="{StaticResource CaptionText}" />
-                            <TextBlock Text="{Binding VersionCountText}" FontSize="19" FontWeight="Bold" Margin="0,5,0,0"
-                                       Foreground="{DynamicResource TextBrush}" />
+                        <StackPanel Orientation="Horizontal">
+                            <Border Style="{StaticResource StatIconTile}" Background="{DynamicResource PurpleSoftBrush}">
+                                <TextBlock Text="&#xE7B8;" FontFamily="Segoe MDL2 Assets" FontSize="14"
+                                           Foreground="{DynamicResource PurpleBrush}"
+                                           HorizontalAlignment="Center" VerticalAlignment="Center" />
+                            </Border>
+                            <StackPanel VerticalAlignment="Center">
+                                <TextBlock Text="已安装版本" Style="{StaticResource CaptionText}" />
+                                <TextBlock Text="{Binding VersionCountText}" FontSize="18" FontWeight="Bold" Margin="0,3,0,0"
+                                           Foreground="{DynamicResource TextBrush}" TextTrimming="CharacterEllipsis" />
+                            </StackPanel>
                         </StackPanel>
                     </Border>
                 </Grid>
@@ -207,7 +322,15 @@
                             Visibility="{Binding ShowRecentSaves, Converter={StaticResource BoolToVisibility}}">
                         <StackPanel>
                             <Grid>
-                                <TextBlock Text="最近打开的单人游戏" Style="{StaticResource EyebrowText}" VerticalAlignment="Center" />
+                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                    <Border Style="{StaticResource SectionIconTile}">
+                                        <TextBlock Text="&#xE81C;" FontFamily="Segoe MDL2 Assets" FontSize="12"
+                                                   Foreground="{DynamicResource AccentTextBrush}"
+                                                   HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                    </Border>
+                                    <TextBlock Text="最近打开的单人游戏" Style="{StaticResource H2Text}" FontSize="13"
+                                               VerticalAlignment="Center" />
+                                </StackPanel>
                                 <Button Content="全部 →" Style="{StaticResource GhostButton}" Height="24" Padding="6,0"
                                         HorizontalAlignment="Right" Click="OpenSaves_Click" />
                             </Grid>
@@ -228,16 +351,32 @@
                                                     <TextBlock Text="{Binding InstanceName}" Style="{StaticResource CaptionText}"
                                                                Margin="0,2,0,0" TextTrimming="CharacterEllipsis" />
                                                 </StackPanel>
-                                                <TextBlock Grid.Column="1" Text="{Binding TimeText}" Style="{StaticResource CaptionText}"
-                                                           VerticalAlignment="Center" Margin="8,0,2,0" />
+                                                <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center"
+                                                            Margin="8,0,2,0">
+                                                    <TextBlock Text="&#xE823;" FontFamily="Segoe MDL2 Assets" FontSize="9.5"
+                                                               Foreground="{DynamicResource FaintBrush}"
+                                                               VerticalAlignment="Center" Margin="0,0,4,0" />
+                                                    <TextBlock Text="{Binding TimeText}" Style="{StaticResource CaptionText}"
+                                                               VerticalAlignment="Center" />
+                                                </StackPanel>
                                             </Grid>
                                         </Border>
                                     </DataTemplate>
                                 </ItemsControl.ItemTemplate>
                             </ItemsControl>
-                            <TextBlock Text="{Binding RecentSavesEmpty}" Style="{StaticResource MutedText}" Margin="0,8,0,0"
-                                       TextWrapping="Wrap"
-                                       Visibility="{Binding HasNoRecentSaves, Converter={StaticResource BoolToVisibility}}" />
+                            <Border Style="{StaticResource EmptyStatePanel}"
+                                    Visibility="{Binding HasNoRecentSaves, Converter={StaticResource BoolToVisibility}}">
+                                <StackPanel HorizontalAlignment="Center">
+                                    <Border Width="34" Height="34" CornerRadius="10" HorizontalAlignment="Center"
+                                            Background="{DynamicResource AccentSoftBrush}">
+                                        <TextBlock Text="&#xE81C;" FontFamily="Segoe MDL2 Assets" FontSize="14"
+                                                   Foreground="{DynamicResource AccentTextBrush}"
+                                                   HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                    </Border>
+                                    <TextBlock Text="{Binding RecentSavesEmpty}" Style="{StaticResource MutedText}"
+                                               Margin="0,8,0,0" TextWrapping="Wrap" TextAlignment="Center" MaxWidth="250" />
+                                </StackPanel>
+                            </Border>
                         </StackPanel>
                     </Border>
 
@@ -246,7 +385,16 @@
                             Visibility="{Binding ShowRecentServers, Converter={StaticResource BoolToVisibility}}">
                         <StackPanel>
                             <Grid>
-                                <TextBlock Text="最近服务器" Style="{StaticResource EyebrowText}" VerticalAlignment="Center" />
+                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                    <Border Style="{StaticResource SectionIconTile}"
+                                            Background="{DynamicResource GreenSoftBrush}">
+                                        <TextBlock Text="&#xE774;" FontFamily="Segoe MDL2 Assets" FontSize="12"
+                                                   Foreground="{DynamicResource GreenBrush}"
+                                                   HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                    </Border>
+                                    <TextBlock Text="最近服务器" Style="{StaticResource H2Text}" FontSize="13"
+                                               VerticalAlignment="Center" />
+                                </StackPanel>
                                 <Button Content="全部 →" Style="{StaticResource GhostButton}" Height="24" Padding="6,0"
                                         HorizontalAlignment="Right" Click="OpenServers_Click" />
                             </Grid>
@@ -285,9 +433,19 @@
                                     </DataTemplate>
                                 </ItemsControl.ItemTemplate>
                             </ItemsControl>
-                            <TextBlock Text="{Binding RecentServersEmpty}" Style="{StaticResource MutedText}" Margin="0,8,0,0"
-                                       TextWrapping="Wrap"
-                                       Visibility="{Binding HasNoRecentServers, Converter={StaticResource BoolToVisibility}}" />
+                            <Border Style="{StaticResource EmptyStatePanel}"
+                                    Visibility="{Binding HasNoRecentServers, Converter={StaticResource BoolToVisibility}}">
+                                <StackPanel HorizontalAlignment="Center">
+                                    <Border Width="34" Height="34" CornerRadius="10" HorizontalAlignment="Center"
+                                            Background="{DynamicResource GreenSoftBrush}">
+                                        <TextBlock Text="&#xE774;" FontFamily="Segoe MDL2 Assets" FontSize="14"
+                                                   Foreground="{DynamicResource GreenBrush}"
+                                                   HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                    </Border>
+                                    <TextBlock Text="{Binding RecentServersEmpty}" Style="{StaticResource MutedText}"
+                                               Margin="0,8,0,0" TextWrapping="Wrap" TextAlignment="Center" MaxWidth="250" />
+                                </StackPanel>
+                            </Border>
                         </StackPanel>
                     </Border>
 
@@ -296,7 +454,16 @@
                             Visibility="{Binding ShowRecentInstances, Converter={StaticResource BoolToVisibility}}">
                         <StackPanel>
                             <Grid>
-                                <TextBlock Text="最近版本" Style="{StaticResource EyebrowText}" VerticalAlignment="Center" />
+                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                    <Border Style="{StaticResource SectionIconTile}"
+                                            Background="{DynamicResource PurpleSoftBrush}">
+                                        <TextBlock Text="&#xE7B8;" FontFamily="Segoe MDL2 Assets" FontSize="12"
+                                                   Foreground="{DynamicResource PurpleBrush}"
+                                                   HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                    </Border>
+                                    <TextBlock Text="最近版本" Style="{StaticResource H2Text}" FontSize="13"
+                                               VerticalAlignment="Center" />
+                                </StackPanel>
                                 <Button Content="全部 →" Style="{StaticResource GhostButton}" Height="24" Padding="6,0"
                                         HorizontalAlignment="Right" Click="OpenInstances_Click" />
                             </Grid>
@@ -332,10 +499,13 @@
                                                                RenderOptions.BitmapScalingMode="NearestNeighbor" />
                                                     </Grid>
                                                 </Border>
-                                                <TextBlock Grid.Column="1" Text="{Binding Name}" Margin="8,0,0,0"
-                                                           FontSize="12.5" FontWeight="SemiBold"
-                                                           Foreground="{DynamicResource TextBrush}" TextTrimming="CharacterEllipsis"
-                                                           VerticalAlignment="Center" />
+                                                <StackPanel Grid.Column="1" Margin="8,0,0,0" VerticalAlignment="Center">
+                                                    <TextBlock Text="{Binding Name}" FontSize="12.5" FontWeight="SemiBold"
+                                                               Foreground="{DynamicResource TextBrush}"
+                                                               TextTrimming="CharacterEllipsis" />
+                                                    <TextBlock Text="{Binding Meta}" Style="{StaticResource CaptionText}"
+                                                               Margin="0,2,0,0" TextTrimming="CharacterEllipsis" />
+                                                </StackPanel>
                                                 <TextBlock Grid.Column="2" Text="启动" Style="{StaticResource CaptionText}"
                                                            Foreground="{DynamicResource AccentTextBrush}"
                                                            VerticalAlignment="Center" Margin="8,0,2,0" />
@@ -344,10 +514,9 @@
                                     </DataTemplate>
                                 </ItemsControl.ItemTemplate>
                             </ItemsControl>
-                            <TextBlock Text="还没有最近打开的版本。安装或启动一个版本后会出现在这里。"
-                                       Margin="0,8,0,0" TextWrapping="Wrap">
-                                <TextBlock.Style>
-                                    <Style TargetType="TextBlock" BasedOn="{StaticResource MutedText}">
+                            <Border>
+                                <Border.Style>
+                                    <Style TargetType="Border" BasedOn="{StaticResource EmptyStatePanel}">
                                         <Setter Property="Visibility" Value="Collapsed" />
                                         <Style.Triggers>
                                             <DataTrigger Binding="{Binding HasRecent}" Value="False">
@@ -355,8 +524,19 @@
                                             </DataTrigger>
                                         </Style.Triggers>
                                     </Style>
-                                </TextBlock.Style>
-                            </TextBlock>
+                                </Border.Style>
+                                <StackPanel HorizontalAlignment="Center">
+                                    <Border Width="34" Height="34" CornerRadius="10" HorizontalAlignment="Center"
+                                            Background="{DynamicResource PurpleSoftBrush}">
+                                        <TextBlock Text="&#xE7B8;" FontFamily="Segoe MDL2 Assets" FontSize="14"
+                                                   Foreground="{DynamicResource PurpleBrush}"
+                                                   HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                    </Border>
+                                    <TextBlock Text="还没有最近打开的版本。安装或启动一个版本后会出现在这里。"
+                                               Style="{StaticResource MutedText}" Margin="0,8,0,0"
+                                               TextWrapping="Wrap" TextAlignment="Center" MaxWidth="250" />
+                                </StackPanel>
+                            </Border>
                         </StackPanel>
                     </Border>
                 </Grid>

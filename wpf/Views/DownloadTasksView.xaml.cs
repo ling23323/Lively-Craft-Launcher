@@ -87,10 +87,13 @@ public sealed class DownloadTaskRow : PageVmBase
 
     public bool IsIndeterminate => IsRunning && Percent <= 0;
 
-    public string Stage { get => _stage; private set { if (Set(ref _stage, value)) Notify(nameof(StageText)); } }
+    public string Stage { get => _stage; private set { if (Set(ref _stage, value)) Notify(nameof(StageText), nameof(HasStage)); } }
 
     /// <summary>阶段中文名（下载文件 / 解压资源 / 校验文件 …）；任务结束后清空。</summary>
     public string StageText => string.IsNullOrWhiteSpace(Stage) ? "" : PageUi.StageLabel(Stage);
+
+    /// <summary>是否有阶段文案；XAML 用它控制「阶段」是否占位。</summary>
+    public bool HasStage => !string.IsNullOrWhiteSpace(StageText);
 
     public string DetailText
     {
@@ -207,8 +210,7 @@ public sealed class DownloadTaskRow : PageVmBase
         if (!string.IsNullOrWhiteSpace(detail)) DetailText = detail.Trim();
     }
 
-
-        private void SetStatus(string status)
+    private void SetStatus(string status)
     {
         if (!Set(ref _status, status, nameof(Status))) return;
         Notify(nameof(IsRunning), nameof(IsFinished), nameof(IsFailed), nameof(StatusLabel), nameof(StatusGlyph),
@@ -356,7 +358,15 @@ public static class DownloadTaskRegistry
 /// </summary>
 public partial class DownloadTasksView : UserControl, INotifyPropertyChanged
 {
+    private const string FilterAll = "all";
+    private const string FilterRunning = "running";
+    private const string FilterFinished = "finished";
+    private const string FilterFailed = "failed";
+
     private readonly ObservableCollection<DownloadTaskRow> _tasks = new();
+    /// <summary>按当前筛选过滤后的任务行（列表绑定它，任务注册表里的 _tasks 始终保存全部）。</summary>
+    private readonly ObservableCollection<DownloadTaskRow> _visibleTasks = new();
+    private string _filter = FilterAll;
     private bool _subscribed;
 
     public DownloadTasksView()
@@ -373,11 +383,53 @@ public partial class DownloadTasksView : UserControl, INotifyPropertyChanged
 
     public event PropertyChangedEventHandler? PropertyChanged;
 
-    /// <summary>任务行集合（新任务追加到末尾，顺序与开始时间一致）。</summary>
+    /// <summary>全部任务行（新任务追加到末尾，顺序与开始时间一致）。</summary>
     public ObservableCollection<DownloadTaskRow> Tasks => _tasks;
 
-    /// <summary>有任务时显示列表，否则显示空态。</summary>
+    /// <summary>筛选后要显示的任务行；页面列表绑定它。</summary>
+    public ObservableCollection<DownloadTaskRow> VisibleTasks => _visibleTasks;
+
+    /// <summary>是否有任意任务（决定筛选栏 / 空态文案）。</summary>
     public bool HasTasks => _tasks.Count > 0;
+
+    /// <summary>筛选后是否有可显示的任务（决定列表 / 空态）。</summary>
+    public bool HasVisibleTasks => _visibleTasks.Count > 0;
+
+    /// <summary>完全没有任务：空态显示「去下载」引导。</summary>
+    public bool HasNoTasks => _tasks.Count == 0;
+
+    /// <summary>有任务但当前筛选下没有：空态显示「查看全部任务」。</summary>
+    public bool IsFilterEmpty => _tasks.Count > 0 && _visibleTasks.Count == 0;
+
+    public bool IsFilterAll
+    {
+        get => _filter == FilterAll;
+        set { if (value) SetFilter(FilterAll); }
+    }
+
+    public bool IsFilterRunning
+    {
+        get => _filter == FilterRunning;
+        set { if (value) SetFilter(FilterRunning); }
+    }
+
+    public bool IsFilterFinished
+    {
+        get => _filter == FilterFinished;
+        set { if (value) SetFilter(FilterFinished); }
+    }
+
+    public bool IsFilterFailed
+    {
+        get => _filter == FilterFailed;
+        set { if (value) SetFilter(FilterFailed); }
+    }
+
+    public string EmptyTitle => _tasks.Count == 0 ? "还没有下载任务" : "当前筛选下没有任务";
+
+    public string EmptyHint => _tasks.Count == 0
+        ? "在「下载」页开始安装游戏版本后，进度、速度与结果会显示在这里。任务结束后记录会保留，失败的任务可以重试或打开日志。"
+        : "切换到「全部」查看其它任务，或清除已结束的记录后再看看。";
 
     /// <summary>是否已有结束的任务（决定「清除已结束」按钮可用性）。</summary>
     public bool HasFinished => _tasks.Any(row => row.IsFinished);
@@ -404,8 +456,11 @@ public partial class DownloadTasksView : UserControl, INotifyPropertyChanged
     /// <summary>Shell 复用页面时刷新一次（正常情况下 Loaded 已经同步过，这里做兜底）。</summary>
     public void RefreshData() => SyncFromRegistry();
 
-    /// <summary>用注册表快照重建列表（页面切换回来 / 首次加载时调用）。</summary>
+    /// <summary>返回下载页（页头「返回下载」与空态「去下载」共用）。</summary>
     private void BackToDownload_Click(object sender, RoutedEventArgs e) => MainWindow.Current?.NavigateTo("download");
+
+    /// <summary>空态里的「查看全部任务」：把筛选切回「全部」。</summary>
+    private void ShowAllTasks_Click(object sender, RoutedEventArgs e) => SetFilter(FilterAll);
 
     private void CustomDownload_Click(object sender, RoutedEventArgs e)
     {
@@ -413,6 +468,7 @@ public partial class DownloadTasksView : UserControl, INotifyPropertyChanged
         InAppDialog.TryShowBlocking(host, new CustomDownloadView(), "自定义下载", out _);
     }
 
+    /// <summary>用注册表快照重建列表（页面切换回来 / 首次加载 / 刷新兜底时调用）。</summary>
     private void SyncFromRegistry()
     {
         _tasks.Clear();
@@ -465,10 +521,46 @@ public partial class DownloadTasksView : UserControl, INotifyPropertyChanged
 
     private void RefreshState()
     {
+        RebuildVisible();
         OnPropertyChanged(nameof(HasTasks));
+        OnPropertyChanged(nameof(HasVisibleTasks));
+        OnPropertyChanged(nameof(HasNoTasks));
+        OnPropertyChanged(nameof(IsFilterEmpty));
+        OnPropertyChanged(nameof(EmptyTitle));
+        OnPropertyChanged(nameof(EmptyHint));
         OnPropertyChanged(nameof(HasFinished));
         OnPropertyChanged(nameof(SummaryText));
     }
+
+    /// <summary>切换状态筛选：更新单选按钮并重建可见列表。</summary>
+    private void SetFilter(string filter)
+    {
+        if (_filter == filter) return;
+        _filter = filter;
+        OnPropertyChanged(nameof(IsFilterAll));
+        OnPropertyChanged(nameof(IsFilterRunning));
+        OnPropertyChanged(nameof(IsFilterFinished));
+        OnPropertyChanged(nameof(IsFilterFailed));
+        RefreshState();
+    }
+
+    /// <summary>按当前筛选重建可见任务列表（只影响显示，不改任务注册表与任务逻辑）。</summary>
+    private void RebuildVisible()
+    {
+        _visibleTasks.Clear();
+        foreach (var row in _tasks)
+        {
+            if (MatchesFilter(row)) _visibleTasks.Add(row);
+        }
+    }
+
+    private bool MatchesFilter(DownloadTaskRow row) => _filter switch
+    {
+        FilterRunning => row.IsRunning,
+        FilterFinished => row.IsFinished,
+        FilterFailed => row.IsFailed,
+        _ => true,
+    };
 
     private void OnPropertyChanged([CallerMemberName] string? name = null)
         => PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(name));
@@ -505,7 +597,5 @@ public partial class DownloadTasksView : UserControl, INotifyPropertyChanged
     }
 
     /// <summary>清除已完成 / 失败 / 已取消的任务记录（进行中的不受影响）。</summary>
-
     private void ClearFinished_Click(object sender, RoutedEventArgs e) => DownloadTaskRegistry.ClearFinished();
-
 }

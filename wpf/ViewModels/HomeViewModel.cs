@@ -45,10 +45,10 @@ public sealed class RecentServerRow
 
 public sealed class HomeViewModel : INotifyPropertyChanged
 {
-    private const int RecentSaveLimit = 4;
-    private const int RecentServerLimit = 4;
-
     private readonly Store _store;
+    /// <summary>最近一次加载列表时使用的显示条数；设置变化时据此判断是否需要重新扫描 / 截取。</summary>
+    private int _appliedSaveLimit;
+    private int _appliedServerLimit;
     /// <summary>本次运行期间点开过的服务器 → 时间戳（ServerEntry 没有 LastUsed 字段，只用内存记录顺序）。</summary>
     private readonly Dictionary<string, long> _serverLaunchTimes = new(StringComparer.Ordinal);
     private string? _recentSavesError;
@@ -61,6 +61,10 @@ public sealed class HomeViewModel : INotifyPropertyChanged
     public HomeViewModel(Store store)
     {
         _store = store;
+        // 旧版主页把 Hero 拆成「当前版本」「启动游戏」两个开关：首次读取时迁移为单一的「Hero 启动区」开关。
+        if (_store.Settings.MigrateHomeHeroSwitch()) _store.Save();
+        _appliedSaveLimit = RecentSaveLimit;
+        _appliedServerLimit = RecentServerLimit;
         Recent = new ObservableCollection<RecentInstanceVm>();
         ReloadRecent();
         ReloadLaunchTargets();
@@ -71,9 +75,56 @@ public sealed class HomeViewModel : INotifyPropertyChanged
         AppServices.Launcher.Launched += _ => PostRefreshGameState();
         // Java 检测要扫目录 / 启动 java.exe，放到后台预热；主页状态栏只读缓存，避免首帧卡在 UI 线程。
         _ = WarmJavaAsync();
-        // 远程皮肤（微软 / 第三方账户）缓存完成后刷新右上角头像；Updated 可能在后台线程触发。
-        AccountSkins.Updated += OnAccountSkinsUpdated;
-        _ = AccountSkins.WarmAllAsync(_store);
+        // 设置页里改主页模块 / 显示条数 / 问候语后立即同步显隐（主页被 Shell 缓存，不一定重建）；返回主页时 Refresh 还会重新扫描数据。
+        AppServices.SettingsChanged += OnSettingsChanged;
+    }
+
+    /// <summary>「最近打开的单人游戏」最多显示条数：只接受 3 / 4 / 6 / 8，其它值回退 4。</summary>
+    private int RecentSaveLimit => NormalizeRecentLimit(_store.Settings.HomeRecentSavesLimit);
+
+    /// <summary>「最近服务器」最多显示条数：只接受 3 / 4 / 6 / 8，其它值回退 4。</summary>
+    private int RecentServerLimit => NormalizeRecentLimit(_store.Settings.HomeRecentServersLimit);
+
+    private static int NormalizeRecentLimit(int value) => value is 3 or 4 or 6 or 8 ? value : 4;
+
+    /// <summary>设置保存后的回调：可能来自后台线程，统一回到 UI 线程同步主页布局。</summary>
+    private void OnSettingsChanged()
+    {
+        var dispatcher = Application.Current?.Dispatcher;
+        if (dispatcher is null || dispatcher.HasShutdownStarted) return;
+        if (!dispatcher.CheckAccess())
+        {
+            _ = dispatcher.BeginInvoke(new Action(RefreshHomeLayoutFromSettings));
+            return;
+        }
+        RefreshHomeLayoutFromSettings();
+    }
+
+    /// <summary>
+    /// 把设置里改动的主页开关 / 问候语 / 最近内容条数同步到主页：
+    /// 显隐与问候语只做属性通知；最近的存档 / 服务器条数变化时才重新扫描并截取列表。
+    /// </summary>
+    private void RefreshHomeLayoutFromSettings()
+    {
+        var saveLimit = RecentSaveLimit;
+        if (saveLimit != _appliedSaveLimit)
+        {
+            _appliedSaveLimit = saveLimit;
+            ReloadRecentSaves();
+        }
+        var serverLimit = RecentServerLimit;
+        if (serverLimit != _appliedServerLimit)
+        {
+            _appliedServerLimit = serverLimit;
+            ReloadRecentServers();
+        }
+        OnPropertyChanged(nameof(HasRecentSaves));
+        OnPropertyChanged(nameof(HasNoRecentSaves));
+        OnPropertyChanged(nameof(RecentSavesEmpty));
+        OnPropertyChanged(nameof(HasRecentServers));
+        OnPropertyChanged(nameof(HasNoRecentServers));
+        OnPropertyChanged(nameof(RecentServersEmpty));
+        NotifyHomeLayout();
     }
 
     /// <summary>后台预热 Java 检测结果，完成后回 UI 线程刷新状态栏文案。</summary>
@@ -277,10 +328,6 @@ public sealed class HomeViewModel : INotifyPropertyChanged
         }
     }
 
-    /// <summary>
-    /// 主页小方块里的缩写：数字开头的版本名取前两位数字（26.4 → 26），否则取首字符。
-    /// 否则「26.4 Fabric / 26.4 Forge / 26.4 原版」会全部显示成同一个「2」，看起来像坏掉了。
-    /// </summary>
     /// <summary>最近版本小卡片的加载器图标（与版本页图标一致）；加载失败时退回文字首字。</summary>
     private static readonly Dictionary<string, ImageSource?> RecentIconCache = new(StringComparer.OrdinalIgnoreCase);
 
@@ -315,6 +362,10 @@ public sealed class HomeViewModel : INotifyPropertyChanged
         return icon;
     }
 
+    /// <summary>
+    /// 主页小方块里的缩写：数字开头的版本名取前两位数字（26.4 → 26），否则取首字符。
+    /// 否则「26.4 Fabric / 26.4 Forge / 26.4 原版」会全部显示成同一个「2」，看起来像坏掉了。
+    /// </summary>
     private static string ShortInitial(string? name)
     {
         var text = (name ?? "").Trim();
@@ -328,20 +379,7 @@ public sealed class HomeViewModel : INotifyPropertyChanged
     }
 
     private static string InstanceLabel(Instance instance)
-    {
-        var label = string.IsNullOrWhiteSpace(instance.Name) ? "未命名版本" : instance.Name;
-        if (!string.IsNullOrWhiteSpace(instance.Version)
-            && !label.Contains(instance.Version, StringComparison.OrdinalIgnoreCase))
-        {
-            label += " · " + instance.Version;
-        }
-        var loader = string.IsNullOrWhiteSpace(instance.Loader) ? "" : PageUi.LoaderLabel(instance.Loader);
-        if (loader.Length > 0 && !label.Contains(loader, StringComparison.OrdinalIgnoreCase))
-        {
-            label += " · " + loader;
-        }
-        return label;
-    }
+        => PageUi.InstanceDisplayName(instance);
 
     private static string SafeFullPath(string path)
     {
@@ -368,6 +406,8 @@ public sealed class HomeViewModel : INotifyPropertyChanged
         ReloadLaunchTargets();
         ReloadRecentSaves();
         ReloadRecentServers();
+        _appliedSaveLimit = RecentSaveLimit;
+        _appliedServerLimit = RecentServerLimit;
         OnPropertyChanged(nameof(Recent));
         OnPropertyChanged(nameof(HasRecent));
         OnPropertyChanged(nameof(InstanceName));
@@ -380,14 +420,6 @@ public sealed class HomeViewModel : INotifyPropertyChanged
         OnPropertyChanged(nameof(LaunchCountText));
         OnPropertyChanged(nameof(VersionCountText));
         OnPropertyChanged(nameof(LaunchSub));
-        OnPropertyChanged(nameof(AccountName));
-        OnPropertyChanged(nameof(AccountAvatar));
-        OnPropertyChanged(nameof(AccountInitial));
-        OnPropertyChanged(nameof(AccountType));
-        OnPropertyChanged(nameof(HasAccount));
-        OnPropertyChanged(nameof(HasNoAccount));
-        OnPropertyChanged(nameof(ShowAccountType));
-        OnPropertyChanged(nameof(AccountToolTip));
         OnPropertyChanged(nameof(JavaText));
         OnPropertyChanged(nameof(GameDir));
         OnPropertyChanged(nameof(HasInstance));
@@ -411,12 +443,11 @@ public sealed class HomeViewModel : INotifyPropertyChanged
         OnPropertyChanged(nameof(GreetingText));
         OnPropertyChanged(nameof(HasGreeting));
         OnPropertyChanged(nameof(HasNoGreeting));
-        OnPropertyChanged(nameof(ShowCurrentInstance));
+        OnPropertyChanged(nameof(ShowHero));
+        OnPropertyChanged(nameof(ShowStats));
         OnPropertyChanged(nameof(ShowRecentSaves));
         OnPropertyChanged(nameof(ShowRecentServers));
-        OnPropertyChanged(nameof(ShowLaunchCard));
         OnPropertyChanged(nameof(ShowRecentInstances));
-        OnPropertyChanged(nameof(ShowHero));
         OnPropertyChanged(nameof(ShowEmptyState));
     }
 
@@ -424,10 +455,10 @@ public sealed class HomeViewModel : INotifyPropertyChanged
 
     public ObservableCollection<RecentInstanceVm> Recent { get; }
 
-    /// <summary>最近打开的单人游戏（最多 4 条，按 level.dat 修改时间排序）。</summary>
+    /// <summary>最近打开的单人游戏（按设置条数 3 / 4 / 6 / 8 截取，默认 4；按 level.dat 修改时间排序）。</summary>
     public ObservableCollection<RecentSaveRow> RecentSaves { get; } = new();
 
-    /// <summary>最近服务器（最多 4 条）。</summary>
+    /// <summary>最近服务器（按设置条数 3 / 4 / 6 / 8 截取，默认 4）。</summary>
     public ObservableCollection<RecentServerRow> RecentServers { get; } = new();
 
     public string InstanceName => _store.ActiveInstance?.Name ?? "还没有版本";
@@ -453,79 +484,6 @@ public sealed class HomeViewModel : INotifyPropertyChanged
         var version = string.IsNullOrWhiteSpace(target.Version) ? "" : " · " + target.Version;
         return name + version + loader;
     }
-    public string AccountName => _store.ActiveAccount?.Name ?? "未添加账户";
-
-    /// <summary>
-    /// 侧栏账户头像：本地皮肤 / 已缓存的远程皮肤统一交给 PageImages 裁剪头部
-    /// （PageImages 内部按「路径 + 写入时间」缓存并返回已冻结的 ImageSource，反复求值不会重复解码）。
-    /// 回退优先级：账户自己的皮肤 → 离线账户借用微软账户头像（ResolveHeadSource）→
-    /// 按账户名选默认头颅（名字含 alex → Alex，否则 Steve）。
-    /// 远程皮肤尚未缓存时先显示默认头颅占位，同时后台预热一次，缓存完成后由 Updated 事件刷新。
-    /// 未登录（没有账户）时返回 null，界面只显示「＋」。
-    /// </summary>
-    public System.Windows.Media.ImageSource? AccountAvatar
-    {
-        get
-        {
-            var account = _store.ActiveAccount;
-            // 未登录（没有账户）时不要显示任何头像，只显示「＋」引导添加账户。
-            if (account is null) return null;
-            var local = AccountSkins.ResolveHeadSource(_store, account);
-            if (local is not null) return PageImages.LoadHead(local) ?? PageImages.DefaultHeadFor(account);
-            // 远程皮肤还没缓存 / 离线账户没有皮肤：先用内置默认头颅占位（比空块更像头像），
-            // 同时后台预热一次，缓存完成后由 Updated 事件通知刷新（getter 里不做网络请求）。
-            WarmAvatarOnce(account);
-            return PageImages.DefaultHeadFor(account);
-        }
-    }
-
-    /// <summary>已发起过后台预热的「账户 Id + 远程皮肤地址」，避免每次求值都重复触发下载。</summary>
-    private string? _avatarWarmKey;
-
-    /// <summary>
-    /// 远程皮肤尚未缓存时触发一次后台预热（与启动 / 账户页共享同一个串行化预热，不会重复下载）。
-    /// 离线账户自己的远程皮肤为空时这里提前返回，但启动 / 账户页的 WarmAllAsync 会把微软账户的皮肤
-    /// 一起缓存，缓存完成后 Updated 事件会让头像自动切换到微软账户头像。
-    /// </summary>
-    private void WarmAvatarOnce(Account? account)
-    {
-        var url = AccountSkins.RemoteSkinUrl(account);
-        if (account is null || url is null) return;
-        var key = account.Id + "|" + url;
-        if (string.Equals(_avatarWarmKey, key, StringComparison.Ordinal)) return;
-        _avatarWarmKey = key;
-        _ = AccountSkins.WarmAllAsync(_store);
-    }
-
-    /// <summary>皮肤缓存完成：Updated 可能来自后台线程，统一回 UI 线程刷新账户卡片（含头像）。</summary>
-    private void OnAccountSkinsUpdated()
-    {
-        var dispatcher = Application.Current?.Dispatcher;
-        if (dispatcher is null || dispatcher.HasShutdownStarted) return;
-        _ = dispatcher.BeginInvoke(new Action(() =>
-        {
-            OnPropertyChanged(nameof(AccountAvatar));
-            OnPropertyChanged(nameof(AccountInitial));
-            OnPropertyChanged(nameof(AccountName));
-            OnPropertyChanged(nameof(AccountType));
-            OnPropertyChanged(nameof(HasAccount));
-            OnPropertyChanged(nameof(HasNoAccount));
-            OnPropertyChanged(nameof(ShowAccountType));
-            OnPropertyChanged(nameof(AccountToolTip));
-        }));
-    }
-
-    public string AccountInitial => string.IsNullOrEmpty(_store.ActiveAccount?.Name)
-        ? "＋"
-        : _store.ActiveAccount!.Name[..1].ToUpperInvariant();
-    public string AccountType => _store.ActiveAccount?.Type switch
-    {
-        null => "",
-        "microsoft" => "微软账户",
-        "thirdparty" => "第三方账户",
-        _ => "离线账户",
-    };
-
     /// <summary>当前版本占位字母（新主页 Hero 用）。</summary>
     public string InstanceInitial => string.IsNullOrWhiteSpace(InstanceName) ? "?" : InstanceName.Trim()[..1].ToUpperInvariant();
     public ImageSource? ActiveInstanceIcon => _store.ActiveInstance is { } inst ? LoadRecentIcon(inst.Loader) : null;
@@ -543,14 +501,6 @@ public sealed class HomeViewModel : INotifyPropertyChanged
         return minutes >= 60 ? $"{minutes / 60} 小时 {minutes % 60} 分" : $"{minutes} 分钟";
     }
 
-    /// <summary>是否已有账户（侧栏账户卡片据此决定点击行为）。</summary>
-    public bool HasAccount => _store.ActiveAccount is not null;
-    /// <summary>没有账户时侧栏账户卡片显示「+」角标（悬停出现）。</summary>
-    public bool HasNoAccount => !HasAccount;
-    /// <summary>没有账户时不显示账户类型副标题（不再提醒「启动时会提示添加」）。</summary>
-    public bool ShowAccountType => HasAccount;
-    /// <summary>侧栏账户卡片悬停提示：有账户 → 打开账户页；没有 → 添加账户。</summary>
-    public string AccountToolTip => HasAccount ? "打开账户页面" : "添加账户";
     public string JavaText
     {
         get
@@ -596,17 +546,17 @@ public sealed class HomeViewModel : INotifyPropertyChanged
     public bool HasGreeting => !string.IsNullOrEmpty(GreetingText);
     public bool HasNoGreeting => !HasGreeting;
 
-    // ---------- 主页模块开关（设置 → 外观 → 主页布局） ----------
-    public bool ShowCurrentInstance => _store.Settings.HomeShowCurrentInstance;
+    // ---------- 主页模块开关（设置 → 外观 → 主页与动效） ----------
+    /// <summary>Hero 启动区：当前版本信息 + 启动按钮 + 版本设置入口（整个 Hero 卡片）。</summary>
+    public bool ShowHero => _store.Settings.HomeShowHero;
+    /// <summary>统计条：总时长 / 本周 / 启动次数 / 已安装版本。</summary>
+    public bool ShowStats => _store.Settings.HomeShowStats;
     public bool ShowRecentSaves => _store.Settings.HomeShowRecentSaves;
     public bool ShowRecentServers => _store.Settings.HomeShowRecentServers;
-    public bool ShowLaunchCard => _store.Settings.HomeShowLaunchCard;
     public bool ShowRecentInstances => _store.Settings.HomeShowRecentInstances;
-    /// <summary>Hero 同时承载版本信息与启动按钮：任一模块开启就显示。</summary>
-    public bool ShowHero => ShowCurrentInstance || ShowLaunchCard;
 
-    /// <summary>所有主页模块都被隐藏时显示一张提示卡片（账户卡片与问候语不受影响）。</summary>
-    public bool ShowEmptyState => !ShowCurrentInstance && !ShowRecentSaves && !ShowRecentServers && !ShowLaunchCard && !ShowRecentInstances;
+    /// <summary>所有主页模块都被隐藏时显示一张提示卡片（问候语不受影响）。</summary>
+    public bool ShowEmptyState => !ShowHero && !ShowStats && !ShowRecentSaves && !ShowRecentServers && !ShowRecentInstances;
 
     /// <summary>是否正在启动（防止双击重复拉起两个游戏进程）。</summary>
     public bool IsLaunching
@@ -808,15 +758,8 @@ public sealed class HomeViewModel : INotifyPropertyChanged
             Status = "已取消启动：未添加账户";
             return null;
         }
-        // 账户是刚添加的：主页账户卡片立即刷新（不必等切页）。
-        OnPropertyChanged(nameof(AccountName));
-        OnPropertyChanged(nameof(AccountAvatar));
-        OnPropertyChanged(nameof(AccountInitial));
-        OnPropertyChanged(nameof(AccountType));
-        OnPropertyChanged(nameof(HasAccount));
-        OnPropertyChanged(nameof(HasNoAccount));
-        OnPropertyChanged(nameof(ShowAccountType));
-        OnPropertyChanged(nameof(AccountToolTip));
+        // 账户是刚添加的：让侧栏账户卡立即刷新（不必等切页）。
+        (Application.Current?.MainWindow as LivelyCraft.MainWindow)?.RefreshShellAccount();
         // 问候语拼接了账户名：刚添加账户后一起刷新。
         OnPropertyChanged(nameof(GreetingText));
         OnPropertyChanged(nameof(HasGreeting));

@@ -42,8 +42,8 @@ public partial class LaunchErrorView : UserControl
     }
 
     /// <summary>
-    /// 在主窗口的内置模态层里显示启动失败报告；主窗口不存在时（例如启动早期）退回旧的独立窗口，
-    /// 保证错误报告不会丢。可从任意线程调用。
+    /// 在主窗口的内置模态层里显示启动失败报告；主窗口不存在时只记录日志（旧独立窗口已移除）。
+    /// 可从任意线程调用。
     /// </summary>
     public static void Show(LaunchFailureReport report)
     {
@@ -64,7 +64,7 @@ public partial class LaunchErrorView : UserControl
             return;
         }
 
-        // 没有主窗口（或主窗口尚未创建）：退回旧的独立窗口，避免报告被静默吞掉。
+        // 没有主窗口（或主窗口尚未创建）：旧独立窗口已移除，记录日志避免静默丢失。
         AppServices.Log("无法打开启动失败报告：主窗口不可用。");
     }
 
@@ -207,7 +207,7 @@ public partial class LaunchErrorView : UserControl
         try
         {
             // 默认切到「最新游戏日志（latest.log）」。启动失败报告本身是模态卡片，
-            // LogView 检测到已有模态时会退回独立的日志窗口，避免把报告顶掉。
+            // LogView 会直接用日志卡片替换当前模态报告。
             LogView.Show(1);
             StatusText.Text = "已打开日志查看器。";
         }

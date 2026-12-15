@@ -635,7 +635,8 @@ public static class ModLanguagePackService
         var gameRoot = Paths.OwnerGameDir(instance.Path, store.Settings.GameDir);
         var gameOptions = Path.Combine(gameRoot, "options.txt");
         var sharesGameRoot = !instance.VersionIsolation || IsSameDirectory(instanceDir, gameRoot);
-        if (sharesGameRoot && File.Exists(gameOptions)) return gameOptions;
+        // 未隔离版本读写游戏根目录 options.txt：文件不存在时也应写根目录，不能写进版本目录。
+        if (sharesGameRoot) return gameOptions;
 
         // 没有现成文件时在版本目录新建：游戏启动时会补齐其余选项。
         return instanceOptions;

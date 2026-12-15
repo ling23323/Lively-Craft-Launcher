@@ -23,6 +23,8 @@ public sealed class ModIssue
 /// 模组冲突与前置检测：读取版本 mods/ 里启用中 .jar 的 fabric.mod.json、quilt.mod.json，
 /// 或 Forge / NeoForge 的 META-INF/mods.toml，找出重复模组、缺失前置与打不开的损坏文件。
 /// 没有模组元数据的普通 jar 直接跳过。
+/// 为避免误报：Fabric API 这类模组把功能拆成几十个嵌套 jar（META-INF/jars/*.jar），
+/// 加载器本身也带嵌套模块（如 MixinExtras），这些模块提供的 id 都算「已安装」。
 /// </summary>
 public static class ModScanner
 {
@@ -34,19 +36,39 @@ public static class ModScanner
         "forge", "neoforge", "fml", "javafml", "lowcodefml",
     };
 
+    /// <summary>嵌套 jar 最多递归几层；只读到第 3 层，防止异常压缩包拖慢扫描。</summary>
+    private const int MaxNestedDepth = 3;
+
+    /// <summary>一次扫描最多处理多少个嵌套 jar（Fabric API 约 50 个，留足余量）。</summary>
+    private const int MaxNestedJars = 512;
+
+    /// <summary>嵌套 jar 的体积上限；超大的内嵌文件按资源跳过，不整段读进内存。</summary>
+    private const long MaxNestedJarBytes = 64L * 1024 * 1024;
+
+    /// <summary>最多读取几个加载器 jar（同一台机器通常只装了一两个版本）。</summary>
+    private const int MaxLoaderJars = 8;
+
+    /// <summary>Fabric / Quilt 加载器 jar 在 &lt;游戏目录&gt;/libraries 下的 Maven 布局目录。</summary>
+    private static readonly string[] LoaderLibraryDirs =
+    {
+        Path.Combine("libraries", "net", "fabricmc", "fabric-loader"),
+        Path.Combine("libraries", "org", "quiltmc", "quilt-loader"),
+    };
+
     private sealed class ModMeta
     {
         public string FilePath { get; init; } = "";
         public string FileName => Path.GetFileName(FilePath);
         public string Id { get; init; } = "";
 
-        /// <summary>展示名称（Forge / NeoForge 的 displayName；其他元数据没有时为空）。</summary>
+        /// <summary>展示名称（Fabric 的 name / Forge 的 displayName；其它元数据没有时为空）。</summary>
         public string Name { get; init; } = "";
 
         public string Version { get; init; } = "";
         public List<string> Depends { get; init; } = new();
 
-        /// <summary>别的模组可以用这些 id 来依赖本模组（fabric.mod.json 的 provides）。</summary>
+        /// <summary>别的模组可以用这些 id 来依赖本模组（fabric.mod.json 的 provides；
+        /// 同一个 Forge jar 里除主模组外的其它 [[mods]] id 也记在这里）。</summary>
         public List<string> Provides { get; init; } = new();
     }
 
@@ -77,24 +99,45 @@ public static class ModScanner
             return issues;
         }
 
+        // 已安装的模块 id：模组本体、provides，以及同一个 jar 里嵌套的模块。
+        // Fabric API 这类模组把功能拆成几十个 jar 中 jar，只读外层元数据会把依赖子模块的模组误报成「缺少前置」。
+        var installed = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var mods = new List<ModMeta>();
         foreach (var jar in jars)
         {
-            var (meta, error) = ReadMod(jar);
+            var (meta, aliases, error) = ReadMod(jar);
             if (error is not null)
             {
-                issues.Add(new ModIssue
+                // 只有「确实不是有效的 zip」才算文件损坏；文件被占用 / 权限不足 / 恰好被删除等临时问题只记日志。
+                if (error is InvalidDataException)
                 {
-                    Severity = "warn",
-                    Title = "文件损坏",
-                    Detail = $"{Path.GetFileName(jar)} 无法作为压缩包打开（{error}），加载器会跳过它，建议删除或重新下载。",
-                });
+                    issues.Add(new ModIssue
+                    {
+                        Severity = "warn",
+                        Title = "文件损坏",
+                        Detail = $"{Path.GetFileName(jar)} 无法作为压缩包打开（{error.Message}），加载器会跳过它，建议删除或重新下载。",
+                    });
+                }
+                else
+                {
+                    AppServices.Log($"模组文件暂时无法读取（已跳过）：{Path.GetFileName(jar)} - {error.Message}");
+                }
                 continue;
             }
+
+            foreach (var alias in aliases) installed.Add(alias);
             if (meta is not null) mods.Add(meta);
         }
 
+        // 加载器 jar 自身也有嵌套模块（例如 Fabric Loader 内置的 MixinExtras），依赖它们的模组同样不算缺失前置。
+        foreach (var loaderJar in FindLoaderJars(instanceDir))
+        {
+            var (_, loaderAliases, _) = ReadMod(loaderJar);
+            foreach (var alias in loaderAliases) installed.Add(alias);
+        }
+
         // 1. 重复模组：同一个 mod id 装了多个文件，加载器会因重复模组直接报错。
+        //    嵌套 jar 只登记模块 id、不参与重复检测，避免 Fabric API 的子模块被误报重复。
         foreach (var group in mods.GroupBy(mod => mod.Id, StringComparer.OrdinalIgnoreCase).Where(g => g.Count() > 1))
         {
             var files = string.Join("、", group.Select(mod => mod.FileName));
@@ -107,10 +150,8 @@ public static class ModScanner
         }
 
         // 2. 缺失前置：depends 里声明了、但 mods 目录里没有对应 id 的模组。
-        //    provides 声明的 id 也算“已安装”，避免把 API 别名误报成缺失。
-        var installed = mods
-            .SelectMany(mod => mod.Provides.Prepend(mod.Id))
-            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+        //    只统计必需依赖（Fabric / Quilt 的 depends、Forge 的 required 与默认 mandatory）；
+        //    provides 声明的 id 和嵌套模块的 id 都算「已安装」，避免把 API 别名 / jar 中 jar 误报成缺失。
         var missing = new Dictionary<string, List<ModMeta>>(StringComparer.OrdinalIgnoreCase);
         foreach (var mod in mods)
         {
@@ -139,8 +180,11 @@ public static class ModScanner
         return issues;
     }
 
-    /// <summary>读取单个 jar 的模组元数据；打不开压缩包时返回错误，读不到元数据时返回 (null, null)。</summary>
-    private static (ModMeta? Meta, string? Error) ReadMod(string jarPath)
+    /// <summary>
+    /// 读取单个 jar 的模组元数据，以及这个 jar「提供」的全部模块 id（本体 + provides + 嵌套 jar 里的模块）。
+    /// 打不开压缩包时返回错误；能打开但没有模组元数据时 Meta 为 null（普通资源 jar 不算损坏）。
+    /// </summary>
+    private static (ModMeta? Meta, List<string> Aliases, Exception? Error) ReadMod(string jarPath)
     {
         ZipArchive archive;
         try
@@ -149,44 +193,154 @@ public static class ModScanner
         }
         catch (Exception ex)
         {
-            return (null, ex.Message);
+            return (null, new List<string>(), ex);
         }
 
         using (archive)
         {
+            ModMeta? meta;
             try
             {
-                var fabric = ReadEntryText(archive, "fabric.mod.json");
-                if (fabric is not null)
-                {
-                    var meta = ParseFabric(jarPath, fabric);
-                    return (meta, null);
-                }
-
-                var quilt = ReadEntryText(archive, "quilt.mod.json");
-                if (quilt is not null)
-                {
-                    var meta = ParseQuilt(jarPath, quilt);
-                    return (meta, null);
-                }
-
-                // Forge / NeoForge：元数据在 META-INF/*.mods.toml 里，行级解析就够用。
-                var forge = ReadEntryText(archive, "META-INF/mods.toml");
-                if (forge is not null) return (ParseForgeToml(jarPath, forge), null);
-
-                var neoforge = ReadEntryText(archive, "META-INF/neoforge.mods.toml");
-                if (neoforge is not null) return (ParseForgeToml(jarPath, neoforge), null);
-
-                // 没有模组元数据：当作普通 jar 跳过。
-                return (null, null);
+                meta = ReadModMeta(jarPath, archive);
             }
             catch (Exception ex)
             {
                 // 元数据读取或解析失败：按普通 jar 处理，不当作损坏；每个文件只记一条日志。
                 AppServices.Log($"模组元数据解析失败（已跳过）：{Path.GetFileName(jarPath)} - {ex.Message}");
-                return (null, null);
+                return (null, new List<string>(), null);
+            }
+
+            // 没有模组元数据：普通 jar（资源包、库文件等），跳过。
+            if (meta is null) return (null, new List<string>(), null);
+
+            var aliases = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { meta.Id };
+            foreach (var id in meta.Provides) aliases.Add(id);
+
+            var remaining = MaxNestedJars;
+            CollectNestedAliases(jarPath, archive, aliases, 0, ref remaining);
+            return (meta, aliases.ToList(), null);
+        }
+    }
+
+    /// <summary>从一个已打开的 jar 里读取 mod 元数据：fabric / quilt 的 json，或 Forge / NeoForge 的 toml。</summary>
+    private static ModMeta? ReadModMeta(string jarPath, ZipArchive archive)
+    {
+        var fabric = ReadEntryText(archive, "fabric.mod.json");
+        if (fabric is not null) return ParseFabric(jarPath, fabric);
+
+        var quilt = ReadEntryText(archive, "quilt.mod.json");
+        if (quilt is not null) return ParseQuilt(jarPath, quilt);
+
+        // Forge / NeoForge：元数据在 META-INF/*.mods.toml 里，行级解析就够用。
+        var forge = ReadEntryText(archive, "META-INF/mods.toml");
+        if (forge is not null) return ParseForgeToml(jarPath, forge);
+
+        var neoforge = ReadEntryText(archive, "META-INF/neoforge.mods.toml");
+        if (neoforge is not null) return ParseForgeToml(jarPath, neoforge);
+
+        return null;
+    }
+
+    /// <summary>
+    /// 递归登记嵌套 jar（jar 中 jar）里声明的模块 id：Fabric / Quilt 放在 META-INF/jars/，
+    /// Forge / NeoForge 放在 META-INF/jarjar/。只登记 id 与 provides，不把嵌套模块当独立模组，
+    /// 也不检查它们自己的依赖，避免重复模组 / 缺失前置的误报；单个嵌套 jar 解析失败只跳过它本身。
+    /// </summary>
+    private static void CollectNestedAliases(string outerPath, ZipArchive archive, HashSet<string> aliases, int depth, ref int remaining)
+    {
+        if (depth >= MaxNestedDepth) return;
+
+        foreach (var entry in archive.Entries)
+        {
+            if (remaining <= 0) return;
+
+            var name = entry.FullName.Replace('\\', '/').TrimStart('/');
+            if (!IsNestedJarEntry(name)) continue;
+            // 空条目 / 超大的内嵌文件按资源跳过，避免整段读进内存。
+            if (entry.Length <= 0 || entry.Length > MaxNestedJarBytes) continue;
+
+            remaining--;
+            try
+            {
+                using var stream = entry.Open();
+                using var buffer = new MemoryStream();
+                stream.CopyTo(buffer);
+                buffer.Position = 0;
+
+                using var nested = new ZipArchive(buffer, ZipArchiveMode.Read);
+                var nestedMeta = ReadModMeta(name, nested);
+                if (nestedMeta is not null)
+                {
+                    aliases.Add(nestedMeta.Id);
+                    foreach (var id in nestedMeta.Provides) aliases.Add(id);
+                }
+
+                CollectNestedAliases(name, nested, aliases, depth + 1, ref remaining);
+            }
+            catch (Exception ex)
+            {
+                // 嵌套 jar 损坏 / 压缩方式不支持：只跳过这一个，外层 jar 仍然按正常模组处理。
+                AppServices.Log($"嵌套模组解析失败（已跳过）：{Path.GetFileName(outerPath)} → {Path.GetFileName(name)} - {ex.Message}");
             }
         }
+    }
+
+    /// <summary>嵌套 jar 的条目：Fabric / Quilt 的 META-INF/jars/ 与 Forge / NeoForge 的 META-INF/jarjar/。</summary>
+    private static bool IsNestedJarEntry(string name)
+        => name.EndsWith(".jar", StringComparison.OrdinalIgnoreCase)
+           && (name.StartsWith("META-INF/jars/", StringComparison.OrdinalIgnoreCase)
+               || name.StartsWith("META-INF/jarjar/", StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>
+    /// 找出这个版本使用的 Fabric / Quilt 加载器 jar：加载器自身也带 jar 中 jar（如 MixinExtras），
+    /// 这些模块能被模组直接依赖，所以它们的 id 也要算作「已安装」。
+    /// 按 &lt;游戏目录&gt;/libraries 的 Maven 布局查找；找不到（自定义安装）就跳过，不影响其它检测。
+    /// </summary>
+    private static List<string> FindLoaderJars(string instanceDir)
+    {
+        var result = new List<string>();
+        string gameDir;
+        try
+        {
+            gameDir = Paths.OwnerGameDir(instanceDir, null);
+        }
+        catch
+        {
+            return result;
+        }
+
+        foreach (var relative in LoaderLibraryDirs)
+        {
+            var dir = Path.Combine(gameDir, relative);
+            if (!Directory.Exists(dir)) continue;
+            try
+            {
+                foreach (var jar in Directory.EnumerateFiles(dir, "*.jar", SearchOption.AllDirectories))
+                {
+                    var fileName = Path.GetFileName(jar);
+                    // 只收加载器本体，忽略 sources / javadoc 之类的附属 jar。
+                    if (!fileName.StartsWith("fabric-loader-", StringComparison.OrdinalIgnoreCase)
+                        && !fileName.StartsWith("quilt-loader-", StringComparison.OrdinalIgnoreCase))
+                    {
+                        continue;
+                    }
+                    if (fileName.Contains("-sources", StringComparison.OrdinalIgnoreCase)
+                        || fileName.Contains("-javadoc", StringComparison.OrdinalIgnoreCase))
+                    {
+                        continue;
+                    }
+
+                    result.Add(jar);
+                    if (result.Count >= MaxLoaderJars) return result;
+                }
+            }
+            catch (Exception ex)
+            {
+                AppServices.Log("读取加载器目录失败：" + ex.Message);
+            }
+        }
+
+        return result;
     }
 
     private static ModMeta? ParseFabric(string jarPath, string json)
@@ -210,6 +364,7 @@ public static class ModScanner
         {
             FilePath = jarPath,
             Id = id.Trim(),
+            Name = GetString(doc.RootElement, "name"),
             Version = GetString(doc.RootElement, "version"),
             Depends = depends,
             Provides = ReadStringList(doc.RootElement, "provides"),
@@ -271,32 +426,45 @@ public static class ModScanner
 
     /// <summary>
     /// 读取 Forge / NeoForge 的 META-INF/mods.toml（neoforge.mods.toml 结构相同）：
-    /// 行级解析 [[mods]] 的 modId / displayName / version，以及
-    /// [[dependencies.xxx]] 里 mandatory=true 或 type="required" 的 modId。
+    /// 行级解析 [[mods]] 的 modId / displayName / version，以及 [[dependencies.&lt;modId&gt;]] 里的必需依赖。
+    /// 规范：mandatory 默认 true、type 默认 required；只有显式 optional / incompatible / discouraged
+    /// 或 mandatory=false 才不算「缺失前置」。
+    /// side="SERVER" 的依赖只在服务端需要，客户端实例不报缺失（BOTH / CLIENT / 未声明都算必需）。
+    /// 同一个 jar 可以有多个 [[mods]]：第一个是主模组，其余 id 记进 provides，避免别的模组依赖它们时误报。
     /// </summary>
     private static ModMeta? ParseForgeToml(string jarPath, string toml)
     {
-        var id = "";
+        var modIds = new List<string>();
         var name = "";
         var version = "";
         var depends = new List<string>();
         var section = "";
         var depId = "";
-        var depRequired = false;
+        var depMandatory = true; // Forge 的 mandatory 默认 true（TOML 规范）
+        var depType = "";        // NeoForge 的 type：required（默认）/ optional / incompatible / discouraged
+        var depSide = "";        // Forge 的 side：BOTH（默认）/ CLIENT / SERVER
         var inMultiline = false;
         var multilineEnd = "";
 
         void FlushDependency()
         {
-            if (section == "dependencies"
-                && !string.IsNullOrWhiteSpace(depId)
-                && depRequired
-                && !depends.Contains(depId, StringComparer.OrdinalIgnoreCase))
+            if (section == "dependencies" && !string.IsNullOrWhiteSpace(depId))
             {
-                depends.Add(depId);
+                // type 显式给出时以它为准；否则看 mandatory，缺省按必需处理。
+                var required = depType.Length > 0
+                    ? string.Equals(depType, "required", StringComparison.OrdinalIgnoreCase)
+                    : depMandatory;
+                // 只要求服务端的依赖在客户端不影响启动，不报缺失。
+                var clientSide = !string.Equals(depSide, "SERVER", StringComparison.OrdinalIgnoreCase);
+                if (required && clientSide && !depends.Contains(depId, StringComparer.OrdinalIgnoreCase))
+                {
+                    depends.Add(depId);
+                }
             }
             depId = "";
-            depRequired = false;
+            depMandatory = true;
+            depType = "";
+            depSide = "";
         }
 
         foreach (var rawLine in toml.Split('\n'))
@@ -336,9 +504,12 @@ public static class ModScanner
                 }
                 else if (header.StartsWith("dependencies.", StringComparison.OrdinalIgnoreCase))
                 {
-                    // 只收主 mod 自己的依赖段，忽略同一个 jar 里附加 mod 的依赖段。
+                    // 只收主模组自己的依赖段；同一个 jar 里附加 mod 的依赖段不展开，避免误报。
                     var owner = header["dependencies.".Length..].Trim();
-                    if (id.Length == 0 || string.Equals(owner, id, StringComparison.OrdinalIgnoreCase)) section = "dependencies";
+                    if (modIds.Count == 0 || modIds.Contains(owner, StringComparer.OrdinalIgnoreCase))
+                    {
+                        section = "dependencies";
+                    }
                 }
                 continue;
             }
@@ -356,27 +527,42 @@ public static class ModScanner
             var (key, value) = pair.Value;
             if (section == "mods")
             {
-                if (id.Length == 0 && key == "modId") id = value;
-                else if (name.Length == 0 && key == "displayName") name = value;
-                else if (version.Length == 0 && key == "version") version = value;
+                if (key == "modId")
+                {
+                    if (!string.IsNullOrWhiteSpace(value) && !modIds.Contains(value, StringComparer.OrdinalIgnoreCase))
+                    {
+                        modIds.Add(value.Trim());
+                    }
+                }
+                else if (name.Length == 0 && key == "displayName")
+                {
+                    name = value;
+                }
+                else if (version.Length == 0 && key == "version")
+                {
+                    version = value;
+                }
             }
             else if (section == "dependencies")
             {
                 if (key == "modId") depId = value;
-                else if (key == "mandatory") depRequired |= string.Equals(value, "true", StringComparison.OrdinalIgnoreCase);
-                else if (key == "type") depRequired |= string.Equals(value, "required", StringComparison.OrdinalIgnoreCase);
+                else if (key == "mandatory") depMandatory = !string.Equals(value, "false", StringComparison.OrdinalIgnoreCase);
+                else if (key == "type") depType = value;
+                else if (key == "side") depSide = value;
             }
         }
 
         FlushDependency();
-        if (string.IsNullOrWhiteSpace(id)) return null;
+        if (modIds.Count == 0) return null;
         return new ModMeta
         {
             FilePath = jarPath,
-            Id = id.Trim(),
+            Id = modIds[0],
             Name = name.Trim(),
             Version = version.Trim(),
             Depends = depends,
+            // 同一 jar 的附加 mod id：别的模组依赖它们时不该报缺失前置。
+            Provides = modIds.Skip(1).ToList(),
         };
     }
 

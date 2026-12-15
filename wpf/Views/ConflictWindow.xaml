@@ -1,61 +1,135 @@
 <Window x:Class="LivelyCraft.Views.ConflictWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="模组冲突检测" Width="600" Height="560" MinWidth="520" MinHeight="380"
+        Title="模组冲突检测" Width="700" Height="600" MinWidth="620" MinHeight="460"
         WindowStartupLocation="CenterOwner"
         Background="{DynamicResource WindowBgBrush}" FontFamily="Microsoft YaHei UI"
         ShowInTaskbar="False">
     <Window.Resources>
-        <!-- 主题里没有黄色 Brush 资源键（且不改 Themes），这里只给「警告」徽标补一个局部底色，其余样式全部复用已有键。 -->
+        <!-- 主题里没有黄色画刷，这里只给「警告」补两个局部颜色；其余样式全部复用已有资源。 -->
         <SolidColorBrush x:Key="WarnSoftBrush" Color="#3DE8A21C" />
+        <SolidColorBrush x:Key="WarnBrush" Color="#FFE8A21C" />
         <Style TargetType="ScrollBar" BasedOn="{StaticResource ThinScrollBar}" />
     </Window.Resources>
 
     <Grid Margin="22">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
             <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
 
+        <!-- 标题 + 版本名 -->
         <StackPanel>
             <TextBlock Text="模组冲突检测" Style="{StaticResource H1Text}" FontSize="21" />
             <TextBlock x:Name="SummaryText" Style="{StaticResource MutedText}" Margin="0,6,0,0" TextWrapping="Wrap" />
         </StackPanel>
 
-        <ScrollViewer x:Name="IssueScroll" Grid.Row="1" VerticalScrollBarVisibility="Auto"
+        <!-- 错误 / 警告数量摘要卡 -->
+        <Grid Grid.Row="1" Margin="0,14,0,0">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="12" />
+                <ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
+
+            <Border Grid.Column="0" Style="{StaticResource CardTight}" Padding="14,12">
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+                    <Border Width="38" Height="38" CornerRadius="11" Background="{DynamicResource RedSoftBrush}"
+                            VerticalAlignment="Center">
+                        <TextBlock Text="!" FontSize="18" FontWeight="Bold" Foreground="{DynamicResource RedBrush}"
+                                   HorizontalAlignment="Center" VerticalAlignment="Center" />
+                    </Border>
+                    <StackPanel Grid.Column="1" Margin="12,0,0,0" VerticalAlignment="Center">
+                        <TextBlock x:Name="ErrorCountText" Text="0" FontSize="20" FontWeight="Bold"
+                                   Foreground="{DynamicResource RedBrush}" />
+                        <TextBlock Text="错误 · 会导致启动失败" Style="{StaticResource CaptionText}" Margin="0,1,0,0" />
+                    </StackPanel>
+                </Grid>
+            </Border>
+
+            <Border Grid.Column="2" Style="{StaticResource CardTight}" Padding="14,12">
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+                    <Border Width="38" Height="38" CornerRadius="11" Background="{DynamicResource WarnSoftBrush}"
+                            VerticalAlignment="Center">
+                        <TextBlock Text="!" FontSize="18" FontWeight="Bold" Foreground="{DynamicResource WarnBrush}"
+                                   HorizontalAlignment="Center" VerticalAlignment="Center" />
+                    </Border>
+                    <StackPanel Grid.Column="1" Margin="12,0,0,0" VerticalAlignment="Center">
+                        <TextBlock x:Name="WarnCountText" Text="0" FontSize="20" FontWeight="Bold"
+                                   Foreground="{DynamicResource WarnBrush}" />
+                        <TextBlock Text="警告 · 建议清理或修复" Style="{StaticResource CaptionText}" Margin="0,1,0,0" />
+                    </StackPanel>
+                </Grid>
+            </Border>
+        </Grid>
+
+        <!-- 问题列表：错误在前，卡片按严重度着色 -->
+        <ScrollViewer x:Name="IssueScroll" Grid.Row="2" VerticalScrollBarVisibility="Auto"
                       HorizontalScrollBarVisibility="Disabled" Margin="0,14,0,0">
             <ItemsControl x:Name="IssueList">
                 <ItemsControl.ItemTemplate>
                     <DataTemplate>
-                        <Border Style="{StaticResource CardTight}" Padding="12" Margin="0,0,0,8">
+                        <Border Style="{StaticResource CardTight}" Padding="0" Margin="0,0,0,8">
                             <Grid>
                                 <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="4" />
                                     <ColumnDefinition Width="*" />
                                 </Grid.ColumnDefinitions>
 
-                                <Border VerticalAlignment="Top" Padding="7,2" CornerRadius="6">
+                                <!-- 左侧严重度色条 -->
+                                <Border Margin="0,12" CornerRadius="2">
                                     <Border.Style>
-                                        <Style TargetType="Border" BasedOn="{StaticResource Badge}">
-                                            <Setter Property="Background" Value="{DynamicResource WarnSoftBrush}" />
+                                        <Style TargetType="Border">
+                                            <Setter Property="Background" Value="{DynamicResource WarnBrush}" />
                                             <Style.Triggers>
                                                 <DataTrigger Binding="{Binding Severity}" Value="error">
-                                                    <Setter Property="Background" Value="{DynamicResource RedSoftBrush}" />
-                                                    <Setter Property="TextElement.Foreground" Value="{DynamicResource RedBrush}" />
+                                                    <Setter Property="Background" Value="{DynamicResource RedBrush}" />
                                                 </DataTrigger>
                                             </Style.Triggers>
                                         </Style>
                                     </Border.Style>
-                                    <TextBlock Text="{Binding SeverityLabel}" />
                                 </Border>
 
-                                <StackPanel Grid.Column="1" Margin="10,0,0,0">
-                                    <TextBlock Text="{Binding Title}" FontSize="13" FontWeight="SemiBold"
-                                               Foreground="{DynamicResource TextBrush}" TextWrapping="Wrap" />
-                                    <TextBlock Text="{Binding Detail}" Style="{StaticResource MutedText}"
-                                               Margin="0,4,0,0" TextWrapping="Wrap" />
-                                </StackPanel>
+                                <Grid Grid.Column="1" Margin="14,12">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="*" />
+                                    </Grid.ColumnDefinitions>
+
+                                    <!-- 严重度徽标 -->
+                                    <Border Padding="7,2" CornerRadius="6" VerticalAlignment="Top">
+                                        <Border.Style>
+                                            <Style TargetType="Border" BasedOn="{StaticResource Badge}">
+                                                <Setter Property="Background" Value="{DynamicResource WarnSoftBrush}" />
+                                                <Setter Property="TextElement.Foreground" Value="{DynamicResource WarnBrush}" />
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding Severity}" Value="error">
+                                                        <Setter Property="Background" Value="{DynamicResource RedSoftBrush}" />
+                                                        <Setter Property="TextElement.Foreground" Value="{DynamicResource RedBrush}" />
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </Border.Style>
+                                        <TextBlock Text="{Binding SeverityLabel}" />
+                                    </Border>
+
+                                    <StackPanel Grid.Column="1" Margin="10,0,0,0">
+                                        <TextBlock Text="{Binding Title}" FontSize="13" FontWeight="SemiBold"
+                                                   Foreground="{DynamicResource TextBrush}" TextWrapping="Wrap" />
+                                        <TextBlock Text="{Binding Detail}" Style="{StaticResource MutedText}"
+                                                   Margin="0,5,0,0" TextWrapping="Wrap" />
+                                    </StackPanel>
+                                </Grid>
                             </Grid>
                         </Border>
                     </DataTemplate>
@@ -63,23 +137,40 @@
             </ItemsControl>
         </ScrollViewer>
 
-        <Border x:Name="EmptyState" Grid.Row="1" Visibility="Collapsed" CornerRadius="14"
+        <!-- 空状态 -->
+        <Border x:Name="EmptyState" Grid.Row="2" Visibility="Collapsed" CornerRadius="14"
                 Background="{DynamicResource SurfaceAltBrush}" Padding="24" Margin="0,14,0,0">
             <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center">
                 <Border Width="46" Height="46" CornerRadius="14" HorizontalAlignment="Center"
                         Background="{DynamicResource GreenSoftBrush}">
-                    <TextBlock Text="✓" FontSize="18" FontWeight="Bold" HorizontalAlignment="Center" VerticalAlignment="Center"
-                               Foreground="{DynamicResource GreenBrush}" />
+                    <TextBlock Text="✓" FontSize="18" FontWeight="Bold" HorizontalAlignment="Center"
+                               VerticalAlignment="Center" Foreground="{DynamicResource GreenBrush}" />
                 </Border>
                 <TextBlock Text="没有发现冲突" Style="{StaticResource H2Text}" HorizontalAlignment="Center" Margin="0,12,0,0" />
-                <TextBlock Text="已检查 mods 目录里所有启用中的模组：没有重复、没有缺失前置。"
+                <TextBlock Text="已检查 mods 目录里所有启用中的模组：没有重复模组、缺失前置或损坏文件。"
                            Style="{StaticResource MutedText}" HorizontalAlignment="Center" Margin="0,6,0,0"
-                           TextWrapping="Wrap" TextAlignment="Center" MaxWidth="320" />
+                           TextWrapping="Wrap" TextAlignment="Center" MaxWidth="360" />
             </StackPanel>
         </Border>
 
-        <StackPanel Grid.Row="2" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,14,0,0">
-            <Button Content="关闭" Style="{StaticResource PrimaryButton}" Width="96" IsCancel="True" Click="Close_Click" />
-        </StackPanel>
+        <!-- 底部操作栏 -->
+        <Grid Grid.Row="3" Margin="0,14,0,0">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+
+            <TextBlock x:Name="FooterHint" Style="{StaticResource CaptionText}" VerticalAlignment="Center"
+                       Margin="0,0,12,0" TextWrapping="Wrap" />
+
+            <StackPanel Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Right">
+                <Button x:Name="OpenFolderButton" Content="打开 Mod 文件夹" Style="{StaticResource SecondaryButton}"
+                        Click="OpenFolder_Click" />
+                <Button x:Name="CopyButton" Content="复制报告" Style="{StaticResource SecondaryButton}"
+                        Margin="8,0,0,0" Click="CopyReport_Click" />
+                <Button Content="关闭" Style="{StaticResource PrimaryButton}" Width="96" Margin="8,0,0,0"
+                        IsCancel="True" Click="Close_Click" />
+            </StackPanel>
+        </Grid>
     </Grid>
 </Window>

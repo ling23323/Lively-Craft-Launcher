@@ -261,7 +261,6 @@ public sealed class ConfigViewModel : PageVmBase
     private string _targetSignature = "";
     private ConfigTarget? _selectedTarget;
     private bool _rebuildingTargets;
-    private bool _isLoading;
     private bool _hasInstance;
     private bool _hasFile;
     private bool _isDirty;
@@ -331,20 +330,7 @@ public sealed class ConfigViewModel : PageVmBase
 
     /// <summary>配置目标显示名：名称已包含版本 / 加载器时不重复拼接。</summary>
     private static string InstanceDisplay(Instance instance)
-    {
-        var label = string.IsNullOrWhiteSpace(instance.Name) ? "未命名版本" : instance.Name;
-        if (!string.IsNullOrWhiteSpace(instance.Version)
-            && !label.Contains(instance.Version, StringComparison.OrdinalIgnoreCase))
-        {
-            label += " · " + instance.Version;
-        }
-        var loader = string.IsNullOrWhiteSpace(instance.Loader) ? "" : PageUi.LoaderLabel(instance.Loader);
-        if (loader.Length > 0 && !label.Contains(loader, StringComparison.OrdinalIgnoreCase))
-        {
-            label += " · " + loader;
-        }
-        return label;
-    }
+        => PageUi.InstanceDisplayName(instance);
 
     private void BuildTargets()
     {
@@ -364,7 +350,7 @@ public sealed class ConfigViewModel : PageVmBase
                 Targets.Add(new ConfigTarget
                 {
                     Instance = instance,
-                Display = InstanceDisplay(instance),
+                    Display = InstanceDisplay(instance),
                     Directory = PageUi.InstanceDir(_store, instance),
                 });
             }
@@ -438,12 +424,6 @@ public sealed class ConfigViewModel : PageVmBase
     public string FileHint => HasFile
         ? "已读取 options.txt，修改后记得保存。"
         : "还没有 options.txt；保存后会按当前设置创建。";
-
-    public bool IsLoading
-    {
-        get => _isLoading;
-        private set => Set(ref _isLoading, value);
-    }
 
     public bool IsDirty
     {
@@ -629,7 +609,7 @@ public sealed class ConfigViewModel : PageVmBase
         _ => _language,
     };
 
-    /// <summary>把 Minecraft 语言同步为当前系统 UI 语言。</summary>
+    /// <summary>当前系统 UI 语言对应的 Minecraft 语言代码（zh_cn / zh_tw / en_us / ja_jp…）。</summary>
     private static string SystemLanguageCode()
     {
         var culture = CultureInfo.CurrentUICulture;
@@ -647,24 +627,13 @@ public sealed class ConfigViewModel : PageVmBase
         };
     }
 
-        public void SyncSystemLanguage()
+    /// <summary>把 Minecraft 语言同步为当前系统 UI 语言，并提示点击保存。</summary>
+    public void SyncSystemLanguage()
     {
-        var culture = CultureInfo.CurrentUICulture;
-        var two = culture.TwoLetterISOLanguageName.ToLowerInvariant();
-        var code = two switch
-        {
-            "zh" => culture.Name.Contains("Hant", StringComparison.OrdinalIgnoreCase)
-                || culture.Name.Contains("TW", StringComparison.OrdinalIgnoreCase)
-                || culture.Name.Contains("HK", StringComparison.OrdinalIgnoreCase)
-                ? "zh_tw"
-                : "zh_cn",
-            "en" => "en_us",
-            "ja" => "ja_jp",
-            _ => $"{two}_{(culture.Name.Contains('-') ? culture.Name.Split('-')[^1].ToLowerInvariant() : "us")}",
-        };
-        Language = code;
+        Language = SystemLanguageCode();
         StatusText = $"已同步系统语言为 {LanguageDisplay}，点击保存后写入 options.txt。";
     }
+
     public bool BobView
     {
         get => _bobView;
@@ -750,7 +719,6 @@ public sealed class ConfigViewModel : PageVmBase
         StatusText = "";
         IsDirty = false;
 
-        IsLoading = true;
         try
         {
             HasFile = File.Exists(_optionsFile);
@@ -797,7 +765,6 @@ public sealed class ConfigViewModel : PageVmBase
         finally
         {
             RefreshKeyBindings();
-            IsLoading = false;
         }
     }
 
@@ -962,7 +929,7 @@ public sealed class ConfigViewModel : PageVmBase
         }
     }
 
-    /// <summary>把全局配置的键值合并进指定版本的 options.txt，保留该版本其它设置。</summary>
+    /// <summary>把更新项合并写入全局默认 options.txt：已有键就地替换，没有的键追加，其余行原样保留。</summary>
     private static void MergeOptions(string file, IReadOnlyDictionary<string, string> updates)
     {
         var lines = File.Exists(file) ? File.ReadAllLines(file).ToList() : new List<string>();
@@ -985,7 +952,7 @@ public sealed class ConfigViewModel : PageVmBase
         File.WriteAllLines(file, lines);
     }
 
-        /// <summary>options.txt 里是否已经有该选项行（用于判断是否需要写回默认值）。</summary>
+    /// <summary>options.txt 里是否已经有该选项行（用于判断是否需要写回默认值）。</summary>
     private bool HasOptionLine(string key)
     {
         foreach (var line in _lines)

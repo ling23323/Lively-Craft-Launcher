@@ -71,8 +71,6 @@ public partial class ServersView : UserControl
         InAppDialog.TryShowBlocking(host, view, "添加服务器", out _);
     }
 
-    private void Add_Click(object sender, RoutedEventArgs e) => _vm.Add();
-
     private void ToggleFavorite_Click(object sender, RoutedEventArgs e)
     {
         if (sender is FrameworkElement { DataContext: ServerRow row }) _vm.ToggleFavorite(row);
@@ -82,8 +80,12 @@ public partial class ServersView : UserControl
     {
         if (sender is not FrameworkElement { DataContext: ServerRow row }) return;
         _vm.BeginEdit(row);
-        AddNameBox.Focus();
-        AddNameBox.SelectAll();
+        // 编辑表单在绑定刷新后才变为可见，等布局完成再聚焦并全选名称。
+        Dispatcher.BeginInvoke(new Action(() =>
+        {
+            AddNameBox.Focus();
+            AddNameBox.SelectAll();
+        }), System.Windows.Threading.DispatcherPriority.Input);
     }
 
     private void SaveEdit_Click(object sender, RoutedEventArgs e) => _vm.SaveEdit();

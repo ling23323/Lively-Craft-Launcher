@@ -647,6 +647,45 @@ public sealed class LauncherService
             }
         }
 
+        // 第三方账户：启动前必须准备好 authlib-injector，否则游戏不会带上账户令牌与皮肤，
+        // 只会以离线默认皮肤进入游戏（即使登录与启动器内皮肤预览都正常）。
+        if (string.Equals(account.Type, "thirdparty", StringComparison.OrdinalIgnoreCase)
+            && !string.IsNullOrWhiteSpace(account.AuthlibUrl))
+        {
+            progress?.Report(new LaunchProgress
+            {
+                Stage = "downloading",
+                Detail = "准备第三方登录组件（authlib-injector）…",
+                Percent = 92,
+            });
+            var injectorReady = await AuthlibInjector
+                .EnsureAsync(new InlineProgress<string>(text => progress?.Report(new LaunchProgress
+                {
+                    Stage = "downloading",
+                    Detail = text,
+                    Percent = 93,
+                })), ct)
+                .ConfigureAwait(false);
+            if (!injectorReady)
+            {
+                var detail = AuthlibInjector.LastError;
+                AppServices.Log("第三方登录组件 authlib-injector 准备失败：" + detail);
+                return new LaunchPreparation
+                {
+                    Failure = new LaunchResult
+                    {
+                        Ok = false,
+                        Error = "无法准备第三方登录组件 authlib-injector，游戏将无法应用账户登录状态与皮肤。"
+                                + (string.IsNullOrWhiteSpace(detail) ? "" : "\n原因：" + detail)
+                                + "\n请检查网络后在「设置 → 下载」切换下载源再重试。",
+                    },
+                };
+            }
+            AppServices.Log("第三方登录组件已就绪：authlib-injector（" + Path.GetFileName(AuthlibInjector.JarPath) + "）");
+            // 若实例装有 CustomSkinLoader，让第三方皮肤站排在 Mojang 前面，避免同名正版账户的皮肤覆盖。
+            AuthlibInjector.PrioritizeCustomSkinLoader(instanceDir, account.AuthlibUrl);
+        }
+
         progress?.Report(new LaunchProgress
         {
             Stage = "verifying",

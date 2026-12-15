@@ -7,7 +7,7 @@ using LivelyCraft.Services;
 namespace LivelyCraft.Views;
 
 /// <summary>
-/// 登录视图（内置模态层的 UserControl 版本，逻辑照搬 <see cref="LoginWindow"/>）：
+/// 登录视图（内置模态层的 UserControl 版本）：
 /// 微软正版会打开浏览器并显示设备码，之后自动轮询完成登录；第三方账户使用 Yggdrasil / authlib-injector 外置认证。
 /// 这里只负责认证，成功后通过 <see cref="Completed"/> 返回账户；写配置由调用方统一完成。
 /// </summary>
@@ -28,7 +28,7 @@ public partial class LoginView : UserControl
         {
             startTab = 1;
         }
-        // 账户选择器直接打开对应页签（旧实现总是停在微软页签，深色主题下几乎看不出有两个页签）
+        // 账户选择器直接打开对应登录页：startTab=1 时进入第三方登录。
         if (startTab > 0)
         {
             YggTab.IsChecked = true;
@@ -111,7 +111,7 @@ public partial class LoginView : UserControl
         ApiBox.SelectAll();
     }
 
-        /// <summary>取消进行中的登录（关闭模态卡片、返回上一步、点「取消登录」都会走这里）。</summary>
+    /// <summary>取消进行中的登录（关闭模态卡片、返回上一步、点「取消登录」都会走这里）。</summary>
     public void Cancel()
     {
         _canceled = true;
@@ -218,7 +218,7 @@ public partial class LoginView : UserControl
 
     private void Root_Drop(object sender, DragEventArgs e) => ApiBox_Drop(sender, e);
 
-        private void ApiBox_DragOver(object sender, DragEventArgs e)
+    private void ApiBox_DragOver(object sender, DragEventArgs e)
     {
         // 浏览器拖链接通常只提供 UnicodeText（不是老的 Text 格式），两种都要接受。
         if (e.Data.GetDataPresent(DataFormats.FileDrop)
