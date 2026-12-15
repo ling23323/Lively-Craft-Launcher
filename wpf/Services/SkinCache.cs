@@ -52,4 +52,32 @@ public static class SkinCache
             return null;
         }
     }
+
+    /// <summary>
+    /// 强制重新下载远程纹理到缓存：即使缓存文件已存在也重新下载（用于「重新获取第三方皮肤与披风」）。
+    /// 下载或 PNG 校验失败时返回 null，已有缓存文件保持原样（先写临时文件，成功后才整体替换）。
+    /// </summary>
+    public static async Task<string?> EnsureFreshAsync(string? url, CancellationToken ct = default)
+    {
+        if (string.IsNullOrWhiteSpace(url)) return null;
+        if (!url.StartsWith("http", StringComparison.OrdinalIgnoreCase))
+            return File.Exists(url) ? url : null;
+        try
+        {
+            var file = CachedFile(url);
+            System.IO.Directory.CreateDirectory(DirectoryPath);
+            var bytes = await Http.GetByteArrayAsync(url, ct).ConfigureAwait(false);
+            if (bytes.Length < 8 || bytes[0] != 0x89 || bytes[1] != 0x50) return null;
+            var tmp = file + ".tmp";
+            await File.WriteAllBytesAsync(tmp, bytes, ct).ConfigureAwait(false);
+            // 先写临时文件再整体替换：下载 / 校验失败不会破坏已有缓存文件。
+            File.Move(tmp, file, overwrite: true);
+            return file;
+        }
+        catch (Exception ex)
+        {
+            AppServices.Log("重新下载远程皮肤失败：" + ex.Message);
+            return null;
+        }
+    }
 }

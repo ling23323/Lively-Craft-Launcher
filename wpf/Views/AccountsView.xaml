@@ -27,6 +27,7 @@
                         <Setter Property="Margin" Value="0,0,0,4" />
                         <Setter Property="Padding" Value="0" />
                         <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+                        <Setter Property="Cursor" Value="Hand" />
                         <Setter Property="Template">
                             <Setter.Value>
                                 <ControlTemplate TargetType="ListBoxItem">
@@ -38,15 +39,15 @@
                                         <Trigger Property="IsMouseOver" Value="True">
                                             <Setter TargetName="bd" Property="Background" Value="{DynamicResource HoverBrush}" />
                                         </Trigger>
-                                        <!-- 当前账户：整行淡强调色底，不依赖悬停也能一眼认出 -->
-                                        <DataTrigger Binding="{Binding IsActive}" Value="True">
-                                            <Setter TargetName="bd" Property="Background" Value="{DynamicResource AccentSoftBrush}" />
-                                            <Setter TargetName="bd" Property="BorderBrush" Value="{DynamicResource LineBrush}" />
-                                        </DataTrigger>
                                         <Trigger Property="IsSelected" Value="True">
                                             <Setter TargetName="bd" Property="Background" Value="{DynamicResource HoverBrush}" />
                                             <Setter TargetName="bd" Property="BorderBrush" Value="{DynamicResource LineBrush}" />
                                         </Trigger>
+                                        <!-- 当前账户：整行淡强调色底，摆在悬停 / 选中之后，保证当前行始终一眼认出 -->
+                                        <DataTrigger Binding="{Binding IsActive}" Value="True">
+                                            <Setter TargetName="bd" Property="Background" Value="{DynamicResource AccentSoftBrush}" />
+                                            <Setter TargetName="bd" Property="BorderBrush" Value="{DynamicResource LineBrush}" />
+                                        </DataTrigger>
                                     </ControlTemplate.Triggers>
                                 </ControlTemplate>
                             </Setter.Value>
@@ -191,7 +192,7 @@
                                 <ColumnDefinition Width="Auto" />
                             </Grid.ColumnDefinitions>
 
-                            <!-- 大头像 + 登录状态点 + 当前皮肤 2D 预览（导入本地皮肤后这里会立即刷新） -->
+                            <!-- 大头像 + 登录状态点 + 当前皮肤头像（在「皮肤与披风」里更换后这里会立即刷新） -->
                             <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                                 <Grid Width="64" Height="64" VerticalAlignment="Center">
                                     <Border CornerRadius="22" Background="{DynamicResource AccentSoftBrush}" />
@@ -265,9 +266,10 @@
                                            FontFamily="Consolas, Cascadia Mono, Microsoft YaHei UI"
                                            Margin="0,6,0,0" TextTrimming="CharacterEllipsis" MaxWidth="360"
                                            ToolTip="{Binding ActiveAccount.Uuid}" />
-                                <!-- 皮肤 / 披风信息：只读展示本地皮肤与登录令牌里已有的披风数据，不发起联网请求 -->
+                                <!-- 皮肤 / 披风信息：只读展示来源分类（第三方账户以认证服务器纹理为准）；缓存由后台预热完成 -->
                                 <WrapPanel Margin="0,8,0,0" VerticalAlignment="Center">
-                                    <Border Style="{StaticResource Badge}" Margin="0,0,6,0">
+                                    <Border Style="{StaticResource Badge}" Margin="0,0,6,0"
+                                            ToolTip="{Binding ActiveAccountSkinToolTip}">
                                         <TextBlock Text="{Binding ActiveAccountSkinText}" />
                                     </Border>
                                     <Border Style="{StaticResource Badge}" ToolTip="{Binding ActiveAccountCapeToolTip}">
@@ -302,10 +304,7 @@
                                     <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,8,0,0">
                                         <Button Content="皮肤与披风" Style="{StaticResource GhostButton}" Height="30"
                                                 Padding="10,0" Click="OpenSkinPage_Click"
-                                                ToolTip="更换并保存当前账户的皮肤与披风" />
-                                        <Button Content="导入本地皮肤" Style="{StaticResource GhostButton}" Height="30"
-                                                Padding="10,0" Margin="4,0,0,0" Click="ImportSkin_Click"
-                                                ToolTip="选择一张 64×64 或 64×32 的皮肤 PNG，保存到当前账户并在启动器里作为头像 / 皮肤预览（不改变游戏内皮肤）" />
+                                                ToolTip="{Binding SkinActionToolTip}" />
                                     </StackPanel>
                                 </StackPanel>
 
@@ -399,7 +398,7 @@
                     </Grid>
                 </Border>
 
-                <!-- 账户列表：每行一个账户，行尾操作悬停出现；双击行也能设为当前账户 -->
+                <!-- 账户列表：每行一个账户，行尾操作悬停出现；单击行即可设为当前账户（行尾按钮不触发切换） -->
                 <Border Style="{StaticResource Card}" Padding="18" Margin="0,14,0,0"
                         Visibility="{Binding HasAccounts, Converter={StaticResource BoolToVisibility}}">
                     <StackPanel>
@@ -409,7 +408,7 @@
                                 <Border Style="{StaticResource Badge}" Margin="8,0,0,0">
                                     <TextBlock Text="{Binding AccountsCountText}" />
                                 </Border>
-                                <TextBlock Text="悬停行尾可重命名 / 删除，双击行可设为当前"
+                                <TextBlock Text="悬停行尾可重命名 / 删除，单击行即可设为当前"
                                            Style="{StaticResource CaptionText}" Margin="10,0,0,0"
                                            VerticalAlignment="Center" />
                             </StackPanel>
@@ -418,6 +417,7 @@
                         <ListBox Style="{StaticResource AccountList}" Margin="0,8,0,0"
                                  ItemsSource="{Binding Accounts}"
                                  SelectedItem="{Binding SelectedAccount, Mode=TwoWay}"
+                                 PreviewMouseLeftButtonUp="AccountList_PreviewMouseLeftButtonUp"
                                  MouseDoubleClick="AccountList_MouseDoubleClick">
                             <ListBox.ItemTemplate>
                                 <DataTemplate>
@@ -495,7 +495,7 @@
                         </ListBox>
 
                         <Border Height="1" Background="{DynamicResource LineBrush}" Margin="0,12,0,10" />
-                        <TextBlock Text="添加账户会打开类型选择器：离线账户 / 微软正版 / 第三方登录；同一账户重新登录会替换旧记录，不会重复添加。"
+                        <TextBlock Text="添加账户会打开类型选择器：离线账户 / 微软正版 / 第三方登录；同一账户重新登录会替换旧记录，不会重复添加。更换皮肤或披风请点上方「皮肤与披风」（离线 / 微软账户可选择本地皮肤 PNG）。"
                                    Style="{StaticResource CaptionText}" TextWrapping="Wrap" />
                     </StackPanel>
                 </Border>
@@ -535,11 +535,12 @@
                                        Margin="0,3,0,0" HorizontalAlignment="Center"
                                        TextTrimming="CharacterEllipsis" ToolTip="{Binding SelectedSkin.FileName}" />
                             <Border Height="1" Background="{DynamicResource LineBrush}" Margin="0,12,0,10" />
-                            <!-- 当前账户的皮肤 / 披风信息：披风地址只展示登录令牌已有的数据，不联网请求 -->
+                            <!-- 当前账户的皮肤 / 披风信息：来源分类与缓存 / 待下载状态（第三方账户以认证服务器纹理为准） -->
                             <TextBlock Text="当前账户的皮肤 / 披风" Style="{StaticResource CaptionText}"
                                        HorizontalAlignment="Center" />
                             <WrapPanel HorizontalAlignment="Center" Margin="0,8,0,0">
-                                <Border Style="{StaticResource Badge}" Margin="0,0,6,0">
+                                <Border Style="{StaticResource Badge}" Margin="0,0,6,0"
+                                        ToolTip="{Binding ActiveAccountSkinToolTip}">
                                     <TextBlock Text="{Binding ActiveAccountSkinText}" />
                                 </Border>
                                 <Border Style="{StaticResource Badge}" ToolTip="{Binding ActiveAccountCapeToolTip}">

@@ -52,7 +52,6 @@
             <Grid.RowDefinitions>
                 <RowDefinition Height="46" />
                 <RowDefinition Height="*" />
-                <RowDefinition Height="30" />
             </Grid.RowDefinitions>
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="204" />
@@ -60,10 +59,10 @@
             </Grid.ColumnDefinitions>
 
             <!-- 自定义背景图（设置 → 外观 → 背景：跟随主题 / 纯色 / 图片） -->
-            <Image x:Name="BackdropImage" Grid.RowSpan="3" Grid.ColumnSpan="2" Stretch="UniformToFill" Opacity="0.30"
+            <Image x:Name="BackdropImage" Grid.RowSpan="2" Grid.ColumnSpan="2" Stretch="UniformToFill" Opacity="0.30"
                    IsHitTestVisible="False" Visibility="Collapsed" />
             <!-- 背景蒙层：保证深色 / 浅色主题下文字对比度 -->
-            <Rectangle x:Name="BackdropVeil" Grid.RowSpan="3" Grid.ColumnSpan="2" Fill="{DynamicResource WindowBgBrush}"
+            <Rectangle x:Name="BackdropVeil" Grid.RowSpan="2" Grid.ColumnSpan="2" Fill="{DynamicResource WindowBgBrush}"
                        Opacity="0.55" IsHitTestVisible="False" Visibility="Collapsed" />
 
             <!-- 标题栏 -->
@@ -213,17 +212,19 @@
                 </ContentControl.RenderTransform>
             </ContentControl>
 
-            <!-- 左下角任务卡片：运行中的版本 + 全局进度合并为一张卡，避免启动时两块叠在一起 -->
+            <!-- 右下角任务卡片：运行中的版本 + 全局进度合并为一张卡，避免启动时两块叠在一起；
+                 Toast 在左下角，两者错开不重叠。 -->
             <Border x:Name="GlobalProgressCard" Grid.Row="1" Grid.Column="1" Panel.ZIndex="60"
-                    HorizontalAlignment="Left" VerticalAlignment="Bottom"
-                    Width="246" Margin="16,0,0,12" Padding="12,9,12,10"
+                    HorizontalAlignment="Right" VerticalAlignment="Bottom"
+                    Width="246" Margin="0,0,16,12" Padding="12,9,12,10"
                     CornerRadius="12" SnapsToDevicePixels="True"
                     Background="{DynamicResource GlassStrongBrush}"
                     BorderBrush="{DynamicResource GlassBorderBrush}" BorderThickness="1"
                     IsHitTestVisible="True" Cursor="Hand" MouseLeftButtonUp="GlobalProgressCard_MouseLeftButtonUp" Visibility="Collapsed" Opacity="0"
                     RenderTransformOrigin="0.5,1">
                 <Border.RenderTransform>
-                    <!-- 显示时从下方 16px 滑入、隐藏时滑回（见 MainWindow.ShowGlobalProgressCard / HideGlobalProgressCard） -->
+                    <!-- 显示时从下方 16px 滑入、隐藏时滑回（见 MainWindow.ShowGlobalProgressCard / HideGlobalProgressCard）；
+                         只做 Y 方向位移，不改变卡片所在的右下角位置。 -->
                     <TranslateTransform x:Name="GlobalProgressSlide" Y="16" />
                 </Border.RenderTransform>
                 <Border.Effect>
@@ -263,10 +264,11 @@
                 </StackPanel>
             </Border>
 
-            <!-- 轻量 toast：拖拽导入等操作结果自动消失（不阻塞输入、不弹窗）；多条时替换文字并重新计时 -->
+            <!-- 轻量 toast：拖拽导入等操作结果自动消失（不阻塞输入、不弹窗）；位于左下角，与右下角运行/进度卡错开避免重叠；
+                 多条时替换文字并重新计时 -->
             <Border x:Name="ToastCard" Grid.Row="1" Grid.Column="1" Panel.ZIndex="70"
-                    HorizontalAlignment="Right" VerticalAlignment="Bottom"
-                    MaxWidth="430" Margin="0,0,16,12" Padding="14,10"
+                    HorizontalAlignment="Left" VerticalAlignment="Bottom"
+                    MaxWidth="430" Margin="16,0,0,12" Padding="14,10"
                     CornerRadius="12" SnapsToDevicePixels="True"
                     Background="{DynamicResource GlassStrongBrush}"
                     BorderBrush="{DynamicResource GlassBorderBrush}" BorderThickness="1"
@@ -287,7 +289,7 @@
             </Border>
 
             <!-- 命令面板：Ctrl+K 打开，快速跳转页面 / 设置 / 操作 -->
-            <Border x:Name="CommandPaletteOverlay" Grid.RowSpan="3" Grid.ColumnSpan="2" Panel.ZIndex="72"
+            <Border x:Name="CommandPaletteOverlay" Grid.RowSpan="2" Grid.ColumnSpan="2" Panel.ZIndex="72"
                     Background="{DynamicResource ModalDimBrush}" Visibility="Collapsed"
                     MouseLeftButtonDown="CommandPaletteOverlay_MouseLeftButtonDown">
                 <Border x:Name="CommandPaletteCard" Width="620" MaxHeight="520"
@@ -372,7 +374,7 @@
 
             <!-- 应用内模态层（LCML 风格）：整窗压暗 + 居中玻璃卡片；层级在页面内容之上、toast 之下。
                  内容由 MainWindow.ShowModal(UserControl, title) 注入；Esc / 关闭按钮 / 点击遮罩空白处关闭。 -->
-            <Border x:Name="ModalOverlay" Grid.RowSpan="3" Grid.ColumnSpan="2" Panel.ZIndex="68"
+            <Border x:Name="ModalOverlay" Grid.RowSpan="2" Grid.ColumnSpan="2" Panel.ZIndex="68"
                     Background="{DynamicResource ModalDimBrush}" Opacity="0" Visibility="Collapsed"
                     MouseLeftButtonDown="ModalOverlay_MouseLeftButtonDown">
                 <Border x:Name="ModalCard" HorizontalAlignment="Center" VerticalAlignment="Center"
@@ -420,30 +422,8 @@
                 </Border>
             </Border>
 
-            <!-- 状态栏 -->
-            <Grid Grid.Row="2" Grid.ColumnSpan="2" Background="{DynamicResource GlassBrush}">
-                <Border BorderBrush="{DynamicResource LineBrush}" BorderThickness="0,1,0,0" />
-                <Grid Margin="16,0">
-                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                        <Ellipse x:Name="StatusDot" Width="6" Height="6" Fill="{DynamicResource GreenBrush}" />
-                        <TextBlock x:Name="JavaStatus" Text="检测 Java 中…" FontSize="11"
-                                   Foreground="{DynamicResource FaintBrush}" Margin="16,0,0,0" />
-                    </StackPanel>
-                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
-                        <TextBlock Text="{Binding InstanceName}" FontSize="11" Foreground="{DynamicResource MutedBrush}"
-                                   ToolTip="当前活动版本" VerticalAlignment="Center" />
-                        <TextBlock Text=" · " FontSize="11" Foreground="{DynamicResource FaintBrush}" VerticalAlignment="Center" />
-                        <TextBlock Text="{Binding AccountName}" FontSize="11" Foreground="{DynamicResource MutedBrush}"
-                                   ToolTip="当前账户" VerticalAlignment="Center" />
-                        <Border Width="1" Height="10" Background="{DynamicResource LineBrush}" Margin="10,0" VerticalAlignment="Center" />
-                        <TextBlock x:Name="VersionStatus" Text="Lively Craft Launcher" FontSize="11"
-                                   Foreground="{DynamicResource FaintBrush}" VerticalAlignment="Center" />
-                    </StackPanel>
-                </Grid>
-            </Grid>
-
             <!-- 拖拽导入提示层：整窗蒙层 + 居中玻璃卡片；不参与命中测试，拖放照常工作 -->
-            <Border x:Name="DropOverlay" Grid.RowSpan="3" Grid.ColumnSpan="2" Panel.ZIndex="99" Visibility="Collapsed"
+            <Border x:Name="DropOverlay" Grid.RowSpan="2" Grid.ColumnSpan="2" Panel.ZIndex="99" Visibility="Collapsed"
                     IsHitTestVisible="False" Background="{DynamicResource WindowBgBrush}" Opacity="0.72">
                 <Border x:Name="DropOverlayCard" Style="{StaticResource Card}" Padding="28"
                         HorizontalAlignment="Center" VerticalAlignment="Center"

@@ -1,5 +1,6 @@
 using System.IO;
 using System.IO.Compression;
+using LivelyCraft.Controls;
 using LivelyCraft.Models;
 using LivelyCraft.Services;
 using LivelyCraft.ViewModels;
@@ -992,6 +993,138 @@ var shareInvalid = LogShareService.ParseUploadResponse("not-json");
 Check("日志分享：非法 JSON 给出可读错误", !shareInvalid.Ok && shareInvalid.Error.Length > 0);
 var tooLarge = LogShareService.UploadAsync(new string('x', LogShareService.MaxContentBytes + 1)).GetAwaiter().GetResult();
 Check("日志分享：超过大小上限时不发请求", !tooLarge.Ok && tooLarge.Error.Contains("过大", StringComparison.Ordinal), tooLarge.Error);
+
+/* ---------------- 陶瓦房间码与邀请 ---------------- */
+
+static int TerracottaRoomValueMod7(string code)
+{
+    // 独立按官方文档校验：U/ 后 16 位，字母表 0-9A-HJ-NP-Z，小端 34 进制。
+    const string alphabet = "0123456789ABCDEFGHJKLMNPQRSTUVWXYZ";
+    var body = code[2..].Replace("-", "");
+    long value = 0, place = 1;
+    foreach (var ch in body)
+    {
+        value = (value + alphabet.IndexOf(ch) * place) % 7;
+        place = place * 34 % 7;
+    }
+    return (int)value;
+}
+
+var officialRoom = "U/YNZE-U61D-2206-HXRG";
+Check("陶瓦房间码：官方示例合法", TerracottaRoomCode.IsValid(officialRoom));
+Check("陶瓦房间码：官方示例校验和", TerracottaRoomValueMod7(officialRoom) == 0);
+var generatedRooms = Enumerable.Range(0, 300).Select(_ => TerracottaRoomCode.Generate()).ToList();
+Check("陶瓦房间码：生成格式与校验和", generatedRooms.All(code =>
+    TerracottaRoomCode.IsValid(code)
+    && code.StartsWith("U/", StringComparison.Ordinal)
+    && code.Length == 21
+    && TerracottaRoomValueMod7(code) == 0));
+Check("陶瓦房间码：生成结果不重复", generatedRooms.Distinct(StringComparer.Ordinal).Count() == generatedRooms.Count);
+Check("陶瓦房间码：拒绝非法前缀", !TerracottaRoomCode.IsValid("X/YNZE-U61D-2206-HXRG"));
+Check("陶瓦房间码：拒绝 I/O 字符", !TerracottaRoomCode.IsValid("U/INZE-U61D-2206-HXRG"));
+Check("陶瓦房间码：拒绝错误校验位", !TerracottaRoomCode.IsValid("U/YNZE-U61D-2206-HXRH"));
+Check("陶瓦房间码：拒绝错误长度", !TerracottaRoomCode.IsValid("U/YNZE-U61D-2206"));
+CheckEqual("陶瓦房间码：宽松规范化", officialRoom, TerracottaRoomCode.Normalize("ynze u61d 2206 hxrg") ?? "");
+Check("陶瓦房间码：非法输入规范化为 null", TerracottaRoomCode.Normalize("not-a-room") is null);
+
+var invite = GamesView.BuildTerracottaInviteText(officialRoom, "1.21.4 · Fabric", "192.168.1.20:25565", roomReady: true);
+Check("陶瓦邀请：包含房间码与版本", invite.Contains(officialRoom, StringComparison.Ordinal) && invite.Contains("1.21.4 · Fabric", StringComparison.Ordinal));
+Check("陶瓦邀请：包含 PCL2 / HMCL / Lively Craft 加入说明", invite.Contains("PCL2 / HMCL", StringComparison.Ordinal) && invite.Contains("Lively Craft", StringComparison.Ordinal));
+Check("陶瓦邀请：就绪状态与局域网备用地址", invite.Contains("房主已开好房", StringComparison.Ordinal) && invite.Contains("192.168.1.20:25565", StringComparison.Ordinal));
+var invitePending = GamesView.BuildTerracottaInviteText(officialRoom, "1.21.4 · Fabric", null, roomReady: false);
+Check("陶瓦邀请：未就绪提示且不写局域网地址", invitePending.Contains("等待房主开好房", StringComparison.Ordinal) && !invitePending.Contains("备用地址", StringComparison.Ordinal));
+
+var savedPort = Environment.GetEnvironmentVariable("LCL_TERRACOTTA_PORT");
+try
+{
+    Environment.SetEnvironmentVariable("LCL_TERRACOTTA_PORT", "41234");
+    Check("陶瓦端口：QA 环境变量覆盖", TerracottaBridge.ReadPort() == 41234);
+    Environment.SetEnvironmentVariable("LCL_TERRACOTTA_PORT", "off");
+    Check("陶瓦端口：QA 非法值视为未运行", TerracottaBridge.ReadPort() is null);
+}
+finally
+{
+    Environment.SetEnvironmentVariable("LCL_TERRACOTTA_PORT", savedPort);
+}
+var badHost = TerracottaBridge.StartHostingAsync(1, "not-a-room").GetAwaiter().GetResult();
+Check("陶瓦开房：非法房间码不发请求", !badHost);
+
+/* ---------------- 第三方皮肤/披风来源 ---------------- */
+
+string cachePath = Path.Combine(Path.GetTempPath(), "lcl-checks-" + Guid.NewGuid().ToString("N"), "skins", "remote-0123456789abcdef.png");
+var thirdParty = new Account
+{
+    Type = "thirdparty",
+    Name = "Third",
+    SkinPath = cachePath,
+    AvatarPath = "https://example.invalid/textures/skin.png",
+    CapePath = cachePath.Replace("remote-0123456789abcdef", "remote-fedcba9876543210"),
+};
+Check("第三方皮肤：缓存路径识别为第三方已缓存", AccountSkins.ClassifySkinSource(thirdParty) == AccountSkins.AccountTextureKind.ThirdPartyCached);
+Check("第三方披风：缓存路径识别为第三方已缓存", AccountSkins.ClassifyCapeSource(thirdParty) == AccountSkins.AccountTextureKind.ThirdPartyCached);
+CheckEqual("第三方皮肤：徽标文案", "皮肤：第三方账户（已缓存）", AccountSkins.DescribeSkinSource(thirdParty));
+CheckEqual("第三方披风：徽标文案", "披风：第三方账户（已缓存）", AccountSkins.DescribeCapeSource(thirdParty));
+Check("第三方披风：地址文案不称本地文件", !AccountSkins.DescribeCapeAddress(thirdParty).Contains("本地", StringComparison.Ordinal)
+    && AccountSkins.DescribeCapeAddress(thirdParty).Contains("第三方披风缓存", StringComparison.Ordinal), AccountSkins.DescribeCapeAddress(thirdParty));
+Check("第三方皮肤/披风：提示不含本地皮肤/本地文件", !AccountSkins.DescribeSkinToolTip(thirdParty).Contains("本地皮肤", StringComparison.Ordinal)
+    && !AccountSkins.DescribeCapeToolTip(thirdParty).Contains("本地文件", StringComparison.Ordinal));
+var thirdPending = new Account { Type = "thirdparty", SkinPath = "https://example.invalid/textures/pending.png" };
+Check("第三方皮肤：未缓存远程地址显示待下载", AccountSkins.ClassifySkinSource(thirdPending) == AccountSkins.AccountTextureKind.ThirdPartyPending);
+var thirdLegacy = new Account { Type = "thirdparty", SkinPath = Path.Combine(Path.GetTempPath(), "lcl-legacy-skin.png") };
+Check("第三方皮肤：旧本地覆盖识别为旧皮肤", AccountSkins.ClassifySkinSource(thirdLegacy) == AccountSkins.AccountTextureKind.ThirdPartyLocal);
+Check("第三方皮肤：旧皮肤文案不含本地", !AccountSkins.DescribeSkinSource(thirdLegacy).Contains("本地", StringComparison.Ordinal));
+Check("第三方账户：禁止导入本地皮肤", !AccountSkins.CanImportLocalSkin(thirdParty));
+Check("离线/微软账户：仍可导入本地皮肤", AccountSkins.CanImportLocalSkin(new Account { Type = "offline", Name = "Off" })
+    && AccountSkins.CanImportLocalSkin(new Account { Type = "microsoft", Name = "Ms" }));
+Check("空账户：禁止导入本地皮肤", !AccountSkins.CanImportLocalSkin(null));
+var remoteSkin = "https://example.invalid/textures/same.png";
+var sameRemote = new Account { Type = "thirdparty", SkinPath = remoteSkin, AvatarPath = remoteSkin };
+var cachedSkin = Path.Combine(Path.GetTempPath(), "skins", "remote-aaaaaaaaaaaaaaaa.png");
+CheckEqual("第三方头像：同源远程 URL 跟随缓存", cachedSkin, AccountSkins.SyncedAvatarPath(sameRemote, remoteSkin, cachedSkin) ?? "");
+var legacyAvatar = new Account { Type = "thirdparty", SkinPath = cachedSkin, AvatarPath = remoteSkin };
+CheckEqual("第三方头像：旧远程头像跟随皮肤缓存", cachedSkin, AccountSkins.SyncedAvatarPath(legacyAvatar, cachedSkin, null) ?? "");
+var differentRemote = new Account { Type = "thirdparty", SkinPath = cachedSkin, AvatarPath = "https://example.invalid/textures/other.png" };
+Check("第三方头像：无关远程地址无缓存时不同步", AccountSkins.SyncedAvatarPath(differentRemote, remoteSkin, cachedSkin) is null);
+
+/* ---------------- 弹层滚轮隔离 ---------------- */
+
+Check("滚轮隔离：弹层来源应隔离", WheelScrollIsolation.ShouldIsolate(originalSourceInPopup: true, currentViewerInPopup: false));
+Check("滚轮隔离：弹层内 ScrollViewer 应隔离", WheelScrollIsolation.ShouldIsolate(originalSourceInPopup: false, currentViewerInPopup: true));
+Check("滚轮隔离：页面内滚轮不拦截", !WheelScrollIsolation.ShouldIsolate(originalSourceInPopup: false, currentViewerInPopup: false));
+Check("滚轮隔离：系统行数非法时回退 3 行", WheelScrollIsolation.NormalizeWheelLines(0) == 3 && WheelScrollIsolation.NormalizeWheelLines(-1) == 3
+    && WheelScrollIsolation.NormalizeWheelLines(50) == 10);
+Check("滚轮隔离：向下滚动偏移计算", Math.Abs(WheelScrollIsolation.ComputeTargetOffset(100, 500, -120, 3) - 244) < 0.001);
+Check("滚轮隔离：向上滚动到顶", Math.Abs(WheelScrollIsolation.ComputeTargetOffset(100, 500, 120, 3)) < 0.001);
+Check("滚轮隔离：到底部 Clamp", Math.Abs(WheelScrollIsolation.ComputeTargetOffset(450, 500, -120, 3) - 500) < 0.001);
+Check("滚轮隔离：无滚动高度保持 0", Math.Abs(WheelScrollIsolation.ComputeTargetOffset(5, 0, -120, 3)) < 0.001);
+Check("滚轮隔离：逻辑项滚动 3 项", Math.Abs(WheelScrollIsolation.ComputeTargetOffset(0, 20, -120, 3, logicalScroll: true) - 3) < 0.001);
+Check("滚轮隔离：逻辑项滚动到底 Clamp", Math.Abs(WheelScrollIsolation.ComputeTargetOffset(0, 2, -120, 3, logicalScroll: true) - 2) < 0.001);
+Check("滚轮隔离：未挂载元素不在弹层", !WheelScrollIsolation.IsInPopup(null));
+Check("滚轮隔离：打开列表弹层时弹层外滚轮也消费", WheelScrollIsolation.ShouldConsumeOpenPopupWheel(true, -120)
+    && !WheelScrollIsolation.ShouldConsumeOpenPopupWheel(true, 0)
+    && !WheelScrollIsolation.ShouldConsumeOpenPopupWheel(false, -120));
+Check("滚轮隔离：列表弹层分类", WheelScrollIsolation.ClassifyListOverlayPopup(isComboBoxPopup: true, hasListContent: false, isMenuOrTooltip: false)
+    && WheelScrollIsolation.ClassifyListOverlayPopup(isComboBoxPopup: false, hasListContent: true, isMenuOrTooltip: false)
+    && !WheelScrollIsolation.ClassifyListOverlayPopup(isComboBoxPopup: false, hasListContent: true, isMenuOrTooltip: true)
+    && !WheelScrollIsolation.ClassifyListOverlayPopup(isComboBoxPopup: true, hasListContent: false, isMenuOrTooltip: true));
+
+/* ---------------- 默认外观（默认预设 = 玻璃 + 浅色 + 粉色） ---------------- */
+
+CheckEqual("外观默认：Settings.UiStyle 默认玻璃", "glass", new Settings().UiStyle);
+CheckEqual("外观默认：Settings.AppearancePreset 默认 fresh", "fresh", new Settings().AppearancePreset);
+CheckEqual("外观默认：ThemeService.DefaultUiStyle", "glass", ThemeService.DefaultUiStyle);
+CheckEqual("外观默认：ThemeService.DefaultAppearancePreset", "fresh", ThemeService.DefaultAppearancePreset);
+Check("外观默认：内置预设判定", ThemeService.IsBuiltinPreset("fresh") && ThemeService.IsBuiltinPreset("night") && !ThemeService.IsBuiltinPreset("none"));
+CheckEqual("外观默认：内置预设强制玻璃", "glass", ThemeService.NormalizeStyleForPreset("fresh", "flat"));
+CheckEqual("外观默认：自定义保留简约", "flat", ThemeService.NormalizeStyleForPreset("none", "flat"));
+CheckEqual("外观默认：简约风格使内置预设回到自定义", "none", ThemeService.NormalizePresetForStyle("flat", "fresh"));
+CheckEqual("外观默认：玻璃风格保持内置预设", "fresh", ThemeService.NormalizePresetForStyle("glass", "fresh"));
+var legacyAppearance = new Settings { UiStyle = "flat", AppearancePreset = "fresh", Theme = "light", AccentColor = "pink" };
+Check("外观默认：旧配置 fresh+flat 迁移为玻璃", ThemeService.MigrateLegacyUiStyle(legacyAppearance) && legacyAppearance.UiStyle == "glass");
+var customAppearance = new Settings { UiStyle = "flat", AppearancePreset = "none" };
+Check("外观默认：自定义 flat 不被迁移", !ThemeService.MigrateLegacyUiStyle(customAppearance) && customAppearance.UiStyle == "flat");
+var migratedAppearance = new Settings { UiStyle = "glass", AppearancePreset = "field" };
+Check("外观默认：已是玻璃不重复迁移", !ThemeService.MigrateLegacyUiStyle(migratedAppearance) && migratedAppearance.UiStyle == "glass");
 
 /* ---------------- 结果 ---------------- */
 

@@ -1230,8 +1230,14 @@ public sealed class InstancesViewModel : PageVmBase
     }
 
     // ---------- 命令 ----------
-    public async Task InstallAsync(Instance instance)
+    /// <summary>
+    /// 安装 / 补全版本文件。当前唯一调用方是「检查并修复」（版本页卡片、右键菜单、版本设置、
+    /// 加载器变更后的补全），因此默认按「修复」流程执行：在下载任务页登记一条 kind=「修复」的任务并同步进度。
+    /// 普通版本安装走下载页自己的流程，不会调用这里；asRepair 传 false 时也不登记任务，避免重复。
+    /// </summary>
+    public async Task InstallAsync(Instance instance, bool asRepair = true)
     {
+        if (IsBusy) return;
         IsBusy = true;
         ErrorText = "";
         StatusText = "";
@@ -1239,18 +1245,46 @@ public sealed class InstancesViewModel : PageVmBase
         ProgressStage = "准备安装";
         ProgressDetail = instance.Version;
 
-        var lastDetail = "";
-        var progress = new Progress<InstallProgress>(p =>
-        {
-            ProgressPercent = Math.Max(ProgressPercent, p.Percent);
-            ProgressStage = PageUi.StageLabel(p.Stage);
-            ProgressDetail = p.Detail ?? "";
-            if (!string.IsNullOrWhiteSpace(p.Detail)) lastDetail = p.Detail.Trim();
-        });
+        var repairName = string.IsNullOrWhiteSpace(instance.Name) ? "未命名版本" : instance.Name.Trim();
+        var versionText = (instance.Version ?? "").Trim();
+        var repairTitle = versionText.Length == 0 || repairName.Contains(versionText, StringComparison.OrdinalIgnoreCase)
+            ? $"修复「{repairName}」"
+            : $"修复「{repairName}」 · {versionText}";
+        var repairDetail = versionText.Length == 0
+            ? "检查并补齐版本文件"
+            : $"检查并补齐版本文件 · {versionText} · {InstanceRow.LoaderText(instance.Loader)}";
+
+        DownloadTaskRow? task = null;
+        var ok = false;
+        var verifiedOk = false;
+        var completeDetail = "";
 
         try
         {
-            var ok = await AppServices.Launcher.InstallVersionAsync(instance, progress);
+            // 下载任务页的任务行：所有「检查并修复」入口都经由 CheckAndRepairAsync → 这里，因此都会显示。
+            // 安装器当前没有开放取消令牌，cancel 传 null（任务行不提供取消入口）；失败 / 完成后可重试，
+            // 重试重新对同一实例执行一次检查修复，IsBusy 防止并发重复。
+            if (asRepair)
+            {
+                task = DownloadTaskRegistry.Begin(
+                    repairTitle,
+                    "修复",
+                    detail: repairDetail,
+                    retry: () => RetryRepair(instance));
+            }
+
+            // 同步记录失败 / 最后一条 detail，再通过 Progress<T> 切回 UI 线程刷新页面与任务行：
+            // 「版本号不合法」「已有安装任务」这类同步失败会让 InstallVersionAsync 立刻返回，
+            // 只依赖 Progress<T> 的异步回调会拿不到失败原因。
+            var progress = new RepairProgress(p =>
+            {
+                ProgressPercent = Math.Max(ProgressPercent, p.Percent);
+                ProgressStage = PageUi.StageLabel(p.Stage);
+                ProgressDetail = p.Detail ?? "";
+                DownloadTaskRegistry.Update(task, p.Percent, p.Detail, p.Stage, p.Speed);
+            });
+
+            ok = await AppServices.Launcher.InstallVersionAsync(instance, progress);
             if (ok)
             {
                 // 安装器返回成功后仍做一次本地文件校验：只改状态而不校验会出现「提示已修复、启动仍然缺文件」的假修复。
@@ -1260,34 +1294,45 @@ public sealed class InstancesViewModel : PageVmBase
                     instance.Status = "error";
                     ProgressStage = "需要修复";
                     ErrorText = $"修复未完成：仍缺少{string.Join("、", missing)}。"
-                                + (lastDetail.Length > 0 ? "（" + lastDetail + "）" : "请检查网络 / 下载源后重试。");
+                                + (progress.LastDetail.Length > 0 ? "（" + progress.LastDetail + "）" : "请检查网络 / 下载源后重试。");
                 }
                 else
                 {
                     instance.Status = "ready";
                     ProgressPercent = 100;
                     ProgressStage = "安装完成";
+                    completeDetail = $"「{repairName}」修复完成，版本文件已校验";
 
                     if (InstanceRow.IsOptiFineLoader(instance.Loader))
                     {
                         // OptiFine 走「先按原版安装 + 手动安装 OptiFine」的方案，这里给出明确提示。
                         var detected = GameInstaller.FindOptiFineVersion(
-                            OwnerDirFor(instance), instance.Version);
-                        StatusText = string.IsNullOrEmpty(detected)
-                            ? $"「{instance.Name}」已按原版安装 {instance.Version}。OptiFine 需要手动安装：在详情右上角「⚙ 设置」弹窗里点「选择 OptiFine 安装器…」，安装完成后点「检查并修复」重新检测。"
-                            : $"「{instance.Name}」已就绪，将使用 OptiFine：{detected}。";
+                            OwnerDirFor(instance), instance.Version ?? "");
+                        if (string.IsNullOrEmpty(detected))
+                        {
+                            StatusText = $"「{instance.Name}」已按原版安装 {instance.Version}。OptiFine 需要手动安装：在详情右上角「⚙ 设置」弹窗里点「选择 OptiFine 安装器…」，安装完成后点「检查并修复」重新检测。";
+                            completeDetail = $"「{repairName}」原版文件已补齐，OptiFine 仍需手动安装";
+                        }
+                        else
+                        {
+                            StatusText = $"「{instance.Name}」已就绪，将使用 OptiFine：{detected}。";
+                        }
                     }
                     else
                     {
                         StatusText = $"「{instance.Name}」已就绪，可以启动。";
                     }
+
+                    // 所有可能抛异常的分支都走完后再认定成功：任何中途异常都会落到 catch 并按失败收尾。
+                    verifiedOk = true;
                 }
             }
             else
             {
                 instance.Status = "error";
-                ErrorText = lastDetail.Length > 0
-                    ? $"修复没有完成：{lastDetail}"
+                var failureDetail = progress.FailureDetail.Length > 0 ? progress.FailureDetail : progress.LastDetail;
+                ErrorText = failureDetail.Length > 0
+                    ? $"修复没有完成：{failureDetail}"
                     : "修复没有完成，可稍后点「检查并修复」重试。";
             }
         }
@@ -1299,6 +1344,21 @@ public sealed class InstancesViewModel : PageVmBase
         }
         finally
         {
+            // 下载任务收尾：成功 / 失败都在 finally 里落定且只落定一次；迟到进度回调会被注册表忽略。
+            if (task is not null)
+            {
+                if (verifiedOk)
+                {
+                    DownloadTaskRegistry.Complete(task,
+                        completeDetail.Length > 0 ? completeDetail : $"「{repairName}」修复完成");
+                }
+                else
+                {
+                    var reason = (ErrorText ?? "").Trim();
+                    DownloadTaskRegistry.Fail(task, reason.Length > 0 ? reason : "修复未完成，请打开日志查看原因。");
+                }
+            }
+
             _store.Save();
             IsBusy = false;
             Selected?.Refresh();
@@ -1306,12 +1366,18 @@ public sealed class InstancesViewModel : PageVmBase
         }
     }
 
-    /// <summary>检查并修复版本：重新安装缺失的版本文件（等同重新执行一次安装）。</summary>
-    public async Task CheckAndRepairAsync()
+    /// <summary>
+    /// 检查并修复版本：重新安装缺失的版本文件（等同重新执行一次安装）。
+    /// target 为空时修复当前选中的版本；下载任务页「重试」传入当初修复的实例，
+    /// 即使期间切换了选中项或筛选条件，也重试同一个版本。
+    /// </summary>
+    public async Task CheckAndRepairAsync(Instance? target = null)
     {
         if (IsBusy) return;
-        var row = Selected;
-        var instance = row?.Instance;
+        var row = target is null
+            ? Selected
+            : Instances.FirstOrDefault(item => string.Equals(item.Id, target.Id, StringComparison.Ordinal));
+        var instance = target ?? row?.Instance;
         if (instance is null)
         {
             ErrorText = "请先选择一个版本。";
@@ -1323,12 +1389,39 @@ public sealed class InstancesViewModel : PageVmBase
             return;
         }
 
-        await InstallAsync(instance);
+        await InstallAsync(instance, asRepair: true);
         if (string.Equals(instance.Status, "ready", StringComparison.OrdinalIgnoreCase))
         {
             StatusText = $"已检查「{instance.Name}」：版本文件已补齐（或本来就完整），可以启动。";
             row?.Refresh();
         }
+    }
+
+    /// <summary>
+    /// 下载任务页「重试」入口：对当初发起修复的版本重新执行一次检查修复。
+    /// 返回 null 表示已发起；返回非空字符串表示没有发起（下载任务页用 toast 展示原因）。
+    /// </summary>
+    private string? RetryRepair(Instance instance)
+    {
+        // 版本设置页与版本页各有一个 InstancesViewModel，IsBusy 只能挡住本页；再查一次安装器互斥，
+        // 避免另一个页面 / 下载页的安装或修复正在运行时又创建一条必然失败的重试任务。
+        if (IsBusy || AppServices.Launcher is { IsInstalling: true })
+            return "当前有其它安装 / 修复任务正在进行，请等待完成后再重试。";
+        if (!_store.Instances.Any(item => string.Equals(item.Id, instance.Id, StringComparison.Ordinal)))
+            return "该版本已被删除，请回到版本页重新选择版本。";
+        if (string.IsNullOrWhiteSpace(instance.Version))
+            return "该版本还没有指定 Minecraft 版本，无法检查修复。请新建版本后重新安装。";
+        if (string.Equals(instance.Status, "ready", StringComparison.OrdinalIgnoreCase))
+            return "该版本当前已就绪，无需重试修复。";
+
+        // 期间可能切换过选中项 / 筛选条件：能找回对应行就先选中，让页面进度与状态落到同一个版本上。
+        var row = Instances.FirstOrDefault(item => string.Equals(item.Id, instance.Id, StringComparison.Ordinal));
+        if (row is not null) Selected = row;
+
+        // RetryAction 是同步回调，这里不能 await；IsBusy 会在 CheckAndRepairAsync → InstallAsync 的同步段立即置位，
+        // 因此再次点击重试会被上面的 IsBusy 拦下，不会并发创建重复的修复任务。
+        _ = CheckAndRepairAsync(instance);
+        return null;
     }
 
     /// <summary>启动选中的版本；返回是否成功启动（批量启动复用同一段逻辑）。</summary>
@@ -2862,6 +2955,54 @@ public sealed class InstancesViewModel : PageVmBase
         catch
         {
             return "ready";
+        }
+    }
+
+    /// <summary>
+    /// 修复 / 安装进度适配器：安装器可能同步报告失败（版本号不合法、已有安装任务在跑）后立刻返回，
+    /// 此时投递到 UI 线程的进度回调还来不及执行。这里先同步记录最后一条 detail 与失败原因，
+    /// 供 ErrorText / 下载任务收尾使用；再委托 UI 线程回调刷新页面与任务行。
+    /// </summary>
+    private sealed class RepairProgress : IProgress<InstallProgress>
+    {
+        private readonly object _gate = new();
+        private readonly Progress<InstallProgress> _ui;
+        private string _lastDetail = "";
+        private string _failureDetail = "";
+
+        public RepairProgress(Action<InstallProgress> onUiReport)
+        {
+            _ui = new Progress<InstallProgress>(onUiReport);
+        }
+
+        /// <summary>最后一次非空 detail（同步读取，不依赖 UI 回调是否已执行）。</summary>
+        public string LastDetail
+        {
+            get { lock (_gate) return _lastDetail; }
+        }
+
+        /// <summary>最后一条 stage=failed 的 detail；没有时为空白。</summary>
+        public string FailureDetail
+        {
+            get { lock (_gate) return _failureDetail; }
+        }
+
+        public void Report(InstallProgress value)
+        {
+            if (value is null) return;
+            if (!string.IsNullOrWhiteSpace(value.Detail))
+            {
+                var detail = value.Detail.Trim();
+                lock (_gate)
+                {
+                    _lastDetail = detail;
+                    if (string.Equals(value.Stage, "failed", StringComparison.OrdinalIgnoreCase))
+                    {
+                        _failureDetail = detail;
+                    }
+                }
+            }
+            ((IProgress<InstallProgress>)_ui).Report(value);
         }
     }
 

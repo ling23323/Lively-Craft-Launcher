@@ -17,6 +17,10 @@ public partial class App : Application
     protected override void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
+        // 弹出层滚轮隔离（幂等）：注册 ScrollViewer + Window 的 PreviewMouseWheel 类处理器。
+        // ComboBox 下拉 / 自定义 Popup 列表打开时，无论指针在弹层内还是弹层外（页面空白 / 卡片 / 侧栏 / 下拉框本身），
+        // 滚轮都只滚动当前打开的列表，到边界 / 短列表也吞掉，不带动外层页面；无弹层时页面正常滚动。
+        Controls.WheelScrollIsolation.Register();
         if (string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("LCL_START_PAGE"))
             && string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("LCL_SELFTEST")))
         {

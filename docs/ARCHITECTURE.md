@@ -3,7 +3,7 @@
 ## 分层
 
 ```
-App / MainWindow                无边框窗口、导航、标题栏 / 底部状态栏、主题切换；按职责拆为
+App / MainWindow                无边框窗口、导航、标题栏、主题切换；按职责拆为
                                 MainWindow.xaml.cs（生命周期 / 导航 / 外观）+ CommandPalette /
                                 DragDrop / Modal / Notifications 四个 partial 文件
 Views (Home/Games/Instances/…)  XAML + 轻量 code-behind，构造时注入 Store 与子页 key
@@ -11,7 +11,8 @@ ViewModels                      ShellViewModel（导航树）、各页面 VM
 Services                        Store / Paths / Java / JavaInstaller / Mojang / Downloader / GameInstaller /
                                 Launcher / Ping / ServerDatIO / Modrinth / CurseForge /
                                 ModScanner / ModpackInstaller / ModpackExporter /
-                                Backup / LanDiscovery / Tunnel / Crash / Auth / Locale / LogShare
+                                Backup / LanDiscovery / Tunnel / TerracottaBridge / TerracottaRoomCode /
+                                Crash / Auth / Locale / LogShare / AccountSkins
 Models                          设置、实例、账户、服务器、崩溃报告、版本清单等
 Themes                          Light.xaml / Dark.xaml 调色板 + Styles.xaml（卡片/按钮/输入框/下拉框/焦点环）
 ```
@@ -19,7 +20,7 @@ Themes                          Light.xaml / Dark.xaml 调色板 + Styles.xaml�
 页面之间不直接互相引用；需要跨页跳转时通过 `MainWindow.NavigateTo(key)` 或 ShellViewModel 导航。
 主窗口采用「左侧竖向导航 + 页面内容区」布局；导航树由 `ShellViewModel` 生成，页面内跳转统一走
 `MainWindow.NavigateTo(key)` / `ShellViewModel.Navigate`。命令面板（Ctrl+K）复用同一套导航入口。
-标题栏负责品牌 / 面包屑 / 搜索 / 窗口控制，底部状态栏显示 Java、当前版本、账户与版本号；
+标题栏负责品牌 / 面包屑 / 搜索 / 窗口控制；底部不再有状态栏，内容区占满窗口；
 模态卡片（登录、账户选择、资源详情、日志、协议、清理等）统一由 `MainWindow.Modal.cs` 承载，
 不新开独立窗口（冲突检测等需要并排查看的辅助窗口除外）。
 
@@ -86,11 +87,43 @@ Themes                          Light.xaml / Dark.xaml 调色板 + Styles.xaml�
 - `BackupManagerView`：版本右键「备份与恢复…」或版本设置 → 导出 → 「管理备份…」打开的应用内模态卡片，负责列表、备份、恢复、删除与状态提示；
   恢复前强制创建安全备份，失败时保留提示。`BackupService.Restore` 只覆盖同名文件，不删除备份之后新增的较新文件。
 
+## 下载任务与修复
+
+- `DownloadTaskRegistry` 是进程内任务表，下载 / 安装 / 修复任务都通过 `Begin / Update / Complete / Fail / Cancel` 写入，
+  `DownloadTasksView` 订阅变化展示；修复入口统一走 `InstancesViewModel.CheckAndRepairAsync` → `InstallAsync`，
+  在其中注册 kind 为「修复」的任务（成功 / 失败 / 异常只收尾一次，支持重试）。
+- `ShellViewModel` 在进入 `download-tasks` 前记录来源入口 / 子页 key（再次进入覆盖、已在页内不覆盖），
+  `ReturnFromDownloadTasks` 按 key 解析回退；来源隐藏 / 合成页 / 启动直达回退下载页。`DownloadTasksView` 按钮为「返回上级」。
+
+## 联机与陶瓦房间码
+
+- `TerracottaBridge` 通过本机回环 HTTP API 控制陶瓦：`/state` 轮询、`/state/scanning?room=&player=` 开房 / 改码、
+  `/state/guesting?room=` 加入、`/state/ide` 回到待机、`/panic?peaceful=true` 退出；端口来自 `%TEMP%\terracotta\terracotta.lock`。
+  QA 可用 `LCL_TERRACOTTA_PORT` 指向本地 mock（不触碰真实锁文件；`off` 模拟未运行）。
+- `TerracottaRoomCode` 生成 / 校验合法 `U/NNNN-NNNN-SSSS-SSSS`（字母表 `0-9A-HJ-NP-Z`，小端 34 进制可被 7 整除）。
+  GamesView 的「生成房间码」默认自动启动隧道：陶瓦模式调用开房接口，且只有 `host-ok` 后才显示 `state.Room`
+  （`host-starting` / `host-scanning` / `waiting` 保持占位）；「关闭房间」/停止隧道 / 轮询到 waiting / exception 时清空房间码；
+  「复制邀请」等待真实房间码就绪后复制房间码、版本 / 加载器与加入说明；粘贴合法房间码后「加入」走 `/state/guesting`。
+- 游戏页已移除「多开」与「游戏截图」；版本设置仍保留截图分区（`InstanceSettingsView` 扫描 `screenshots`）。
+
+## 账户皮肤与披风
+
+- `AccountSkins` 负责来源分类（`AccountTextureKind`）：第三方账户的远程缓存（`skins/remote-*.png`）标注为
+  「第三方账户（已缓存 / 待下载 / 旧皮肤）」，离线 / 微软账户区分本地导入、本地皮肤、远程待下载 / 已缓存。
+- `EnsureAsync` 缓存远程皮肤时同步 `AvatarPath`（同源 URL / 旧远程头像跟随缓存）；`RefreshThirdPartyTexturesAsync`
+  通过 authlib 会话服务器强制刷新 textures（`SkinCache.EnsureFreshAsync` 先写 `.tmp` 再替换），失败保留旧缓存。
+- 第三方账户不再提供本地 PNG 覆盖入口（账户页隐藏导入按钮、`SkinQuickView` 只显示「重新获取第三方皮肤与披风」）；
+  离线 / 微软账户保留本地皮肤导入与预览。
+- 账户页单击账户行即切换当前账户（行内按钮不触发）；账户页只保留「皮肤与披风」入口；离线 / 微软在 `SkinQuickView` 中选择本地 PNG。
+
 ## 主题与外观
 
 `ThemeService` 负责在运行时替换调色板资源字典（Light/Dark）并覆盖强调色（6 种）；
 `Settings.Theme` 支持 `light` / `dark` / `system`，`system` 读取 Windows 应用主题并在窗口激活时刷新。
 `Settings.BackgroundImagePath` 由主窗口背景 Image 渲染，设置变化通过 `AppServices.SettingsChanged` 即时生效。
+默认外观为 `fresh`（默认预设）+ `glass`（玻璃）；内置预设统一使用玻璃风格，手动选「简约」会把
+`AppearancePreset` 置为 `none`（自定义）。旧配置的内置预设 + `flat` 由 `ThemeService.MigrateLegacyUiStyle`
+在启动应用外观时迁回 `glass` 并保存。侧栏 / 游戏页入口隐藏通过 `ShellViewModel.RefreshNav` 即时重建导航。
 
 ## 安全
 
@@ -108,6 +141,11 @@ Themes                          Light.xaml / Dark.xaml 调色板 + Styles.xaml�
 下载/安装/启动都是 `async`，进度通过 `IProgress<InstallProgress>` / `IProgress<LaunchProgress>` 回到 UI 线程；
 `Downloader` 内部用并发 worker + 200 ms 节流进度，空闲读超时 30 s。日志事件在后台线程触发，
 订阅方需要使用 `Dispatcher`（MainWindow / 各页面均已处理）。
+
+弹层滚轮：`Controls/WheelScrollIsolation` 在 App 启动时注册 `ScrollViewer` 与 `Window` 的 `PreviewMouseWheel`
+类处理器；只要列表型 Popup（ComboBox 下拉、版本筛选、账户切换等）打开，无论指针在弹层内还是页面 / 侧栏上，
+都滚动该弹层列表并始终 `Handled`（菜单 / 提示弹层不接管）；关闭后页面滚动恢复，页面自身滚动仍走 `SmoothScroll`。
+运行卡片在内容区右下角、Toast 在左下角。
 
 ## 体积
 

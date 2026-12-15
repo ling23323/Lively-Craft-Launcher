@@ -253,17 +253,18 @@ public sealed class SettingsViewModel : PageVmBase
         }
 
         // 外观（风格 / 预设 / 面板色调 / 滑块数值）同样收敛：手改 JSON 或旧配置不会让界面出现
-        // 未选中的分段按钮或越界滑块。
-        var uiStyle = ThemeService.NormalizeStyle(store.Settings.UiStyle);
-        if (!string.Equals(store.Settings.UiStyle, uiStyle, StringComparison.Ordinal))
-        {
-            store.Settings.UiStyle = uiStyle;
-            backgroundDirty = true;
-        }
+        // 未选中的分段按钮或越界滑块。预设先归一，再按预设约束风格：
+        // 旧配置「内置预设 + 简约」归一为玻璃（让默认外观=默认预设），自定义外观（none）保留用户的简约选择。
         var appearancePreset = ThemeService.NormalizePreset(store.Settings.AppearancePreset);
         if (!string.Equals(store.Settings.AppearancePreset, appearancePreset, StringComparison.Ordinal))
         {
             store.Settings.AppearancePreset = appearancePreset;
+            backgroundDirty = true;
+        }
+        var uiStyle = ThemeService.NormalizeStyleForPreset(appearancePreset, store.Settings.UiStyle);
+        if (!string.Equals(store.Settings.UiStyle, uiStyle, StringComparison.Ordinal))
+        {
+            store.Settings.UiStyle = uiStyle;
             backgroundDirty = true;
         }
         var panelColor = (store.Settings.PanelColor ?? "").Trim().ToLowerInvariant();
@@ -1469,7 +1470,9 @@ public sealed class SettingsViewModel : PageVmBase
     {
         setter(value);
         _store.Save();
-        StatusText = value ? $"侧栏游戏页已显示「{label}」入口。" : $"侧栏游戏页已隐藏「{label}」入口。";
+        StatusText = value ? $"侧栏游戏页已显示「{label}」入口，立即生效。" : $"侧栏游戏页已隐藏「{label}」入口，立即生效。";
+        // 通知主窗口刷新侧栏 / 子菜单：游戏页入口开关立即生效，不需要重启启动器。
+        AppServices.NotifySettingsChanged();
         OnPropertyChanged(propertyName);
     }
 
@@ -1610,7 +1613,7 @@ public sealed class SettingsViewModel : PageVmBase
     // ---------- 功能隐藏 ----------
     /// <summary>
     /// 隐藏侧栏导航里的「游戏」入口（字段名沿用旧名 HideNavInstances）。
-    /// 导航在 ShellViewModel 构造时生成，因此改动需要重启启动器后才会反映到侧栏导航。
+    /// 保存后通知主窗口调用 ShellViewModel.RefreshNav()，立即反映到侧栏导航（无需重启）。
     /// </summary>
     public bool HideNavInstances
     {
@@ -1641,8 +1644,10 @@ public sealed class SettingsViewModel : PageVmBase
         setter(value);
         _store.Save();
         StatusText = value
-            ? $"已隐藏侧栏「{label}」入口，重启启动器后生效。"
-            : $"已显示侧栏「{label}」入口，重启启动器后生效。";
+            ? $"已隐藏侧栏「{label}」入口，立即生效。"
+            : $"已显示侧栏「{label}」入口，立即生效。";
+        // 通知主窗口调用 ShellViewModel.RefreshNav()：隐藏 / 显示入口立即生效，不需要重启启动器。
+        AppServices.NotifySettingsChanged();
         OnPropertyChanged(propertyName);
     }
 
@@ -1758,15 +1763,6 @@ public sealed class SettingsViewModel : PageVmBase
         }
     }
 
-    /// <summary>外观页的强调色色块：按 key（pink / blue / green / purple / orange / red）切换。</summary>
-    public void SetAccentByKey(string key)
-    {
-        var match = ThemeService.AccentOptions.FirstOrDefault(option =>
-            string.Equals(option.Key, key, StringComparison.OrdinalIgnoreCase));
-        if (string.IsNullOrWhiteSpace(match.Key)) return;
-        AccentColor = match.Label;
-    }
-
     // ---------- 界面风格 ----------
     private string UiStyleKey => ThemeService.NormalizeStyle(_store.Settings.UiStyle);
 
@@ -1784,6 +1780,9 @@ public sealed class SettingsViewModel : PageVmBase
 
     public string UiStyleLabel => ThemeService.StyleLabelOf(_store.Settings.UiStyle);
 
+    /// <summary>当前是否为玻璃风格（与 <see cref="StyleGlass"/> 同义，供状态 / 自检读取）。</summary>
+    public bool IsGlassStyle => UiStyleKey == "glass";
+
     /// <summary>扁平风格下面板是不透明卡片，不透视背景图，因此面板不透明度 / 背景效果不生效。</summary>
     public bool IsFlatStyle => UiStyleKey == "flat";
 
@@ -1791,10 +1790,20 @@ public sealed class SettingsViewModel : PageVmBase
 
     private void SetUiStyle(string style, string message)
     {
-        if (string.Equals(UiStyleKey, style, StringComparison.Ordinal)) return;
-        _store.Settings.UiStyle = style;
+        var normalizedStyle = ThemeService.NormalizeStyle(style);
+        if (string.Equals(UiStyleKey, normalizedStyle, StringComparison.Ordinal)) return;
+        _store.Settings.UiStyle = normalizedStyle;
+        // 简约风格与内置预设不共存：从「默认 / 原野 / 暮色 / 夜幕」切到简约时，外观同步改为「自定义」，
+        // 避免出现「当前外观：默认」却使用简约风格；切回玻璃时保持自定义（不会自动恢复内置预设）。
+        var presetAfter = ThemeService.NormalizePresetForStyle(normalizedStyle, _store.Settings.AppearancePreset);
+        var presetChanged = false;
+        if (!string.Equals(_store.Settings.AppearancePreset, presetAfter, StringComparison.Ordinal))
+        {
+            _store.Settings.AppearancePreset = presetAfter;
+            presetChanged = true;
+        }
         ThemeService.Apply(_store.Settings.Theme, _store.Settings.AccentColor);
-        Save(message);
+        Save(presetChanged ? "已切换为简约风格；当前外观已同步改为「自定义」。" : message);
         NotifyAppearance();
     }
 
@@ -1851,19 +1860,30 @@ public sealed class SettingsViewModel : PageVmBase
 
     private string ActiveCustomPresetId => (_store.Settings.ActiveCustomPresetId ?? "").Trim();
 
-    /// <summary>预设同时切换主题、强调色与面板色调；之后手动改主题 / 强调色 / 面板色会回到「自定义」。</summary>
+    /// <summary>
+    /// 预设同时切换主题、强调色、面板色调与玻璃风格；之后手动改主题 / 强调色 / 面板色会回到「自定义」，
+    /// 手动选简约风格也会把当前外观改为「自定义」。
+    /// </summary>
     private void ApplyPreset(string preset)
     {
-        if (string.Equals(PresetKey, preset, StringComparison.Ordinal)) return;
-        var (theme, accent) = ThemeService.PresetThemeAccent(preset);
-        _store.Settings.AppearancePreset = preset;
+        var normalizedPreset = ThemeService.NormalizePreset(preset);
+        if (normalizedPreset == "none") return;
+        var presetChanged = !string.Equals(PresetKey, normalizedPreset, StringComparison.Ordinal);
+        var styleChanged = !string.Equals(UiStyleKey, "glass", StringComparison.Ordinal);
+        // 只差风格（旧配置「默认 + 简约」等）时也要继续：内置预设始终搭配玻璃风格。
+        if (!presetChanged && !styleChanged) return;
+        var (theme, accent) = ThemeService.PresetThemeAccent(normalizedPreset);
+        _store.Settings.AppearancePreset = normalizedPreset;
+        _store.Settings.UiStyle = "glass";
         _store.Settings.ActiveCustomPresetId = "";
         _store.Settings.Theme = theme;
         _store.Settings.AccentColor = accent;
         // 预设自带面板色调：清掉手动色，让面板颜色回到「跟随预设」。
         _store.Settings.PanelColor = "";
         ThemeService.Apply(theme, accent);
-        Save($"已应用「{ThemeService.PresetLabelOf(preset)}」预设。");
+        Save(presetChanged
+            ? $"已应用「{ThemeService.PresetLabelOf(normalizedPreset)}」预设。"
+            : "已恢复玻璃风格。");
         NotifyAppearance();
     }
 
@@ -2199,7 +2219,7 @@ public sealed class SettingsViewModel : PageVmBase
         Notify(
             nameof(ThemeLight), nameof(ThemeDark), nameof(ThemeSystem), nameof(ThemeLabel),
             nameof(AccentColor), nameof(UiStyleLabel), nameof(StyleGlass), nameof(StyleFlat),
-            nameof(IsFlatStyle), nameof(PanelStyleEnabled),
+            nameof(IsGlassStyle), nameof(IsFlatStyle), nameof(PanelStyleEnabled),
         nameof(PresetField), nameof(PresetFresh), nameof(PresetDusk), nameof(PresetNight), nameof(PresetLabel),
             nameof(PanelColorAuto), nameof(PanelColorGreen), nameof(PanelColorAmber), nameof(PanelColorIndigo),
             nameof(PanelColorLabel), nameof(PanelOpacity), nameof(PanelOpacityText),

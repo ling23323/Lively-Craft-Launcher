@@ -364,12 +364,6 @@ public partial class SettingsView : UserControl
 
     private void ClearBackground_Click(object sender, RoutedEventArgs e) => _vm.ClearBackgroundImage();
 
-    /// <summary>外观页的强调色色块：Tag 是强调色 key（pink / blue / green / purple / orange / red）。</summary>
-    private void AccentSwatch_Click(object sender, RoutedEventArgs e)
-    {
-        if (sender is FrameworkElement { Tag: string key }) _vm.SetAccentByKey(key);
-    }
-
     /// <summary>外观卡片里的「+ 自定义」：把当前主题 / 强调色 / 面板 / 背景存成自定义预设；同名时询问覆盖。</summary>
     private void AddCustomPreset_Click(object sender, RoutedEventArgs e)
     {

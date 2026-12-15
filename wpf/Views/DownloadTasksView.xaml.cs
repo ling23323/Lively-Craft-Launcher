@@ -395,7 +395,7 @@ public partial class DownloadTasksView : UserControl, INotifyPropertyChanged
     /// <summary>筛选后是否有可显示的任务（决定列表 / 空态）。</summary>
     public bool HasVisibleTasks => _visibleTasks.Count > 0;
 
-    /// <summary>完全没有任务：空态显示「去下载」引导。</summary>
+    /// <summary>完全没有任务：空态显示「返回上级」引导。</summary>
     public bool HasNoTasks => _tasks.Count == 0;
 
     /// <summary>有任务但当前筛选下没有：空态显示「查看全部任务」。</summary>
@@ -456,8 +456,8 @@ public partial class DownloadTasksView : UserControl, INotifyPropertyChanged
     /// <summary>Shell 复用页面时刷新一次（正常情况下 Loaded 已经同步过，这里做兜底）。</summary>
     public void RefreshData() => SyncFromRegistry();
 
-    /// <summary>返回下载页（页头「返回下载」与空态「去下载」共用）。</summary>
-    private void BackToDownload_Click(object sender, RoutedEventArgs e) => MainWindow.Current?.NavigateTo("download");
+    /// <summary>返回上级（页头「返回上级」与空态「返回上级」共用）：回到打开下载任务之前的页面。</summary>
+    private void BackToDownload_Click(object sender, RoutedEventArgs e) => MainWindow.Current?.NavigateTo("back-download-tasks");
 
     /// <summary>空态里的「查看全部任务」：把筛选切回「全部」。</summary>
     private void ShowAllTasks_Click(object sender, RoutedEventArgs e) => SetFilter(FilterAll);

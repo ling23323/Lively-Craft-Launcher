@@ -12,7 +12,7 @@
                 </Trigger>
             </Style.Triggers>
         </Style>
-        <!-- 存档 / 截图行尾操作：比默认按钮更紧凑，避免长按钮串抢过标题 -->
+        <!-- 存档行尾操作：比默认按钮更紧凑，避免长按钮串抢过标题 -->
         <Style x:Key="SaveRowAction" TargetType="Button" BasedOn="{StaticResource GhostButton}">
             <Setter Property="Height" Value="28" />
             <Setter Property="Padding" Value="8,0" />
@@ -24,19 +24,6 @@
             <Setter Property="Padding" Value="12,0" />
             <Setter Property="FontSize" Value="12" />
             <Setter Property="Margin" Value="4,0,0,0" />
-        </Style>
-        <!-- 截图卡片：悬停描边 + 手型 -->
-        <Style x:Key="ScreenshotCard" TargetType="Border" BasedOn="{StaticResource CardTight}">
-            <Setter Property="Width" Value="196" />
-            <Setter Property="Padding" Value="8" />
-            <Setter Property="Margin" Value="0,0,12,12" />
-            <Setter Property="CornerRadius" Value="14" />
-            <Setter Property="Cursor" Value="Hand" />
-            <Style.Triggers>
-                <Trigger Property="IsMouseOver" Value="True">
-                    <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
-                </Trigger>
-            </Style.Triggers>
         </Style>
         <!-- 空态卡片 -->
         <Style x:Key="EmptyStateCard" TargetType="Border">
@@ -64,36 +51,6 @@
             <Setter Property="CornerRadius" Value="11" />
             <Setter Property="VerticalAlignment" Value="Center" />
         </Style>
-
-        <!-- 多开方案行：每行是一张轻量小卡片，由代码动态生成（见 GamesView.xaml.cs） -->
-        <Style x:Key="MultiRowCard" TargetType="Border">
-            <Setter Property="Background" Value="{DynamicResource SurfaceAltBrush}" />
-            <Setter Property="BorderBrush" Value="{DynamicResource LineBrush}" />
-            <Setter Property="BorderThickness" Value="1" />
-            <Setter Property="CornerRadius" Value="12" />
-            <Setter Property="Padding" Value="10,8" />
-            <Setter Property="Margin" Value="0,0,0,8" />
-            <Setter Property="SnapsToDevicePixels" Value="True" />
-        </Style>
-        <Style x:Key="MultiRowIndex" TargetType="Border">
-            <Setter Property="Width" Value="24" />
-            <Setter Property="Height" Value="24" />
-            <Setter Property="CornerRadius" Value="12" />
-            <Setter Property="Background" Value="{DynamicResource AccentSoftBrush}" />
-            <Setter Property="VerticalAlignment" Value="Center" />
-        </Style>
-        <Style x:Key="MultiRowIndexText" TargetType="TextBlock">
-            <Setter Property="FontSize" Value="11" />
-            <Setter Property="FontWeight" Value="Bold" />
-            <Setter Property="Foreground" Value="{DynamicResource AccentTextBrush}" />
-            <Setter Property="HorizontalAlignment" Value="Center" />
-            <Setter Property="VerticalAlignment" Value="Center" />
-        </Style>
-        <Style x:Key="MultiRowLabel" TargetType="TextBlock">
-            <Setter Property="FontSize" Value="11.5" />
-            <Setter Property="Foreground" Value="{DynamicResource MutedBrush}" />
-            <Setter Property="VerticalAlignment" Value="Center" />
-        </Style>
     </UserControl.Resources>
 
     <Grid Margin="28,24,28,24">
@@ -104,7 +61,7 @@
 
         <StackPanel x:Name="HeaderPanel">
             <TextBlock x:Name="TitleText" Text="游戏" Style="{StaticResource H1Text}" />
-            <TextBlock x:Name="SubText" Text="单人存档、联机与多开。" Style="{StaticResource BodyText}" Margin="0,6,0,0" />
+            <TextBlock x:Name="SubText" Text="单人存档、联机与服务器列表。" Style="{StaticResource BodyText}" Margin="0,6,0,0" />
         </StackPanel>
 
         <!-- 单人存档 -->
@@ -502,28 +459,35 @@
                                         <TextBlock Text="本机房间" />
                                     </Border>
                                 </Grid>
-                                <TextBlock Text="房主在游戏里对局域网开放世界后生成房间码；朋友粘贴地址或从局域网列表点进来即可。"
+                                <TextBlock Text="房主在游戏里对局域网开放世界后生成房间码；局域网朋友粘贴地址或从列表点进来，跨网络时用陶瓦房间码。"
                                            Style="{StaticResource MutedText}" Margin="0,8,0,0" TextWrapping="Wrap" />
                                 <Border Style="{StaticResource CardTight}" Margin="0,14,0,0" Background="{DynamicResource AccentSoftBrush}">
                                     <StackPanel>
                                         <TextBlock Text="房间码" Style="{StaticResource CaptionText}" />
-                                        <TextBlock x:Name="RoomCode" Text="——————" FontSize="28" FontFamily="Consolas" FontWeight="Bold"
-                                                   Foreground="{DynamicResource AccentTextBrush}" TextWrapping="Wrap" />
-                                        <TextBlock x:Name="RoomAddress" Text="点击下方按钮生成" Style="{StaticResource CaptionText}" />
+                                        <!-- 陶瓦房间码为 21 个字符（U/XXXX-XXXX-XXXX-XXXX），字号比原 28 略小并允许换行，避免窄窗口溢出卡片 -->
+                                        <TextBlock x:Name="RoomCode" Text="——————" FontSize="24" FontFamily="Consolas" FontWeight="Bold"
+                                                   Foreground="{DynamicResource AccentTextBrush}" TextWrapping="Wrap"
+                                                   ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}" />
+                                        <TextBlock x:Name="RoomAddress" Text="点击下方按钮生成" Style="{StaticResource CaptionText}"
+                                                   TextWrapping="Wrap" />
                                     </StackPanel>
                                 </Border>
                                 <StackPanel Orientation="Horizontal" Margin="0,12,0,0">
-                                    <Button Content="生成房间码" Style="{StaticResource PrimaryButton}" Click="CreateRoom_Click" />
-                                    <Button Content="复制邀请" Style="{StaticResource SecondaryButton}" Margin="8,0,0,0"
-                                            Click="CopyRoom_Click" ToolTip="复制房间地址，直接粘贴给朋友。" />
+                                    <Button x:Name="CreateRoomButton" Content="生成房间码" Style="{StaticResource PrimaryButton}"
+                                            Click="CreateRoom_Click" ToolTip="默认自动启动隧道：普通方式生成 6 位本地房间码；陶瓦方式自动启动陶瓦并按目标码开房，开房完成（host-ok）后才显示房间码。" />
+                                    <Button x:Name="CopyInviteButton" Content="复制邀请" Style="{StaticResource SecondaryButton}" Margin="8,0,0,0"
+                                            Click="CopyRoom_Click" ToolTip="复制邀请；陶瓦模式必须等真实房间码开好后才复制（会自动开房并等待约 12 秒），未就绪时不复制生成码。" />
+                                    <Button x:Name="CloseRoomButton" Content="关闭房间" Style="{StaticResource SecondaryButton}" Margin="8,0,0,0"
+                                            Click="CloseRoom_Click" ToolTip="陶瓦模式调用 /state/ide 回到待机；其它方式停止隧道。房间码与地址会一起清空。" />
                                 </StackPanel>
-                                <TextBlock Text="加入朋友的房间" Style="{StaticResource CaptionText}" Margin="0,16,0,0" />
+                                <TextBlock Text="加入朋友的房间（陶瓦模式可直接粘贴房间码）" Style="{StaticResource CaptionText}" Margin="0,16,0,0" />
                                 <Grid Margin="0,6,0,0">
                                     <Grid.ColumnDefinitions>
                                         <ColumnDefinition Width="*" />
                                         <ColumnDefinition Width="Auto" />
                                     </Grid.ColumnDefinitions>
-                                    <TextBox x:Name="JoinAddress" Style="{StaticResource GlassTextBox}" Text="127.0.0.1:25565" />
+                                    <TextBox x:Name="JoinAddress" Style="{StaticResource GlassTextBox}" Text="127.0.0.1:25565"
+                                             ToolTip="填本机 / 公网地址；陶瓦模式下也可粘贴 U/XXXX-XXXX-XXXX-XXXX 房间码，由陶瓦加入房间。" />
                                     <Button Grid.Column="1" Content="加入" Style="{StaticResource PrimaryButton}" Margin="8,0,0,0"
                                             Click="JoinRoom_Click" />
                                 </Grid>
@@ -578,7 +542,7 @@
                                             ToolTip="把「联机方式」切到陶瓦，并确保参数模板带 {code} 占位符。" />
                                     <Button Content="复制房间信息" Style="{StaticResource GhostButton}" Margin="8,0,0,0"
                                             Click="CopyRoomInfo_Click"
-                                            ToolTip="复制房间码、本机地址、端口和当前版本的版本 / 加载器，方便发给别的启动器的朋友。" />
+                                            ToolTip="复制房间码、本机地址、端口和当前版本的版本 / 加载器；陶瓦模式同样等真实房间码开好后再复制，非陶瓦模式自动启动隧道。" />
                                 </StackPanel>
                                 <TextBlock x:Name="InteropStatus" Style="{StaticResource CaptionText}" Margin="0,8,0,0"
                                            TextWrapping="Wrap"
@@ -636,7 +600,7 @@
                                         </Border>
                                         <TextBlock Text="一人开房" FontSize="13" FontWeight="SemiBold"
                                                    Foreground="{DynamicResource TextBrush}" Margin="0,8,0,0" />
-                                        <TextBlock Text="房主进入游戏，在世界设置里对局域网开放；启动器会生成房间码和加入地址。"
+                                        <TextBlock Text="房主进入游戏，在世界设置里对局域网开放；点「生成房间码」会自动启动隧道，陶瓦模式开好房后才显示房间码。"
                                                    Style="{StaticResource CaptionText}" Margin="0,3,0,0" TextWrapping="Wrap" />
                                     </StackPanel>
                                 </Border>
@@ -649,7 +613,7 @@
                                         </Border>
                                         <TextBlock Text="发出房间码" FontSize="13" FontWeight="SemiBold"
                                                    Foreground="{DynamicResource TextBrush}" Margin="0,8,0,0" />
-                                        <TextBlock Text="点「复制邀请」把房间地址发给朋友；跨网络时再一起用同一款联机组件。"
+                                        <TextBlock Text="点「复制邀请」把房间码 / 地址发给朋友；陶瓦模式会自动等真实房间码开好后再复制。"
                                                    Style="{StaticResource CaptionText}" Margin="0,3,0,0" TextWrapping="Wrap" />
                                     </StackPanel>
                                 </Border>
@@ -662,7 +626,7 @@
                                         </Border>
                                         <TextBlock Text="朋友粘贴加入" FontSize="13" FontWeight="SemiBold"
                                                    Foreground="{DynamicResource TextBrush}" Margin="0,8,0,0" />
-                                        <TextBlock Text="朋友选好与房主相同的版本，粘贴房间地址后点「加入」直接进入。"
+                                        <TextBlock Text="朋友选好与房主相同的版本，粘贴地址后点「加入」；陶瓦模式填同一房间码即可。"
                                                    Style="{StaticResource CaptionText}" Margin="0,3,0,0" TextWrapping="Wrap" />
                                     </StackPanel>
                                 </Border>
@@ -789,7 +753,7 @@
                                     </Border>
                                     <StackPanel Grid.Column="1" Margin="10,1,0,0">
                                         <TextBlock Text="一人开房" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource TextBrush}" />
-                                        <TextBlock Text="房主进入世界并对局域网开放，启动器生成房间码。"
+                                        <TextBlock Text="房主进入世界并对局域网开放；点「生成房间码」自动启动隧道，陶瓦模式开好房后才显示房间码。"
                                                    Style="{StaticResource CaptionText}" Margin="0,3,0,0" TextWrapping="Wrap" />
                                     </StackPanel>
                                 </Grid>
@@ -979,232 +943,6 @@
         <!-- 服务器列表（复用 ServersView） -->
         <ContentControl x:Name="ServerHost" Grid.Row="1" Margin="0,10,0,0" Visibility="Collapsed"
                         HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch" />
-
-        <!-- 游戏截图 -->
-        <Grid x:Name="ScreenshotsSection" Grid.Row="1" Margin="0,18,0,0" Visibility="Collapsed">
-            <Grid.RowDefinitions>
-                <RowDefinition Height="Auto" />
-                <RowDefinition Height="*" />
-            </Grid.RowDefinitions>
-
-            <Border Style="{StaticResource Card}" Padding="18">
-                <StackPanel>
-                    <Grid>
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="Auto" />
-                            <ColumnDefinition Width="*" />
-                            <ColumnDefinition Width="Auto" />
-                        </Grid.ColumnDefinitions>
-                        <Border Style="{StaticResource SectionIconTile}" Background="{DynamicResource BlueSoftBrush}">
-                            <TextBlock Text="▧" FontSize="15" FontWeight="Bold" Foreground="{DynamicResource BlueBrush}"
-                                       HorizontalAlignment="Center" VerticalAlignment="Center" />
-                        </Border>
-                        <StackPanel Grid.Column="1" Margin="10,0,12,0" VerticalAlignment="Center">
-                            <StackPanel Orientation="Horizontal">
-                                <TextBlock Text="游戏截图" Style="{StaticResource H2Text}" VerticalAlignment="Center" />
-                                <Border x:Name="ScreenshotsSummaryBadge" Style="{StaticResource Badge}" Margin="8,0,0,0">
-                                    <TextBlock x:Name="ScreenshotsSummary" />
-                                </Border>
-                            </StackPanel>
-                            <TextBlock Text="汇总所有版本与游戏根目录 screenshots 文件夹里的截图，点击缩略图放大查看。"
-                                       Style="{StaticResource MutedText}" Margin="0,4,0,0" TextWrapping="Wrap" />
-                        </StackPanel>
-                        <StackPanel Grid.Column="2" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
-                            <Button Content="刷新" Style="{StaticResource GhostButton}" Height="30" Padding="10,0"
-                                    Click="RefreshScreenshots_Click" ToolTip="重新扫描所有版本与游戏根目录的截图" />
-                            <Button Content="打开截图目录" Style="{StaticResource GhostButton}" Height="30" Padding="10,0" Margin="6,0,0,0"
-                                    Click="OpenScreenshotsFolder_Click"
-                                    ToolTip="打开当前版本（没有版本时为游戏根目录）的 screenshots 文件夹" />
-                        </StackPanel>
-                    </Grid>
-                    <TextBlock x:Name="ScreenshotsStatus" Style="{StaticResource CaptionText}"
-                               Margin="0,8,0,0" TextWrapping="Wrap" />
-                </StackPanel>
-            </Border>
-
-            <ScrollViewer Grid.Row="1" Margin="0,12,0,0" VerticalScrollBarVisibility="Auto"
-                          HorizontalScrollBarVisibility="Disabled">
-                <ItemsControl x:Name="ScreenshotsList">
-                    <ItemsControl.ItemsPanel>
-                        <ItemsPanelTemplate>
-                            <WrapPanel />
-                        </ItemsPanelTemplate>
-                    </ItemsControl.ItemsPanel>
-                    <ItemsControl.ItemTemplate>
-                        <DataTemplate>
-                            <Border Style="{StaticResource ScreenshotCard}" Tag="{Binding}"
-                                    MouseLeftButtonUp="Screenshot_Click" ToolTip="{Binding FullPath}">
-                                <StackPanel>
-                                    <!-- 固定尺寸 + 圆角裁剪：缩略图统一比例，失败时显示占位图形 -->
-                                    <Grid Width="180" Height="104">
-                                        <Grid.Clip>
-                                            <RectangleGeometry Rect="0,0,180,104" RadiusX="10" RadiusY="10" />
-                                        </Grid.Clip>
-                                        <Border Background="{DynamicResource SurfaceAltBrush}" />
-                                        <Path Data="M 4,20 L 13,8 L 21,15 L 26,11 L 36,20 Z" Stretch="Uniform"
-                                              Width="36" Height="24" HorizontalAlignment="Center" VerticalAlignment="Center"
-                                              Fill="{DynamicResource FaintBrush}" Opacity="0.65" />
-                                        <Image Source="{Binding Thumbnail}" Stretch="UniformToFill" />
-                                    </Grid>
-                                    <TextBlock Text="{Binding FileName}" FontSize="12" FontWeight="SemiBold"
-                                               Foreground="{DynamicResource TextBrush}" TextTrimming="CharacterEllipsis"
-                                               Margin="2,8,2,0" />
-                                    <TextBlock Text="{Binding InstanceLabel}" Style="{StaticResource CaptionText}"
-                                               TextTrimming="CharacterEllipsis" Margin="2,3,2,0" />
-                                    <StackPanel Orientation="Horizontal" Margin="2,3,2,0">
-                                        <TextBlock Text="{Binding TimeText}" Style="{StaticResource CaptionText}" />
-                                        <TextBlock Text="{Binding SizeText}" Style="{StaticResource CaptionText}"
-                                                   Margin="8,0,0,0" />
-                                    </StackPanel>
-                                </StackPanel>
-                            </Border>
-                        </DataTemplate>
-                    </ItemsControl.ItemTemplate>
-                </ItemsControl>
-            </ScrollViewer>
-
-            <!-- 空态：与截图网格同区域，不占额外行 -->
-            <Border x:Name="ScreenshotsEmptyCard" Grid.Row="1" Style="{StaticResource EmptyStateCard}"
-                    Padding="30,26" HorizontalAlignment="Center" VerticalAlignment="Center" MaxWidth="460">
-                <StackPanel>
-                    <Border Style="{StaticResource EmptyStateIconTile}" HorizontalAlignment="Center">
-                        <TextBlock Text="▧" Style="{StaticResource EmptyStateIconGlyph}" />
-                    </Border>
-                    <TextBlock Text="还没有游戏截图" Style="{StaticResource H2Text}" HorizontalAlignment="Center"
-                               Margin="0,12,0,0" />
-                    <TextBlock x:Name="ScreenshotsEmpty" Style="{StaticResource MutedText}"
-                               Text="还没有游戏截图。在游戏里按 F2 截图后会出现在这里。"
-                               HorizontalAlignment="Center" Margin="0,6,0,0" TextAlignment="Center"
-                               TextWrapping="Wrap" MaxWidth="360" />
-                    <Button Content="打开截图目录" Style="{StaticResource SecondaryButton}" Height="32" Padding="14,0"
-                            HorizontalAlignment="Center" Margin="0,14,0,0" Click="OpenScreenshotsFolder_Click" />
-                </StackPanel>
-            </Border>
-
-            <!-- 大图预览：半透明遮罩 + 卡片，支持上一张 / 下一张 / 定位 / 删除 / 关闭 -->
-            <Grid x:Name="ScreenshotPreview" Grid.RowSpan="2" Visibility="Collapsed" Focusable="True"
-                  PreviewKeyDown="ScreenshotPreview_PreviewKeyDown">
-                <Border Background="{DynamicResource WindowBgBrush}" Opacity="0.86"
-                        MouseLeftButtonDown="CloseScreenshotPreviewScrim_Click" />
-                <Border Style="{StaticResource Card}" Padding="16" Margin="28"
-                        HorizontalAlignment="Center" VerticalAlignment="Center" MaxWidth="1000">
-                    <Grid>
-                        <Grid.RowDefinitions>
-                            <RowDefinition Height="Auto" />
-                            <RowDefinition Height="*" />
-                            <RowDefinition Height="Auto" />
-                            <RowDefinition Height="Auto" />
-                        </Grid.RowDefinitions>
-
-                        <Grid>
-                            <TextBlock x:Name="ScreenshotPreviewName" FontSize="14" FontWeight="SemiBold"
-                                       Foreground="{DynamicResource TextBrush}" TextTrimming="CharacterEllipsis"
-                                       MaxWidth="560" VerticalAlignment="Center" />
-                            <TextBlock x:Name="ScreenshotPreviewCounter" Style="{StaticResource CaptionText}"
-                                       HorizontalAlignment="Right" VerticalAlignment="Center" />
-                        </Grid>
-
-                        <Border Grid.Row="1" Margin="0,12,0,0" CornerRadius="12"
-                                Background="{DynamicResource SurfaceAltBrush}" MinWidth="420" MinHeight="240">
-                            <Image x:Name="ScreenshotPreviewImage" Stretch="Uniform" MaxHeight="430" />
-                        </Border>
-
-                        <TextBlock x:Name="ScreenshotPreviewMeta" Grid.Row="2" Style="{StaticResource CaptionText}"
-                                   Margin="0,10,0,0" TextWrapping="Wrap" />
-
-                        <StackPanel Grid.Row="3" Orientation="Horizontal" Margin="0,12,0,0">
-                            <Button x:Name="ScreenshotPrevButton" Content="上一张" Style="{StaticResource SecondaryButton}"
-                                    Click="PreviousScreenshot_Click" />
-                            <Button x:Name="ScreenshotNextButton" Content="下一张" Style="{StaticResource SecondaryButton}"
-                                    Margin="8,0,0,0" Click="NextScreenshot_Click" />
-                            <Button Content="在资源管理器中显示" Style="{StaticResource GhostButton}" Margin="8,0,0,0"
-                                    Click="RevealScreenshot_Click" />
-                            <Button Content="删除" Style="{StaticResource GhostButton}" Margin="8,0,0,0"
-                                    Foreground="{DynamicResource RedBrush}" Click="DeleteScreenshot_Click" />
-                            <Button Content="关闭" Style="{StaticResource PrimaryButton}" Margin="8,0,0,0"
-                                    Click="CloseScreenshotPreview_Click" />
-                        </StackPanel>
-                    </Grid>
-                </Border>
-            </Grid>
-        </Grid>
-
-        <!-- 多开：每行选择「账户 + 版本」，可同一版本多账户，也可不同版本不同账户 -->
-        <Grid x:Name="MultiSection" Grid.Row="1" Margin="0,18,0,0" Visibility="Collapsed">
-            <Grid.RowDefinitions>
-                <RowDefinition Height="*" />
-                <RowDefinition Height="Auto" />
-            </Grid.RowDefinitions>
-
-            <Border Style="{StaticResource Card}" Padding="16">
-                <Grid>
-                    <Grid.RowDefinitions>
-                        <RowDefinition Height="Auto" />
-                        <RowDefinition Height="*" />
-                    </Grid.RowDefinitions>
-                    <Grid>
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="Auto" />
-                            <ColumnDefinition Width="*" />
-                            <ColumnDefinition Width="Auto" />
-                        </Grid.ColumnDefinitions>
-                        <Border Style="{StaticResource SectionIconTile}" Background="{DynamicResource PurpleSoftBrush}">
-                            <TextBlock Text="多" FontSize="14" FontWeight="Bold" Foreground="{DynamicResource PurpleBrush}"
-                                       HorizontalAlignment="Center" VerticalAlignment="Center" />
-                        </Border>
-                        <StackPanel Grid.Column="1" Margin="10,0,12,0">
-                            <StackPanel Orientation="Horizontal">
-                                <TextBlock Text="多开方案" Style="{StaticResource H2Text}" VerticalAlignment="Center" />
-                                <Border Style="{StaticResource Badge}" Margin="8,0,0,0">
-                                    <TextBlock Text="按行依次启动" />
-                                </Border>
-                            </StackPanel>
-                            <TextBlock Text="每一行选择一个账户和一个版本：可以让这个账户启动这个版本、另一个账户启动另一个版本，也可以多个账户启动同一个版本。"
-                                       Style="{StaticResource MutedText}" Margin="0,4,0,0" TextWrapping="Wrap" />
-                        </StackPanel>
-                        <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
-                            <Button Content="添加一行" Style="{StaticResource SecondaryButton}" Height="30" Padding="12,0"
-                                    Click="MultiAddRow_Click" />
-                            <Button Content="打开版本页" Style="{StaticResource GhostButton}" Height="30" Padding="10,0"
-                                    Margin="8,0,0,0" Click="OpenInstances_Click" />
-                            <Button Content="打开账户页" Style="{StaticResource GhostButton}" Height="30" Padding="10,0"
-                                    Margin="4,0,0,0" Click="OpenAccounts_Click" />
-                        </StackPanel>
-                    </Grid>
-                    <ScrollViewer Grid.Row="1" Margin="0,14,0,0" VerticalScrollBarVisibility="Auto"
-                                  HorizontalScrollBarVisibility="Disabled" MaxHeight="420">
-                        <StackPanel x:Name="MultiRowsPanel" />
-                    </ScrollViewer>
-                </Grid>
-            </Border>
-
-            <Border Grid.Row="1" Style="{StaticResource Card}" Padding="16" Margin="0,12,0,0">
-                <Grid>
-                    <Grid.RowDefinitions>
-                        <RowDefinition Height="Auto" />
-                        <RowDefinition Height="Auto" />
-                    </Grid.RowDefinitions>
-                    <Grid>
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*" />
-                            <ColumnDefinition Width="Auto" />
-                        </Grid.ColumnDefinitions>
-                        <StackPanel>
-                            <TextBlock Text="启动摘要" Style="{StaticResource EyebrowText}" Margin="0,0,0,5" />
-                            <TextBlock x:Name="MultiSummary" Style="{StaticResource BodyText}" TextWrapping="Wrap" />
-                            <TextBlock x:Name="MultiWarnings" Style="{StaticResource MutedText}"
-                                       Foreground="{DynamicResource RedBrush}" Margin="0,3,0,0" TextWrapping="Wrap" />
-                        </StackPanel>
-                        <Button Grid.Column="1" Content="开始多开" Style="{StaticResource PrimaryButton}"
-                                Height="38" Padding="20,0" VerticalAlignment="Center"
-                                Click="MultiLaunch_Click"
-                                ToolTip="按列表逐行启动；同一版本多行会为每个账户各启动一个独立进程" />
-                    </Grid>
-                    <TextBlock x:Name="MultiStatus" Grid.Row="1" Style="{StaticResource CaptionText}"
-                               Margin="0,8,0,0" TextWrapping="Wrap" />
-                </Grid>
-            </Border>
-        </Grid>
 
     </Grid>
 </UserControl>

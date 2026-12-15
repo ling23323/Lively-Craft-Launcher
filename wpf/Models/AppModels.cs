@@ -41,9 +41,9 @@ public sealed class Settings
     public string BackgroundColor { get; set; } = "";
 
     // ---------- 外观（风格 / 预设 / 面板 / 背景效果） ----------
-    /// <summary>界面风格：glass（液态玻璃）/ flat（扁平，不透明卡片）。</summary>
-    public string UiStyle { get; set; } = "flat";
-    /// <summary>外观预设：none（自定义）/ field（原野）/ dusk（暮色）/ night（夜幕）。</summary>
+    /// <summary>界面风格：glass（液态玻璃，默认，与默认预设一致）/ flat（扁平，不透明卡片）。</summary>
+    public string UiStyle { get; set; } = "glass";
+    /// <summary>外观预设：fresh（默认）/ field（原野）/ dusk（暮色）/ night（夜幕）/ none（自定义）。</summary>
     public string AppearancePreset { get; set; } = "fresh";
     /// <summary>面板色调：空串表示跟随预设 / 主题，可选 field（青绿）/ dusk（暖杏）/ night（靛蓝）。</summary>
     public string PanelColor { get; set; } = "";
@@ -155,7 +155,7 @@ public sealed class Settings
 
     // ---------- 侧栏 / 游戏页入口 ----------
     /// <summary>
-    /// 「游戏」分组里单人存档 / 服务器列表 / 联机 / 多开的页面入口开关。
+    /// 「游戏」分组里单人存档 / 服务器列表 / 联机的页面入口开关。
     /// 字段名沿用旧名（ShowHome*），实际控制的是游戏页入口，不再代表主页模块；
     /// 主页内容由下方 HomeShow* 字段单独控制。
     /// </summary>

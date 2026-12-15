@@ -880,16 +880,16 @@
                                 <StackPanel>
                                     <TextBlock Text="外观预设" Style="{StaticResource CardTitle}" />
                                     <TextBlock Style="{StaticResource CardDesc}"
-                                               Text="一键更换整套配色：内置预设会一起切换主题、强调色与面板色调；也可以把当前外观存成自定义预设。" />
-                                    <TextBlock Style="{StaticResource RowHint}"
-                                               Text="默认是浅色 + 粉色，贴合启动器图标；原野偏清透青绿，暮色偏暖橙，夜幕是深色蓝调。手动改主题 / 强调色 / 面板色后会回到「自定义」。" />
+                                               Text="一键更换整套配色：内置预设会一起切换主题、强调色与面板色调，并统一使用玻璃风格；也可以把当前外观存成自定义预设。" />
+                                    <TextBlock Style="{StaticResource RowHint}" TextWrapping="Wrap" MaxWidth="1000"
+                                               Text="默认外观是浅色 + 粉色 + 玻璃面板，贴合启动器图标；原野偏清透青绿，暮色偏暖橙，夜幕是深色蓝调。手动改主题 / 强调色 / 面板色会回到「自定义」；手动选「简约」风格也会把当前外观改为「自定义」，避免内置预设与简约风格混用。" />
                                 </StackPanel>
                             </StackPanel>
 
                             <WrapPanel Margin="0,12,0,0">
 
                                 <RadioButton Style="{StaticResource PresetCard}" GroupName="AppearancePreset"
-                                             Content="默认" ToolTip="浅色主题 + 粉色强调 + 清透粉白面板（跟随启动器图标）"
+                                             Content="默认" ToolTip="浅色主题 + 粉色强调 + 清透粉白面板 + 玻璃风格（跟随启动器图标）"
                                              IsChecked="{Binding PresetFresh, Mode=TwoWay}" Margin="0,0,10,10">
                                     <RadioButton.Tag>
                                         <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
@@ -900,7 +900,7 @@
                                     </RadioButton.Tag>
                                 </RadioButton>
                                 <RadioButton Style="{StaticResource PresetCard}" GroupName="AppearancePreset"
-                                             Content="原野" ToolTip="浅色主题 + 绿色强调 + 青绿面板"
+                                             Content="原野" ToolTip="浅色主题 + 绿色强调 + 青绿面板 + 玻璃风格"
                                              IsChecked="{Binding PresetField, Mode=TwoWay}" Margin="0,0,10,10">
                                     <RadioButton.Tag>
                                         <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
@@ -911,7 +911,7 @@
                                     </RadioButton.Tag>
                                 </RadioButton>
                                 <RadioButton Style="{StaticResource PresetCard}" GroupName="AppearancePreset"
-                                             Content="暮色" ToolTip="浅色主题 + 橙色强调 + 暖杏面板"
+                                             Content="暮色" ToolTip="浅色主题 + 橙色强调 + 暖杏面板 + 玻璃风格"
                                              IsChecked="{Binding PresetDusk, Mode=TwoWay}" Margin="0,0,10,10">
                                     <RadioButton.Tag>
                                         <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
@@ -922,7 +922,7 @@
                                     </RadioButton.Tag>
                                 </RadioButton>
                                 <RadioButton Style="{StaticResource PresetCard}" GroupName="AppearancePreset"
-                                             Content="夜幕" ToolTip="深色主题 + 蓝色强调 + 靛蓝面板"
+                                             Content="夜幕" ToolTip="深色主题 + 蓝色强调 + 靛蓝面板 + 玻璃风格"
                                              IsChecked="{Binding PresetNight, Mode=TwoWay}" Margin="0,0,10,10">
                                     <RadioButton.Tag>
                                         <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
@@ -1157,7 +1157,7 @@
                                 <StackPanel>
                                     <TextBlock Text="风格与主题" Style="{StaticResource CardTitle}" />
                                     <TextBlock Style="{StaticResource CardDesc}"
-                                               Text="两种界面风格与浅色 / 深色主题；选中后立即应用到整个启动器。" />
+                                               Text="两种界面风格与浅色 / 深色主题；内置预设固定搭配玻璃风格，选简约会把当前外观改为自定义；选中后立即应用到整个启动器。" />
                                 </StackPanel>
                             </StackPanel>
 
@@ -1214,6 +1214,8 @@
                             </Grid>
                             <TextBlock Style="{StaticResource RowHint}" Margin="0,10,0,0"
                                        Text="{Binding UiStyleLabel, StringFormat=当前风格：{0}}" />
+                            <TextBlock Style="{StaticResource RowHint}" Margin="0,6,0,0" TextWrapping="Wrap"
+                                       Text="选择内置预设（默认 / 原野 / 暮色 / 夜幕）会自动切回玻璃风格；手动选择简约会把当前外观改为「自定义」，切回玻璃后仍保留你的自定义设置。" />
 
                             <TextBlock Text="主题与强调色" Style="{StaticResource CardSubTitle}" />
                             <Border Style="{StaticResource SegmentGroup}" HorizontalAlignment="Left" Margin="0,10,0,0">
@@ -1246,35 +1248,6 @@
                                           SelectedItem="{Binding AccentColor, Mode=TwoWay}" />
                             </Grid>
 
-                            <!-- 强调色色块：点一下立即切换（和上面的下拉框是同一个设置） -->
-                            <StackPanel Orientation="Horizontal" Margin="0,10,0,0" VerticalAlignment="Center">
-                                <TextBlock Text="快速选色" Style="{StaticResource CaptionText}" VerticalAlignment="Center"
-                                           Margin="0,0,10,0" />
-                                <Button Tag="pink" Click="AccentSwatch_Click" Style="{StaticResource GhostButton}"
-                                        Width="30" Height="30" Padding="4" ToolTip="粉色">
-                                    <Ellipse Width="18" Height="18" Fill="#EF5F86" />
-                                </Button>
-                                <Button Tag="blue" Click="AccentSwatch_Click" Style="{StaticResource GhostButton}"
-                                        Width="30" Height="30" Padding="4" Margin="4,0,0,0" ToolTip="蓝色">
-                                    <Ellipse Width="18" Height="18" Fill="#5B8DF6" />
-                                </Button>
-                                <Button Tag="green" Click="AccentSwatch_Click" Style="{StaticResource GhostButton}"
-                                        Width="30" Height="30" Padding="4" Margin="4,0,0,0" ToolTip="绿色">
-                                    <Ellipse Width="18" Height="18" Fill="#2F9E7A" />
-                                </Button>
-                                <Button Tag="purple" Click="AccentSwatch_Click" Style="{StaticResource GhostButton}"
-                                        Width="30" Height="30" Padding="4" Margin="4,0,0,0" ToolTip="紫色">
-                                    <Ellipse Width="18" Height="18" Fill="#9A7BF0" />
-                                </Button>
-                                <Button Tag="orange" Click="AccentSwatch_Click" Style="{StaticResource GhostButton}"
-                                        Width="30" Height="30" Padding="4" Margin="4,0,0,0" ToolTip="橙色">
-                                    <Ellipse Width="18" Height="18" Fill="#F08A3C" />
-                                </Button>
-                                <Button Tag="red" Click="AccentSwatch_Click" Style="{StaticResource GhostButton}"
-                                        Width="30" Height="30" Padding="4" Margin="4,0,0,0" ToolTip="红色">
-                                    <Ellipse Width="18" Height="18" Fill="#DC4F63" />
-                                </Button>
-                            </StackPanel>
                         </StackPanel>
                     </Border>
 
@@ -1293,7 +1266,7 @@
                                     <StackPanel>
                                         <TextBlock Text="主页与动效" Style="{StaticResource CardTitle}" />
                                         <TextBlock Style="{StaticResource CardDesc}"
-                                                   Text="主页问候语、模块与最近内容条数、侧栏导航和界面动画；导航入口隐藏后需重启启动器生效。" />
+                                                   Text="主页问候语、模块与最近内容条数、侧栏导航和界面动画；导航入口隐藏后立即生效。" />
                                     </StackPanel>
                                 </StackPanel>
                                 <Button x:Name="AppearanceAdvancedToggle" Grid.Column="1" Content="展开"
@@ -1434,7 +1407,7 @@
 
                                 <TextBlock Text="侧栏导航" Style="{StaticResource CardSubTitle}" />
                                 <TextBlock Style="{StaticResource RowHint}"
-                                           Text="不需要的功能可以隐藏侧栏导航入口，让界面更清爽；「主页」与「设置」始终保留。隐藏后需重启启动器生效；游戏页入口（单人存档 / 服务器列表 / 联机）在下方「侧栏 / 游戏页入口」单独控制。" />
+                                           Text="不需要的功能可以隐藏侧栏导航入口，让界面更清爽；「主页」与「设置」始终保留，开关改动立即生效，无需重启。游戏页入口（单人存档 / 服务器列表 / 联机）在下方「侧栏 / 游戏页入口」单独控制。" />
 
                                 <Grid Margin="0,12,0,0">
                                     <Grid.ColumnDefinitions>
@@ -1443,7 +1416,7 @@
                                     </Grid.ColumnDefinitions>
                                     <StackPanel>
                                         <TextBlock Text="隐藏「游戏」入口" Style="{StaticResource BodyText}" Foreground="{DynamicResource TextBrush}" />
-                                        <TextBlock Text="侧栏导航不再显示游戏页（含单机存档 / 服务器列表）" Style="{StaticResource RowHint}" />
+                                        <TextBlock Text="侧栏导航不再显示「游戏」入口；游戏页子入口（单人存档 / 服务器列表 / 联机）仍由下方开关控制" Style="{StaticResource RowHint}" />
                                     </StackPanel>
                                     <ToggleButton Grid.Column="1" Style="{StaticResource Switch}" HorizontalAlignment="Left"
                                                   IsChecked="{Binding HideNavInstances, Mode=TwoWay}" />
@@ -1529,7 +1502,7 @@
                                     <StackPanel>
                                         <TextBlock Text="侧栏 / 游戏页入口" Style="{StaticResource CardTitle}" />
                                         <TextBlock Style="{StaticResource CardDesc}"
-                                                   Text="控制「游戏」分组里单人存档 / 服务器列表 / 联机页面入口的显示；这些不是主页模块开关，主页内容由「主页与动效」里的模块开关控制。" />
+                                                   Text="控制「游戏」分组里单人存档 / 服务器列表 / 联机页面入口的显示，开关改动立即生效；这些不是主页模块开关，主页内容由「主页与动效」里的模块开关控制。" />
                                     </StackPanel>
                                 </StackPanel>
                                 <Button x:Name="GameEntryAdvancedToggle" Grid.Column="1" Content="展开"
@@ -1540,7 +1513,7 @@
 
                             <StackPanel x:Name="GameEntryAdvancedPanel" Visibility="Collapsed">
                                 <TextBlock Style="{StaticResource RowHint}"
-                                           Text="关闭后，从主页「全部 →」或命令面板进入被关闭的页面时会改开其它可见入口；若三个入口全部关闭，进入游戏分组会自动回到主页。不会影响主页上的「最近存档 / 最近服务器」模块。" />
+                                           Text="开关改动立即生效：关闭后对应入口立即从侧栏「游戏」子菜单消失；从主页「全部 →」或命令面板进入被关闭的页面时会改开其它可见入口；若三个入口全部关闭，进入游戏分组会自动回到主页。不会影响主页上的「最近存档 / 最近服务器」模块。" />
 
                                 <Grid Margin="0,12,0,0">
                                     <Grid.ColumnDefinitions>

@@ -3133,7 +3133,7 @@ public partial class InstanceSettingsView : UserControl
         ScreenshotStatus.Text = errors.Count == 0
             ? (_screenshotAll.Count == 0
                 ? "还没有截图：进入游戏后按 F2 截图，截图会出现在这里。"
-                : "统计完成；到「游戏 → 游戏截图」页可以放大浏览与删除截图。")
+                : "统计完成；可在当前页放大浏览与删除截图。")
             : "部分截图目录读取失败：" + string.Join("；", errors);
     }
 

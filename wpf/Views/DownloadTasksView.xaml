@@ -147,7 +147,9 @@
 
             <StackPanel>
                 <StackPanel Orientation="Horizontal">
-                    <Button Content="← 返回下载" Style="{StaticResource GhostButton}" Height="30" Margin="0,0,10,0"
+                    <Button Content="← 返回上级" Style="{StaticResource GhostButton}" Height="30" Margin="0,0,10,0"
+                            AutomationProperties.Name="返回上级"
+                            ToolTip="回到打开下载任务之前的页面"
                             Click="BackToDownload_Click" />
                     <Border Width="34" Height="34" CornerRadius="10" VerticalAlignment="Center"
                             Background="{DynamicResource AccentSoftBrush}">
@@ -298,7 +300,7 @@
                 </ItemsControl>
             </ScrollViewer>
 
-            <!-- 空态：无任务时引导去下载；筛选无结果时引导查看全部 -->
+            <!-- 空态：无任务时引导返回上级；筛选无结果时引导查看全部 -->
             <Border CornerRadius="14" BorderThickness="1" BorderBrush="{DynamicResource LineBrush}"
                     VerticalAlignment="Center" HorizontalAlignment="Center" Padding="32,28"
                     Visibility="{Binding HasVisibleTasks, Converter={StaticResource NotBoolToVisibility}}">
@@ -313,8 +315,9 @@
                     <TextBlock Text="{Binding EmptyHint}" Style="{StaticResource MutedText}"
                                HorizontalAlignment="Center" Margin="0,8,0,0"
                                TextWrapping="Wrap" TextAlignment="Center" MaxWidth="380" />
-                    <Button Content="去下载" Style="{StaticResource PrimaryButton}" Height="34" Padding="18,0"
+                    <Button Content="返回上级" Style="{StaticResource PrimaryButton}" Height="34" Padding="18,0"
                             HorizontalAlignment="Center" Margin="0,16,0,0" Click="BackToDownload_Click"
+                            ToolTip="回到打开下载任务之前的页面"
                             Visibility="{Binding HasNoTasks, Converter={StaticResource BoolToVisibility}}" />
                     <Button Content="查看全部任务" Style="{StaticResource SecondaryButton}" Height="34" Padding="18,0"
                             HorizontalAlignment="Center" Margin="0,16,0,0" Click="ShowAllTasks_Click"

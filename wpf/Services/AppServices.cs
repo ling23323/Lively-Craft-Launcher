@@ -327,6 +327,12 @@ public static class AppServices
 
 public static class ThemeService
 {
+    /// <summary>默认界面风格：液态玻璃（与默认外观预设「默认」一致）。</summary>
+    public const string DefaultUiStyle = "glass";
+
+    /// <summary>默认外观预设：默认（浅色 + 粉色 + 清透粉白面板 + 玻璃风格）。</summary>
+    public const string DefaultAppearancePreset = "fresh";
+
     /// <summary>面板不透明度的默认值（与 Settings.PanelOpacity 默认值保持一致）。</summary>
     public const double DefaultPanelOpacity = 0.65;
 
@@ -438,9 +444,18 @@ public static class ThemeService
 
     private static void Apply(string theme, string? accent, Settings? settings)
     {
+        // 旧配置迁移：上一个大版本默认「内置预设 + 简约」；默认外观应是「默认预设 + 玻璃」。
+        // 启动应用主题时就地归一（并落盘），这样即使不打开设置页，首屏也已经是默认外观。
+        // 自定义外观（none）不迁移，保留用户主动选择的简约风格。
+        var migratedStyle = MigrateLegacyUiStyle(settings);
         Current = ResolveEffective(theme);
         CurrentAccent = NormalizeAccent(accent);
         CurrentStyle = NormalizeStyle(settings?.UiStyle);
+        if (migratedStyle && settings is not null && ReferenceEquals(settings, CurrentSettings))
+        {
+            AppServices.Store.Save();
+            AppServices.Log($"外观迁移：内置预设「{PresetLabelOf(settings.AppearancePreset)}」配合的旧默认简约风格已归一为玻璃风格。");
+        }
         var app = Application.Current;
         if (app is null) return;
 
@@ -593,7 +608,7 @@ public static class ThemeService
     public static string NormalizeStyle(string? style) => (style ?? "").Trim().ToLowerInvariant() switch
     {
         "flat" => "flat",
-        _ => "glass",
+        _ => DefaultUiStyle,
     };
 
     public static string NormalizePreset(string? preset) => (preset ?? "").Trim().ToLowerInvariant() switch
@@ -604,6 +619,39 @@ public static class ThemeService
         "night" => "night",
         _ => "none",
     };
+
+    /// <summary>是否为内置外观预设（默认 / 原野 / 暮色 / 夜幕）；none 表示自定义外观。</summary>
+    public static bool IsBuiltinPreset(string? preset) => NormalizePreset(preset) != "none";
+
+    /// <summary>
+    /// 风格与预设联动（正向）：内置预设只搭配玻璃风格，旧配置里的「默认 + 简约」归一为玻璃；
+    /// 自定义外观（none）保留用户选择的简约。
+    /// </summary>
+    public static string NormalizeStyleForPreset(string? preset, string? style)
+    {
+        var normalizedStyle = NormalizeStyle(style);
+        return IsBuiltinPreset(preset) && normalizedStyle == "flat" ? DefaultUiStyle : normalizedStyle;
+    }
+
+    /// <summary>
+    /// 风格与预设联动（反向）：手动选择简约风格时内置预设不再成立，归一为自定义（none）；
+    /// 选择玻璃时保持当前预设（none 仍为自定义，不会自动恢复内置预设）。
+    /// </summary>
+    public static string NormalizePresetForStyle(string? style, string? preset)
+        => NormalizeStyle(style) == "flat" && IsBuiltinPreset(preset) ? "none" : NormalizePreset(preset);
+
+    /// <summary>
+    /// 旧配置迁移：内置预设 + 简约（旧默认风格）→ 玻璃，返回是否改写了配置；
+    /// 自定义外观（none）与已经是玻璃风格的配置保持不变。启动应用主题与设置页归一化共用。
+    /// </summary>
+    public static bool MigrateLegacyUiStyle(Settings? settings)
+    {
+        if (settings is null) return false;
+        if (!IsBuiltinPreset(settings.AppearancePreset)) return false;
+        if (NormalizeStyle(settings.UiStyle) != "flat") return false;
+        settings.UiStyle = DefaultUiStyle;
+        return true;
+    }
 
     public static bool IsPanelColorKey(string? key)
     {

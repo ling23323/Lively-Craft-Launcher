@@ -130,7 +130,17 @@ public static class YggdrasilAuth
     /// 很多 authlib-injector 服务器会直接在登录响应里带 textures，能省掉一次会话服务器请求。
     /// </summary>
     private static bool TryApplyProfileTextures(JsonElement profile, Account account)
+        => TryReadProfileTextures(profile, out var skinUrl, out var capeUrl)
+           && ApplyTextureUrls(account, skinUrl, capeUrl);
+
+    /// <summary>
+    /// 纯解析：从角色对象里读取 textures 属性中的 SKIN / CAPE 远程地址（不修改账户、不联网）。
+    /// 解析失败返回 false；成功时至少一个地址非 null。登录、补取与强制刷新共用。
+    /// </summary>
+    internal static bool TryReadProfileTextures(JsonElement profile, out string? skinUrl, out string? capeUrl)
     {
+        skinUrl = null;
+        capeUrl = null;
         try
         {
             if (profile.ValueKind != JsonValueKind.Object
@@ -148,8 +158,10 @@ public static class YggdrasilAuth
                     continue;
                 }
                 if (!TryFindProperty(property, "value", out var value) || value.ValueKind != JsonValueKind.String) continue;
-                if (!TryParseTextureValue(value.GetString(), out var skinUrl, out var capeUrl)) continue;
-                return ApplyTextureUrls(account, skinUrl, capeUrl);
+                if (!TryParseTextureValue(value.GetString(), out var skin, out var cape)) continue;
+                skinUrl = skin;
+                capeUrl = cape;
+                return true;
             }
         }
         catch
@@ -160,7 +172,50 @@ public static class YggdrasilAuth
     }
 
     /// <summary>
-    /// 访问 <c>{api}/sessionserver/session/minecraft/profile/{uuid}?unsigned=false</c> 补取角色属性。
+    /// 强制刷新时写回账户：以认证服务器返回的 textures 为准，服务器未提供的项清空
+    /// （与 <see cref="ApplyTextureUrls"/> 的「只写非空字段」不同，避免旧皮肤 / 旧披风残留）。
+    /// 只由 <see cref="ForceRefreshTexturesAsync"/> 在确认解析成功后调用；失败路径不会走到这里。
+    /// </summary>
+    internal static void ApplyRefreshedTextures(Account account, string? skinUrl, string? capeUrl)
+    {
+        account.SkinPath = skinUrl;
+        account.AvatarPath = skinUrl;
+        account.CapePath = capeUrl;
+    }
+
+    /// <summary>
+    /// 请求 <c>{api}/sessionserver/session/minecraft/profile/{uuid}?unsigned=false</c>，返回响应正文或给用户看的错误原因。
+    /// 单独限 8 秒：补取 / 刷新皮肤只是锦上添花，认证服务器响应慢时不应让界面长时间等待。
+    /// </summary>
+    private static async Task<(string? Body, string? Error)> GetSessionProfileAsync(string baseUrl, string uuid, CancellationToken ct)
+    {
+        try
+        {
+            var root = baseUrl.TrimEnd('/');
+            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            timeout.CancelAfter(TimeSpan.FromSeconds(8));
+            using var res = await Http.GetAsync(
+                $"{root}/sessionserver/session/minecraft/profile/{Uri.EscapeDataString(uuid)}?unsigned=false",
+                timeout.Token).ConfigureAwait(false);
+            if (!res.IsSuccessStatusCode)
+                return (null, $"第三方会话服务器返回错误（{(int)res.StatusCode}）。");
+            var text = await res.Content.ReadAsStringAsync(timeout.Token).ConfigureAwait(false);
+            return (text, null);
+        }
+        catch (OperationCanceledException)
+        {
+            // 超时 / 用户取消：静默放弃，登录本身已经成功。
+            return (null, "请求第三方会话服务器超时或已取消。");
+        }
+        catch (Exception ex)
+        {
+            AppServices.Log("获取第三方皮肤失败：" + ex.Message);
+            return (null, "无法连接第三方会话服务器：" + ex.Message);
+        }
+    }
+
+    /// <summary>
+    /// 访问会话服务器补取角色属性。
     /// 只在登录响应里没有 textures 时调用；任何失败（网络 / HTTP 错误 / JSON 非法 / 没有 textures）都返回 false，不抛异常。
     /// </summary>
     private static async Task<bool> TryFillTexturesFromSessionServerAsync(string baseUrl, Account account, CancellationToken ct)
@@ -168,25 +223,14 @@ public static class YggdrasilAuth
         try
         {
             if (string.IsNullOrWhiteSpace(account.Uuid)) return false;
-            var root = baseUrl.TrimEnd('/');
-            // 补取皮肤只是锦上添花：单独限 8 秒，认证服务器响应慢时也不至于让登录界面长时间等待。
-            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
-            timeout.CancelAfter(TimeSpan.FromSeconds(8));
-            using var res = await Http.GetAsync(
-                $"{root}/sessionserver/session/minecraft/profile/{Uri.EscapeDataString(account.Uuid)}?unsigned=false",
-                timeout.Token).ConfigureAwait(false);
-            if (!res.IsSuccessStatusCode) return false;
-            var text = await res.Content.ReadAsStringAsync(timeout.Token).ConfigureAwait(false);
-            using var doc = JsonDocument.Parse(text);
+            var (body, _) = await GetSessionProfileAsync(baseUrl, account.Uuid, ct).ConfigureAwait(false);
+            if (body is null) return false;
+            using var doc = JsonDocument.Parse(body);
             return TryApplyProfileTextures(doc.RootElement, account);
-        }
-        catch (OperationCanceledException)
-        {
-            // 超时 / 用户取消：静默放弃，登录本身已经成功。
-            return false;
         }
         catch (Exception ex)
         {
+            // JSON 解析等异常：静默放弃，登录本身已经成功。
             AppServices.Log("获取第三方皮肤失败：" + ex.Message);
             return false;
         }
@@ -210,6 +254,60 @@ public static class YggdrasilAuth
             return false;
         }
         return await TryFillTexturesFromSessionServerAsync(baseUrl, account, ct).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// 强制向第三方会话服务器重新获取 textures（忽略账户当前是否已有皮肤 / 披风字段），
+    /// 只返回远程地址、不改动账户，供「重新获取第三方皮肤与披风」先下载缓存成功后再一次性提交，
+    /// 避免下载失败时丢掉旧皮肤。任何失败都返回 Ok=false 与给用户看的原因，不抛异常。
+    /// </summary>
+    public static async Task<YggdrasilTextureFetchResult> FetchFreshTexturesAsync(Account? account, CancellationToken ct = default)
+    {
+        if (account is null) return new YggdrasilTextureFetchResult(false, null, null, "账户不可用。");
+        if (!string.Equals(account.Type?.Trim(), "thirdparty", StringComparison.OrdinalIgnoreCase))
+            return new YggdrasilTextureFetchResult(false, null, null, "只有第三方账户可以重新获取认证服务器纹理。");
+        if (string.IsNullOrWhiteSpace(account.Uuid))
+            return new YggdrasilTextureFetchResult(false, null, null, "账户缺少角色 UUID，无法重新获取皮肤与披风。");
+        var baseUrl = account.AuthlibUrl?.Trim().TrimEnd('/');
+        if (string.IsNullOrWhiteSpace(baseUrl)
+            || !Uri.TryCreate(baseUrl, UriKind.Absolute, out var apiUri)
+            || (apiUri.Scheme != Uri.UriSchemeHttp && apiUri.Scheme != Uri.UriSchemeHttps))
+        {
+            return new YggdrasilTextureFetchResult(false, null, null, "账户缺少有效的第三方认证服务器地址。");
+        }
+
+        var (body, error) = await GetSessionProfileAsync(baseUrl, account.Uuid, ct).ConfigureAwait(false);
+        if (body is null)
+            return new YggdrasilTextureFetchResult(false, null, null, error ?? "无法连接第三方会话服务器。");
+        try
+        {
+            using var doc = JsonDocument.Parse(body);
+            if (!TryReadProfileTextures(doc.RootElement, out var skinUrl, out var capeUrl)
+                || (skinUrl is null && capeUrl is null))
+            {
+                return new YggdrasilTextureFetchResult(false, null, null, "第三方认证服务器没有返回皮肤或披风数据。");
+            }
+            return new YggdrasilTextureFetchResult(true, skinUrl, capeUrl);
+        }
+        catch (Exception ex)
+        {
+            AppServices.Log("解析第三方纹理失败：" + ex.Message);
+            return new YggdrasilTextureFetchResult(false, null, null, "第三方会话服务器返回的数据无法解析。");
+        }
+    }
+
+    /// <summary>
+    /// 强制刷新账户的第三方 textures 并写回账户字段（忽略账户已有皮肤 / 披风；服务器未提供的项清空）。
+    /// 成功返回 true；失败返回 false 且不改动账户，不抛异常。
+    /// 注意：这里只写入远程地址；下载缓存、失败保留原皮肤由 <see cref="AccountSkins.RefreshThirdPartyTexturesAsync"/> 负责。
+    /// </summary>
+    public static async Task<bool> ForceRefreshTexturesAsync(Account? account, CancellationToken ct = default)
+    {
+        if (account is null) return false;
+        var fetched = await FetchFreshTexturesAsync(account, ct).ConfigureAwait(false);
+        if (!fetched.Ok) return false;
+        ApplyRefreshedTextures(account, fetched.SkinUrl, fetched.CapeUrl);
+        return true;
     }
 
     public static async Task<Account> LoginAsync(string apiBase, string username, string password, string? serverName = null, CancellationToken ct = default)
@@ -284,3 +382,9 @@ public static class YggdrasilAuth
         return account;
     }
 }
+
+/// <summary>
+/// 强制刷新第三方 textures 的结果：<see cref="Ok"/> 为 false 时 <see cref="Error"/> 是给用户看的中文原因；
+/// <see cref="SkinUrl"/> / <see cref="CapeUrl"/> 是认证服务器返回的远程地址（服务器未提供某项时为 null）。
+/// </summary>
+public sealed record YggdrasilTextureFetchResult(bool Ok, string? SkinUrl, string? CapeUrl, string? Error = null);

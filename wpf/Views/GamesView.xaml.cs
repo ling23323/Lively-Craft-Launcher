@@ -12,7 +12,6 @@ using System.Windows.Controls;
 using System.Windows.Data;
 using System.Windows.Input;
 using System.Windows.Media;
-using System.Windows.Media.Imaging;
 using LivelyCraft.Models;
 using LivelyCraft.Services;
 using LivelyCraft.ViewModels;
@@ -22,20 +21,32 @@ namespace LivelyCraft.Views;
 public partial class GamesView : UserControl
 {
     private readonly Store _store;
+    /// <summary>当前子页：只保留 saves / join / servers；其它值（如旧的 multi / screenshots）在构造函数里回退到 saves。</summary>
     private readonly string _sub;
     private readonly ObservableCollection<SaveItem> _saves = new();
     /// <summary>存档列表的默认视图：挂一条「所属版本」分组描述，界面按版本分组显示（组标题见 GroupStyle.HeaderTemplate）。</summary>
     private readonly ICollectionView _savesView;
     private readonly ObservableCollection<BackupItem> _backups = new();
-    private readonly ObservableCollection<AccountItem> _accountItems = new();
-    private readonly ObservableCollection<ScreenshotItem> _screenshots = new();
-    /// <summary>扫描截图目录时的首个错误（单个目录失败不影响其它版本）。</summary>
-    private string? _screenshotsScanError;
-    /// <summary>大图预览当前显示的截图下标；-1 表示预览未打开。</summary>
-    private int _previewIndex = -1;
     private Action<string>? _tunnelHandler;
     private CancellationTokenSource? _terracottaWatchCts;
+    /// <summary>最近一次在界面显示、且已经由陶瓦确认（host-ok / guest-*）的房间码；用于避免重复覆盖，以及判断界面上的房间码是否仍来自陶瓦。</summary>
     private string? _lastTerracottaRoom;
+    /// <summary>最近一次读到的陶瓦状态名（waiting / host-ok / guest-ok 等）；用于判断复制邀请时房间是否已经开好。</summary>
+    private string? _lastTerracottaState;
+    /// <summary>陶瓦模式下「生成房间码」生成、但陶瓦尚未完成开房（host-ok）的目标码；开好前不显示也不允许复制，陶瓦就绪（waiting）时自动用它开房。</summary>
+    private string? _pendingTerracottaRoom;
+    /// <summary>当前「加入地址」是否由启动器自动填入；清理房间 / 自动地址失效时只恢复自动填入的值，不覆盖用户手动输入。</summary>
+    private string? _autoJoinAddress;
+    /// <summary>是否已把待开房目标码提交给陶瓦（/state/scanning 成功）；用于区分「等待陶瓦就绪」与「开房请求已提交」。</summary>
+    private bool _terracottaHostSubmitted;
+    /// <summary>最近一次成功提交开房请求的 UTC 时间；陶瓦仍停在 waiting 时用于延迟重试，避免每轮轮询都重复请求。</summary>
+    private DateTime _terracottaHostSubmittedAt;
+    /// <summary>生成 / 关闭 / 自动开房请求进行中；期间轮询暂不回写界面，避免旧状态冲掉刚生成的房间码。</summary>
+    private bool _terracottaRoomOpInFlight;
+    /// <summary>「复制邀请 / 复制房间信息」等待真实房间码或复制进行中；用于阻止重复点击并发复制。</summary>
+    private bool _roomCopyInFlight;
+    /// <summary>复制邀请 / 房间信息时等待陶瓦完成开房（host-ok）并显示房间码的最长时间。</summary>
+    private static readonly TimeSpan TerracottaRoomReadyTimeout = TimeSpan.FromSeconds(12);
     private bool _launching;
     /// <summary>当前存档大小统计任务；重新扫描 / 离开页面时取消旧任务。</summary>
     private CancellationTokenSource? _saveSizesCts;
@@ -49,6 +60,10 @@ public partial class GamesView : UserControl
     private string _saveSearchQuery = "";
     /// <summary>重命名允许的最大存档名长度（太长容易触到路径长度上限，也不便阅读）。</summary>
     internal const int MaxSaveNameLength = 80;
+    /// <summary>没有房间码时显示的占位符（与 XAML 初始文本保持一致）。</summary>
+    private const string RoomCodePlaceholder = "——————";
+    /// <summary>「加入朋友的房间」输入框的默认值；自动填入的陶瓦地址失效后恢复到这里。</summary>
+    private const string DefaultJoinAddress = "127.0.0.1:25565";
     /// <summary>是否已经显示过一次，用于区分首次加载（构造函数已扫描）与缓存页面再次显示。</summary>
     private bool _shownOnce;
 
@@ -56,37 +71,30 @@ public partial class GamesView : UserControl
     {
         InitializeComponent();
         _store = store;
-        _sub = sub;
+        // 游戏页只保留 单人存档 / 联机 / 服务器列表；旧的 multi / screenshots 等子页 key 一律回退到存档页。
+        _sub = sub is "join" or "servers" ? sub : "saves";
         LoadTunnelSettings();
 
-        SavesSection.Visibility = sub == "saves" ? Visibility.Visible : Visibility.Collapsed;
-        JoinSection.Visibility = sub == "join" ? Visibility.Visible : Visibility.Collapsed;
-        MultiSection.Visibility = sub == "multi" ? Visibility.Visible : Visibility.Collapsed;
-        ServerHost.Visibility = sub == "servers" ? Visibility.Visible : Visibility.Collapsed;
+        SavesSection.Visibility = _sub == "saves" ? Visibility.Visible : Visibility.Collapsed;
+        JoinSection.Visibility = _sub == "join" ? Visibility.Visible : Visibility.Collapsed;
+        ServerHost.Visibility = _sub == "servers" ? Visibility.Visible : Visibility.Collapsed;
         // 服务器列表复用 ServersView，它自带页头与操作按钮；隐藏本页标题，避免出现两个「服务器列表」。
-        if (sub == "servers") HeaderPanel.Visibility = Visibility.Collapsed;
-        ScreenshotsSection.Visibility = sub == "screenshots" ? Visibility.Visible : Visibility.Collapsed;
+        if (_sub == "servers") HeaderPanel.Visibility = Visibility.Collapsed;
 
-        TitleText.Text = sub switch
+        TitleText.Text = _sub switch
         {
-            "saves" => "单人存档",
             "join" => "联机",
-            "multi" => "多开",
             "servers" => "服务器列表",
-            "screenshots" => "游戏截图",
-            _ => "游戏",
+            _ => "单人存档",
         };
-        SubText.Text = sub switch
+        SubText.Text = _sub switch
         {
-            "saves" => "所有版本的存档都在这里；点「进入」会用存档所属版本启动，模组与皮肤补丁按该版本加载。",
             "join" => "创建房间、局域网直连，或用陶瓦房间码和 PCL2 / HMCL 的朋友联机。",
-            "multi" => "用多个账户同时启动游戏。",
             "servers" => "服务器列表与一键进入。",
-            "screenshots" => "所有版本的截图都在这里，点击缩略图放大查看。",
-            _ => "单人存档、联机与多开。",
+            _ => "所有版本的存档都在这里；点「进入」会用存档所属版本启动，模组与皮肤补丁按该版本加载。",
         };
 
-        if (sub == "join")
+        if (_sub == "join")
         {
             // 检测本机是否已下载陶瓦模块：已安装且程序路径为空时填入路径，并按是否就绪刷新下载按钮文案；
             // 这里只做「有没有模块」的检测，不会改动用户已选的联机方式。
@@ -108,7 +116,7 @@ public partial class GamesView : UserControl
                 TunnelStatus.Text = "陶瓦模块已就绪：" + terracottaExe;
             }
         }
-        if (sub == "join")
+        if (_sub == "join")
         {
             // 隧道日志同样随页面显示 / 隐藏订阅，避免重复点「启动隧道」时叠加 handler。
               _tunnelHandler = line => Dispatcher.BeginInvoke(new Action(() => ShowTunnelLine(line)));
@@ -120,7 +128,7 @@ public partial class GamesView : UserControl
 
             // 默认进入「房间」子页；页面被 Shell 缓存后再次显示时同步一次组件 / 日志状态。
             SelectJoinPanel("room");
-            // 开发 / 截图辅助：LCL_JOIN_PANEL=diag|help 直接打开对应联机子页
+            // 开发辅助：LCL_JOIN_PANEL=diag|help 直接打开对应联机子页
             var startPanel = Environment.GetEnvironmentVariable("LCL_JOIN_PANEL");
             if (!string.IsNullOrWhiteSpace(startPanel))
             {
@@ -137,20 +145,9 @@ public partial class GamesView : UserControl
             };
         }
 
-        if (sub == "servers")
+        if (_sub == "servers")
         {
             ServerHost.Content = new ServersView(store, "servers", embedded: true);
-        }
-
-        if (sub == "multi")
-        {
-            // 页面被 Shell 缓存复用后回来：账户 / 版本可能已变化，重新载入并刷新步骤提示。
-            Loaded += (_, _) =>
-            {
-                LoadAccounts();
-                ResetMultiRows();
-                LoadMultiInstanceSummary();
-            };
         }
 
         // 存档按「所属版本」分组：视图只建一次，重新扫描（_saves 清空重填）后会自动重新分组
@@ -161,19 +158,10 @@ public partial class GamesView : UserControl
         _savesView.Filter = item => item is SaveItem save && MatchesSaveQuery(save, _saveSearchQuery);
         SavesList.ItemsSource = _savesView;
         BackupsList.ItemsSource = _backups;
-        ScreenshotsList.ItemsSource = _screenshots;
         LoadSaves();
-        LoadAccounts();
-        LoadMultiInstanceSummary();
-        UpdateMultiSelection();
-        if (sub == "saves")
+        if (_sub == "saves")
         {
             SavesStatus.Text = "备份会保存到存档所属版本的 backups/saves 下；导入支持根目录含 level.dat 的 .zip 存档。";
-        }
-        if (sub == "screenshots")
-        {
-            ScreenshotsStatus.Text = "点击缩略图可以放大预览；删除截图后无法恢复。";
-            LoadScreenshots();
         }
         // 离开页面时取消仍在后台统计的存档大小任务
         Unloaded += (_, _) => _saveSizesCts?.Cancel();
@@ -186,7 +174,6 @@ public partial class GamesView : UserControl
                 return;
             }
             LoadSaves();
-            if (_sub == "screenshots") LoadScreenshots();
         };
     }
 
@@ -1167,268 +1154,39 @@ public partial class GamesView : UserControl
         await LaunchAsync(owner, save.Name, null);
     }
 
-    /* ---------------- 游戏截图 ---------------- */
+    /* ---------------- 联机 ---------------- */
 
-    /// <summary>
-    /// 扫描所有版本（以及游戏根目录）的 screenshots 文件夹：只取顶层 .png / .jpg / .jpeg，
-    /// 同一完整路径只显示一次，按修改时间从新到旧排列。
-    /// </summary>
-    private void LoadScreenshots()
+    private async void CreateRoom_Click(object sender, RoutedEventArgs e)
     {
-        _screenshots.Clear();
-        _screenshotsScanError = null;
-        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        var errors = new List<string>();
-        var rootDir = PageUi.GameRoot(_store);
-
-        // 未开启版本隔离的版本会把截图写进游戏根目录，先扫这里
-        ScanScreenshotsDir(Path.Combine(rootDir, "screenshots"), "游戏根目录", seen, errors);
-
-        foreach (var instance in _store.Instances)
+        // 陶瓦模式：生成合法陶瓦房间码并自动启动陶瓦（重置 → /state/scanning 开房）；房间码要等 host-ok 才显示。
+        if (IsTerracottaMode())
         {
-            var instanceDir = PageUi.InstanceDir(_store, instance);
-            if (SameDirectory(instanceDir, rootDir)) continue;
-            var name = string.IsNullOrWhiteSpace(instance.Name) ? "未命名版本" : instance.Name;
-            var version = string.IsNullOrWhiteSpace(instance.Version) ? "" : $" · {instance.Version}";
-            var label = $"{name}{version} · {PageUi.LoaderLabel(instance.Loader)}";
-            ScanScreenshotsDir(Path.Combine(instanceDir, "screenshots"), label, seen, errors);
-        }
-
-        var ordered = _screenshots
-            .OrderByDescending(item => item.Time)
-            .ThenBy(item => item.FileName, StringComparer.OrdinalIgnoreCase)
-            .ToList();
-        _screenshots.Clear();
-        foreach (var item in ordered) _screenshots.Add(item);
-
-        if (errors.Count > 0)
-        {
-            _screenshotsScanError = string.Join("；", errors);
-            ScreenshotsStatus.Text = "部分截图目录读取失败：" + _screenshotsScanError;
-        }
-        ScreenshotsSummary.Text = _screenshots.Count == 0 ? "" : $"共 {_screenshots.Count} 张截图";
-        ScreenshotsEmpty.Visibility = _screenshots.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
-        ScreenshotsSummaryBadge.Visibility = _screenshots.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
-        ScreenshotsEmptyCard.Visibility = ScreenshotsEmpty.Visibility;
-
-        // 预览打开时列表可能被刷新 / 删除：保持预览有效并跳到最近的一张
-        if (_previewIndex >= 0)
-        {
-            if (_screenshots.Count == 0) CloseScreenshotPreview();
-            else ShowScreenshotPreview(Math.Min(_previewIndex, _screenshots.Count - 1));
-        }
-    }
-
-    /// <summary>扫描单个 screenshots 目录；读不了时记录错误后继续扫描其它版本。</summary>
-    private void ScanScreenshotsDir(string dir, string label, HashSet<string> seen, List<string> errors)
-    {
-        try
-        {
-            if (!Directory.Exists(dir)) return;
-            foreach (var path in Directory.EnumerateFiles(dir))
-            {
-                var extension = Path.GetExtension(path);
-                if (!extension.Equals(".png", StringComparison.OrdinalIgnoreCase)
-                    && !extension.Equals(".jpg", StringComparison.OrdinalIgnoreCase)
-                    && !extension.Equals(".jpeg", StringComparison.OrdinalIgnoreCase))
-                {
-                    continue;
-                }
-
-                var fullPath = SafeFullPath(path);
-                if (!seen.Add(fullPath)) continue;
-                FileInfo? info = null;
-                try
-                {
-                    info = new FileInfo(fullPath);
-                }
-                catch
-                {
-                    continue;
-                }
-                if (info is null || !info.Exists) continue;
-
-                _screenshots.Add(new ScreenshotItem
-                {
-                    FullPath = fullPath,
-                    FileName = Path.GetFileName(fullPath),
-                    InstanceLabel = label,
-                    Time = info.LastWriteTime,
-                    TimeText = info.LastWriteTime.ToString("yyyy-MM-dd HH:mm"),
-                    SizeText = FormatScreenshotSize(info.Length),
-                    Thumbnail = LoadScreenshotBitmap(fullPath, 160),
-                });
-            }
-        }
-        catch (Exception ex)
-        {
-            errors.Add($"{dir}（{ex.Message}）");
-            AppServices.Log($"读取截图目录失败：{dir}（{ex.Message}）");
-        }
-    }
-
-    private static string FormatScreenshotSize(long bytes) => bytes switch
-    {
-        >= 1024L * 1024 * 1024 => $"{bytes / 1024.0 / 1024.0 / 1024.0:0.00} GB",
-        >= 1024 * 1024 => $"{bytes / 1024.0 / 1024.0:0.0} MB",
-        _ => $"{Math.Max(1, bytes / 1024.0):0} KB",
-    };
-
-    /// <summary>
-    /// 用 OnLoad + Freeze 解码图片：立即读完文件、不长期占用文件句柄，
-    /// 这样预览 / 删除截图时不会被自己加载的位图锁住。
-    /// </summary>
-    private static BitmapImage? LoadScreenshotBitmap(string path, int decodePixelWidth)
-    {
-        try
-        {
-            var bitmap = new BitmapImage();
-            bitmap.BeginInit();
-            bitmap.CacheOption = BitmapCacheOption.OnLoad;
-            bitmap.CreateOptions = BitmapCreateOptions.IgnoreImageCache;
-            if (decodePixelWidth > 0) bitmap.DecodePixelWidth = decodePixelWidth;
-            bitmap.UriSource = new Uri(path, UriKind.Absolute);
-            bitmap.EndInit();
-            bitmap.Freeze();
-            return bitmap;
-        }
-        catch
-        {
-            return null;
-        }
-    }
-
-    private ScreenshotItem? CurrentScreenshot
-        => _previewIndex >= 0 && _previewIndex < _screenshots.Count ? _screenshots[_previewIndex] : null;
-
-    private void Screenshot_Click(object sender, MouseButtonEventArgs e)
-    {
-        if (sender is not FrameworkElement { Tag: ScreenshotItem item }) return;
-        var index = _screenshots.IndexOf(item);
-        if (index >= 0) ShowScreenshotPreview(index);
-    }
-
-    private void ShowScreenshotPreview(int index)
-    {
-        if (index < 0 || index >= _screenshots.Count) return;
-        _previewIndex = index;
-        var item = _screenshots[index];
-        ScreenshotPreviewName.Text = item.FileName;
-        ScreenshotPreviewMeta.Text = $"{item.InstanceLabel} · {item.TimeText} · {item.SizeText}\n{item.FullPath}";
-        ScreenshotPreviewCounter.Text = $"{index + 1} / {_screenshots.Count}";
-        ScreenshotPreviewImage.Source = LoadScreenshotBitmap(item.FullPath, 1600) ?? item.Thumbnail;
-        ScreenshotPrevButton.IsEnabled = index > 0;
-        ScreenshotNextButton.IsEnabled = index < _screenshots.Count - 1;
-        ScreenshotPreview.Visibility = Visibility.Visible;
-        ScreenshotPreview.Focus();
-    }
-
-    private void CloseScreenshotPreview()
-    {
-        _previewIndex = -1;
-        ScreenshotPreviewImage.Source = null;
-        ScreenshotPreview.Visibility = Visibility.Collapsed;
-    }
-
-    private void CloseScreenshotPreview_Click(object sender, RoutedEventArgs e) => CloseScreenshotPreview();
-
-    private void CloseScreenshotPreviewScrim_Click(object sender, MouseButtonEventArgs e) => CloseScreenshotPreview();
-
-    private void PreviousScreenshot_Click(object sender, RoutedEventArgs e)
-    {
-        if (_previewIndex > 0) ShowScreenshotPreview(_previewIndex - 1);
-    }
-
-    private void NextScreenshot_Click(object sender, RoutedEventArgs e)
-    {
-        if (_previewIndex >= 0 && _previewIndex < _screenshots.Count - 1) ShowScreenshotPreview(_previewIndex + 1);
-    }
-
-    private void ScreenshotPreview_PreviewKeyDown(object sender, KeyEventArgs e)
-    {
-        switch (e.Key)
-        {
-            case Key.Escape:
-                e.Handled = true;
-                CloseScreenshotPreview();
-                break;
-            case Key.Left:
-                e.Handled = true;
-                if (_previewIndex > 0) ShowScreenshotPreview(_previewIndex - 1);
-                break;
-            case Key.Right:
-                e.Handled = true;
-                if (_previewIndex >= 0 && _previewIndex < _screenshots.Count - 1) ShowScreenshotPreview(_previewIndex + 1);
-                break;
-        }
-    }
-
-    private void RevealScreenshot_Click(object sender, RoutedEventArgs e)
-    {
-        if (CurrentScreenshot is not { } item) return;
-        try
-        {
-            Process.Start(new ProcessStartInfo("explorer.exe", $"/select,\"{item.FullPath}\"") { UseShellExecute = true });
-        }
-        catch (Exception ex)
-        {
-            ScreenshotsStatus.Text = "打开资源管理器失败：" + ex.Message;
-        }
-    }
-
-    private void DeleteScreenshot_Click(object sender, RoutedEventArgs e)
-    {
-        if (CurrentScreenshot is not { } item) return;
-        if (!MessageDialog.Confirm(Window.GetWindow(this), "删除截图",
-                $"确定删除截图「{item.FileName}」吗？\n删除后无法恢复。", "删除", "取消"))
-        {
+            await GenerateTerracottaRoomAsync();
             return;
         }
 
-        try
-        {
-            // 预览位图是 OnLoad 解码的，这里再置空一次，确保文件句柄已经释放
-            ScreenshotPreviewImage.Source = null;
-            File.Delete(item.FullPath);
-            ScreenshotsStatus.Text = $"已删除截图「{item.FileName}」。";
-            LoadScreenshots();
-        }
-        catch (Exception ex)
-        {
-            ScreenshotsStatus.Text = "删除失败：" + ex.Message;
-            AppServices.Log($"删除截图失败：{item.FullPath}（{ex.Message}）");
-        }
-    }
-
-    private void RefreshScreenshots_Click(object sender, RoutedEventArgs e)
-    {
-        LoadScreenshots();
-        if (_screenshotsScanError is null)
-        {
-            ScreenshotsStatus.Text = _screenshots.Count == 0
-                ? "没有找到截图。在游戏里按 F2 截图后会出现在这里。"
-                : $"已重新扫描：共 {_screenshots.Count} 张截图。";
-        }
-    }
-
-    private void OpenScreenshotsFolder_Click(object sender, RoutedEventArgs e)
-    {
-        var instance = _store.ActiveInstance;
-        PageUi.OpenFolder(Path.Combine(PageUi.InstanceDir(_store, instance), "screenshots"));
-        ScreenshotsStatus.Text = instance is null
-            ? "已打开游戏根目录的 screenshots 文件夹。"
-            : $"已打开「{instance.Name}」的 screenshots 文件夹。";
-    }
-
-    /* ---------------- 联机 ---------------- */
-
-    private void CreateRoom_Click(object sender, RoutedEventArgs e)
-    {
+        // 非陶瓦方式保持原有 6 位本地房间码逻辑，并在隧道未运行时自动启动隧道。
         var code = Guid.NewGuid().ToString("N")[..6].ToUpperInvariant();
         var address = $"{LocalAddress()}:25565";
         RoomCode.Text = $"{code[..3]}-{code[3..]}";
         RoomAddress.Text = address;
-        JoinAddress.Text = address;
+        SetAutoJoinAddress(address);
+        var tunnelWasRunning = AppServices.Tunnel.IsRunning;
+        var tunnelError = "";
+        if (!tunnelWasRunning) AutoStartTunnelForRoom(out tunnelError);
+        if (tunnelError.Length > 0)
+        {
+            JoinStatus.Text = "已生成房间码；自动启动隧道失败：" + tunnelError;
+        }
+        else if (!tunnelWasRunning)
+        {
+            TunnelStatus.Text = "隧道已自动启动。";
+            JoinStatus.Text = "已生成房间码并自动启动隧道，发给朋友即可。";
+        }
+        else
+        {
+            JoinStatus.Text = "已生成房间码；隧道已在运行。";
+        }
     }
 
     private async void RefreshLan_Click(object sender, RoutedEventArgs e)
@@ -1458,22 +1216,123 @@ public partial class GamesView : UserControl
         await LaunchAsync(null, world.Address);
     }
 
-    private void CopyRoom_Click(object sender, RoutedEventArgs e)
+    private async void CopyRoom_Click(object sender, RoutedEventArgs e)
     {
-        var code = RoomCode.Text.Trim();
-        var address = string.IsNullOrWhiteSpace(RoomAddress.Text) ? JoinAddress.Text.Trim() : RoomAddress.Text.Trim();
-        // 还没生成房间码时只复制地址；生成过就把房间码和地址一起复制，方便直接发给朋友。
-        var text = code.Length == 0 || code.Contains('—')
-            ? address
-            : $"房间码：{code}{Environment.NewLine}加入地址：{address}";
+        if (_roomCopyInFlight)
+        {
+            JoinStatus.Text = "正在准备房间信息，请稍候…";
+            return;
+        }
+        _roomCopyInFlight = true;
         try
         {
-            Clipboard.SetText(text);
-            JoinStatus.Text = "邀请已复制，发给朋友即可。";
+            // 陶瓦模式：邀请里带合法房间码、版本 / 加载器与加入说明；没有房间码时自动开房并等 host-ok。
+            if (IsTerracottaMode())
+            {
+                await CopyTerracottaInviteAsync();
+                return;
+            }
+
+            // 非陶瓦方式：保持本地 6 位房间码，并在隧道未运行时自动启动隧道。
+            var code = EnsureLocalRoomCode();
+            var address = RoomAddress.Text.Trim();
+            if (address.Length == 0 || address.Contains('点')) address = JoinAddress.Text.Trim();
+            if (address.Length == 0) address = $"{LocalAddress()}:{PortForTunnel()}";
+            var text = $"房间码：{code}{Environment.NewLine}加入地址：{address}";
+            var tunnelWasRunning = AppServices.Tunnel.IsRunning;
+            var tunnelError = "";
+            if (!tunnelWasRunning) AutoStartTunnelForRoom(out tunnelError);
+            try
+            {
+                Clipboard.SetText(text);
+                JoinStatus.Text = tunnelError.Length > 0
+                    ? "邀请已复制（局域网可用）；自动启动隧道失败：" + tunnelError
+                    : tunnelWasRunning
+                        ? "邀请已复制，发给朋友即可。"
+                        : "邀请已复制，隧道已自动启动，发给朋友即可。";
+            }
+            catch (Exception ex)
+            {
+                JoinStatus.Text = "复制失败：" + ex.Message;
+            }
         }
-        catch (Exception ex)
+        finally
         {
-            JoinStatus.Text = "复制失败：" + ex.Message;
+            _roomCopyInFlight = false;
+        }
+    }
+
+    /// <summary>
+    /// 「关闭房间」：陶瓦模式调用 /state/ide 回到待机并清空本地房间码 / 地址 / 待开房目标码，
+    /// 陶瓦进程保持运行（方便再次开房）；非陶瓦方式停止由启动器启动的隧道并清空房间状态。
+    /// </summary>
+    private async void CloseRoom_Click(object sender, RoutedEventArgs e)
+    {
+        if (_terracottaRoomOpInFlight)
+        {
+            JoinStatus.Text = "正在与陶瓦同步房间状态，请稍候再试。";
+            return;
+        }
+        _terracottaRoomOpInFlight = true;
+        try
+        {
+            if (IsTerracottaMode())
+            {
+                var hadRoom = _pendingTerracottaRoom is not null || HasRoomCode() || _lastTerracottaRoom is not null;
+                var wasGuest = _lastTerracottaState?.StartsWith("guest", StringComparison.Ordinal) == true;
+                var port = TerracottaBridge.ReadPort();
+                if (port is { } terracottaPort)
+                {
+                    var resetOk = await TerracottaBridge.ResetToWaitingAsync(terracottaPort);
+                    if (!resetOk)
+                    {
+                        // 重置失败时仍清空本地展示；下一轮轮询若发现陶瓦仍在房间中，会如实同步回来。
+                        ClearRoomState();
+                        TunnelStatus.Text = "关闭陶瓦房间失败：/state/ide 无响应；请查看陶瓦日志后重试。";
+                        JoinStatus.Text = "未能确认陶瓦已关房；已清空本地房间码，若陶瓦仍在房间中可再点一次「关闭房间」。";
+                        return;
+                    }
+                }
+
+                ClearRoomState();
+                UpdateTunnelComponentUi();
+                if (port is null)
+                {
+                    var tunnelStarting = AppServices.Tunnel.IsRunning;
+                    JoinStatus.Text = hadRoom
+                        ? (tunnelStarting ? "已清空房间码（陶瓦正在启动，暂未提供本地接口）。" : "已清空房间码（陶瓦当前未运行）。")
+                        : "当前没有房间可关闭。";
+                    TunnelStatus.Text = tunnelStarting
+                        ? "陶瓦尚未就绪，未能调用 /state/ide；房间码已清空，陶瓦就绪后会停在待机。"
+                        : "陶瓦未运行，无需重置；房间码已清空。";
+                }
+                else if (hadRoom)
+                {
+                    JoinStatus.Text = wasGuest ? "已退出陶瓦房间，房间码已清空。" : "已关闭陶瓦房间，房间码已清空。";
+                    TunnelStatus.Text = "已通过陶瓦接口返回待机；陶瓦进程保持运行，可再次生成房间码。";
+                }
+                else
+                {
+                    JoinStatus.Text = "陶瓦已处于待机，没有房间需要关闭。";
+                    TunnelStatus.Text = "已确认陶瓦处于待机；房间码已清空。";
+                }
+                InteropStatus.Text = wasGuest
+                    ? "已退出陶瓦房间；陶瓦仍在运行，可重新生成房间码或加入朋友的房间。"
+                    : "房间已关闭；陶瓦仍在运行，重新点「生成房间码」即可再次开房。";
+                return;
+            }
+
+            // 非陶瓦方式：停止由启动器启动的隧道并清空本地房间码。
+            var wasRunning = AppServices.Tunnel.IsRunning;
+            if (wasRunning) AppServices.Tunnel.Stop();
+            ClearRoomState();
+            UpdateTunnelComponentUi();
+            JoinStatus.Text = wasRunning ? "已关闭房间并停止隧道。" : "已清空房间码（隧道未运行）。";
+            TunnelStatus.Text = wasRunning ? "隧道已停止。" : "当前没有运行中的隧道。";
+        }
+        finally
+        {
+            _terracottaRoomOpInFlight = false;
         }
     }
 
@@ -1502,43 +1361,95 @@ public partial class GamesView : UserControl
     }
 
     /// <summary>「复制房间信息」：把房间码、本机地址、端口和当前版本的版本 / 加载器拼成一段文本，
-    /// 方便发给用 PCL2 / HMCL 的朋友对照填写。</summary>
-    private void CopyRoomInfo_Click(object sender, RoutedEventArgs e)
+    /// 方便发给用 PCL2 / HMCL 的朋友对照填写；陶瓦模式必须等陶瓦返回的真实房间码（host-ok / guest-*）显示后才复制，
+    /// 非陶瓦模式保持本地 6 位房间码并自动启动隧道。</summary>
+    private async void CopyRoomInfo_Click(object sender, RoutedEventArgs e)
     {
-        var code = RoomCode.Text.Trim();
-        var hasCode = code.Length > 0 && !code.Contains('—');
-        var address = RoomAddress.Text.Trim();
-        if (address.Length == 0 || address.Contains('点')) address = JoinAddress.Text.Trim();
-        if (address.Length == 0) address = $"{LocalAddress()}:{PortForTunnel()}";
-
-        var instance = _store.ActiveInstance;
-        var version = instance is null
-            ? "未选择版本"
-            : string.IsNullOrWhiteSpace(instance.Version)
-                ? PageUi.LoaderLabel(instance.Loader)
-                : $"{instance.Version} · {PageUi.LoaderLabel(instance.Loader)}"
-                  + (instance.ModCount > 0 ? $" · {instance.ModCount} 个模组" : "");
-        var method = SelectedTunnelName() + (SelectedTunnelKey() == "terracotta" ? "（房间码）" : "");
-
-        var text = string.Join(Environment.NewLine,
-            "【联机房间信息】",
-            hasCode ? $"房间码：{code}" : "房间码：未生成（可在「房间」里点「生成房间码」）",
-            $"本机地址：{address}",
-            $"端口：{PortForTunnel()}",
-            $"版本/加载器：{version}",
-            $"联机方式：{method}",
-            "局域网：对方在「多人游戏 → 直接连接」里填本机地址即可加入（任何启动器都可）。",
-            "公网：跨网络时双方用相同的陶瓦房间码各启动一次陶瓦，可与 PCL2 / HMCL 的联机大厅互通。",
-            "注意：本启动器不提供联机大厅服务器，能否连上取决于双方网络以及版本 / 模组是否一致。");
+        if (_roomCopyInFlight)
+        {
+            JoinStatus.Text = "正在准备房间信息，请稍候…";
+            return;
+        }
+        _roomCopyInFlight = true;
         try
         {
-            Clipboard.SetText(text);
-            JoinStatus.Text = "房间信息已复制，发给朋友即可。";
-            InteropStatus.Text = "已复制房间信息（房间码 / 本机地址 / 端口 / 版本与加载器）。";
+            var terracotta = IsTerracottaMode();
+            string? code;
+            var tunnelWasRunning = AppServices.Tunnel.IsRunning;
+            var tunnelError = "";
+            if (terracotta)
+            {
+                var (ensured, error) = await EnsureTerracottaInviteCodeAsync();
+                if (ensured is null)
+                {
+                    // Ensure 在等待超时 / 缺程序时会给出具体提示；被关房 / 异常中止时保留当前状态文本。
+                    if (error is not null) JoinStatus.Text = error;
+                    else if (JoinStatus.Text.StartsWith("正在启动陶瓦", StringComparison.Ordinal))
+                    {
+                        JoinStatus.Text = "房间尚未开好，请稍候；陶瓦完成开房后再点一次即可复制。";
+                    }
+                    return;
+                }
+                code = ensured;
+            }
+            else
+            {
+                code = EnsureLocalRoomCode();
+                if (!tunnelWasRunning) AutoStartTunnelForRoom(out tunnelError);
+            }
+
+            var hasCode = code is not null && code.Length > 0 && !code.Contains('—');
+            var address = terracotta ? $"{LocalAddress()}:{PortForTunnel()}" : RoomAddress.Text.Trim();
+            if (!terracotta && (address.Length == 0 || address.Contains('点'))) address = JoinAddress.Text.Trim();
+            if (address.Length == 0) address = $"{LocalAddress()}:{PortForTunnel()}";
+
+            var version = CurrentVersionLoaderText();
+            var method = SelectedTunnelName() + (terracotta ? "（房间码）" : "");
+            var lines = new List<string>
+            {
+                "【联机房间信息】",
+                hasCode ? $"房间码：{code}" : "房间码：未生成（可在「房间」里点「生成房间码」）",
+                $"本机地址：{address}",
+                $"端口：{PortForTunnel()}",
+                $"版本/加载器：{version}",
+                $"联机方式：{method}",
+            };
+            if (terracotta)
+            {
+                if (!IsCurrentTerracottaRoomJoinable())
+                {
+                    lines.Add("房间状态：等待房主启动陶瓦开房，请稍等片刻再加入。");
+                }
+                lines.Add("陶瓦联机：PCL2 / HMCL 的「陶瓦联机」填上面的房间码；Lively Craft 选陶瓦后把房间码粘贴到「加入朋友的房间」点「加入」。");
+                lines.Add("局域网：对方在「多人游戏 → 直接连接」里填本机地址即可加入（任何启动器都可）。");
+            }
+            else
+            {
+                lines.Add("局域网：对方在「多人游戏 → 直接连接」里填本机地址即可加入（任何启动器都可）。");
+                lines.Add("公网：跨网络时双方用相同的陶瓦房间码各启动一次陶瓦，可与 PCL2 / HMCL 的联机大厅互通。");
+            }
+            lines.Add("注意：本启动器不提供联机大厅服务器，能否连上取决于双方网络以及版本 / 模组是否一致。");
+
+            try
+            {
+                Clipboard.SetText(string.Join(Environment.NewLine, lines));
+                JoinStatus.Text = terracotta
+                    ? "房间信息已复制，发给朋友即可。"
+                    : tunnelError.Length > 0
+                        ? "房间信息已复制（局域网可用）；自动启动隧道失败：" + tunnelError
+                        : tunnelWasRunning
+                            ? "房间信息已复制，发给朋友即可。"
+                            : "房间信息已复制，隧道已自动启动，发给朋友即可。";
+                InteropStatus.Text = "已复制房间信息（房间码 / 本机地址 / 端口 / 版本与加载器）。";
+            }
+            catch (Exception ex)
+            {
+                JoinStatus.Text = "复制失败：" + ex.Message;
+            }
         }
-        catch (Exception ex)
+        finally
         {
-            JoinStatus.Text = "复制失败：" + ex.Message;
+            _roomCopyInFlight = false;
         }
     }
 
@@ -1817,6 +1728,13 @@ public partial class GamesView : UserControl
             _store.Settings.TunnelArgs = TunnelArgs.Text;
             _store.Save();
         }
+
+        // 从陶瓦切到其它方式时，丢弃尚未生效的待开房目标码并清掉等待中的占位状态，避免陶瓦在后台被自动开房。
+        if (SelectedTunnelKey() != "terracotta" && _pendingTerracottaRoom is not null)
+        {
+            ClearRoomState();
+            JoinStatus.Text = $"已切换到「{SelectedTunnelName()}」：待用的陶瓦房间码已丢弃，请重新生成。";
+        }
     }
 
     private void PickTunnel_Click(object sender, RoutedEventArgs e)
@@ -1892,7 +1810,10 @@ public partial class GamesView : UserControl
         if (AppServices.Tunnel.IsRunning)
         {
             AppServices.Tunnel.Stop();
-            TunnelStatus.Text = "隧道已停止。";
+            // 隧道进程已停止，房间随之失效：清空房间码、地址与待用码，避免界面残留旧码。
+            ClearRoomState();
+            TunnelStatus.Text = "隧道已停止，房间码已清空。";
+            JoinStatus.Text = "隧道已停止，房间码已清空。";
             UpdateTunnelComponentUi();
             return;
         }
@@ -1910,7 +1831,16 @@ public partial class GamesView : UserControl
                 .Replace("{code}", RoomCode.Text.Replace("-", ""));
             // 订阅已在构造函数（join 页）里随 Loaded / Unloaded 管理，这里不再重复挂 handler。
             AppServices.Tunnel.Start(TunnelExe.Text.Trim(), args);
-            TunnelStatus.Text = "隧道已启动。";
+            if (IsTerracottaMode() && _pendingTerracottaRoom is not null)
+            {
+                // 待开房目标码等陶瓦 HTTP 接口就绪（waiting）后由轮询自动 /state/scanning 开房；开好前不显示房间码。
+                TunnelStatus.Text = "正在启动陶瓦/等待开房…";
+                JoinStatus.Text = "正在启动陶瓦/等待开房…就绪后会自动开房，完成后才显示房间码。";
+            }
+            else
+            {
+                TunnelStatus.Text = "隧道已启动。";
+            }
         }
         catch (Exception ex)
         {
@@ -1923,7 +1853,7 @@ public partial class GamesView : UserControl
 
     /* ---------------- 陶瓦房间码自动读取 ---------------- */
 
-    /// <summary>开始轮询陶瓦本地 API（锁文件存在时才会真正请求 /state）。</summary>
+    /// <summary>开始轮询陶瓦本地 API（ReadPort 找到端口 / 设置了 LCL_TERRACOTTA_PORT 时才会真正请求 /state）。</summary>
     private void StartTerracottaWatch()
     {
         StopTerracottaWatch();
@@ -1952,6 +1882,11 @@ public partial class GamesView : UserControl
                         _ = Dispatcher.BeginInvoke(new Action(() => ApplyTerracottaState(state)));
                     }
                 }
+                else if (!ct.IsCancellationRequested)
+                {
+                    // 陶瓦未运行 / 锁文件消失：若界面还残留陶瓦房间码（且没有待用码），清空它；待用码保留等待陶瓦启动。
+                    _ = Dispatcher.BeginInvoke(new Action(HandleTerracottaUnavailable));
+                }
             }
             catch (OperationCanceledException)
             {
@@ -1973,37 +1908,712 @@ public partial class GamesView : UserControl
         }
     }
 
-    /// <summary>把陶瓦状态里的房间码 / 加入地址同步到界面。</summary>
+    /// <summary>
+    /// 把陶瓦状态里的房间码 / 加入地址同步到界面，并处理待开房目标码的自动开房与关房后的清空。
+    /// 陶瓦模式下只有 host-ok（开房完成）或 guest-*（加入方）才把 state.Room 显示到 RoomCode；
+    /// host-starting / host-scanning / waiting 期间保持隐藏并显示「正在启动陶瓦/等待开房…」。
+    /// </summary>
     private void ApplyTerracottaState(TerracottaRoomState state)
     {
         if (!IsLoaded) return;
-        if (!string.IsNullOrWhiteSpace(state.Room)
-            && !string.Equals(_lastTerracottaRoom, state.Room, StringComparison.Ordinal))
+        // 生成 / 关闭 / 自动开房请求进行中：暂不回写界面，避免旧状态把刚生成的房间码冲掉。
+        if (_terracottaRoomOpInFlight) return;
+
+        var previousState = _lastTerracottaState;
+        _lastTerracottaState = state.State;
+        var stateRoom = string.IsNullOrWhiteSpace(state.Room) ? null : state.Room.Trim();
+        var isGuestState = state.State.StartsWith("guest", StringComparison.Ordinal);
+        var isHostOk = state.State == "host-ok";
+
+        // exception：清空房间码 / 目标码（非陶瓦模式只清理仍属于陶瓦的房间码，保留本地 6 位码）。
+        if (state.State == "exception")
         {
-            _lastTerracottaRoom = state.Room;
-            RoomCode.Text = state.Room;
+            var wasPending = _pendingTerracottaRoom is not null;
+            var hadDisplayedRoom = _lastTerracottaRoom is not null || HasRoomCode();
+            var clear = ShouldClearRoomForTerracottaState();
+            if (clear)
+            {
+                ClearRoomState();
+                _lastTerracottaState = state.State;
+            }
+            TunnelStatus.Text = "陶瓦连接异常（房间已关闭 / 网络中断），请查看陶瓦日志。";
+            if (clear && (wasPending || hadDisplayedRoom))
+            {
+                JoinStatus.Text = wasPending
+                    ? "陶瓦开房失败，房间码已清空；请查看陶瓦日志后重试。"
+                    : "陶瓦房间已关闭，房间码已清空。";
+            }
+            return;
+        }
+
+        var pending = _pendingTerracottaRoom;
+        var pendingMismatch = false;
+
+        if (pending is not null)
+        {
+            if (stateRoom is not null)
+            {
+                var sameAsPending = string.Equals(stateRoom, pending, StringComparison.OrdinalIgnoreCase);
+                if (isHostOk)
+                {
+                    // 开房完成：目标码转正；若陶瓦返回的房间码与生成的不同，以 state.Room 为准。
+                    _pendingTerracottaRoom = null;
+                    _terracottaHostSubmitted = false;
+                    pendingMismatch = !sameAsPending;
+                }
+                else if (isGuestState)
+                {
+                    // 陶瓦被外部切到加入方：丢弃目标码，按实际 guest 状态同步。
+                    _pendingTerracottaRoom = null;
+                    _terracottaHostSubmitted = false;
+                    JoinStatus.Text = "陶瓦当前为加入房间状态，已按陶瓦实际状态同步。";
+                }
+                else
+                {
+                    // host-starting / host-scanning / waiting 等过渡：房间码仍隐藏；若已回到 waiting 则重试开房。
+                    ShowTerracottaOpeningState(state.State);
+                    if (state.State == "waiting") TryAutoHostPendingTerracotta(pending);
+                    return;
+                }
+            }
+            else
+            {
+                switch (state.State)
+                {
+                    case "waiting":
+                        // 陶瓦在待机且还有目标码：说明房间还没建起来；保持隐藏并自动开房。
+                        // 刚提交过请求时先等几秒让陶瓦进入 host-scanning，避免每轮轮询重复请求。
+                        ShowTerracottaOpeningState(state.State);
+                        TryAutoHostPendingTerracotta(pending);
+                        return;
+                    case "host-scanning":
+                    case "host-starting":
+                        // 等待房主进入存档并对局域网开放；保持隐藏，下一次轮询会进入 host-ok。
+                        ShowTerracottaOpeningState(state.State);
+                        return;
+                    default:
+                        // guest-* 等尚无 room 的过渡状态：保留目标码并保持隐藏，等下一次轮询。
+                        ShowTerracottaOpeningState(state.State);
+                        return;
+                }
+            }
+        }
+
+        // 只有 host-ok（开房完成）或 guest-*（加入方）才显示 state.Room；
+        // host-starting / host-scanning 等开房过渡状态即使带了 room 也保持隐藏，等 host-ok 再显示。
+        var canShowRoom = stateRoom is not null && (isHostOk || isGuestState);
+        if (!canShowRoom)
+        {
+            if (state.State is "host-scanning" or "host-starting")
+            {
+                // 外部 / 没有目标码时陶瓦开始开房：同样隐藏并显示进度，等 host-ok 再显示。
+                ShowTerracottaOpeningState(state.State);
+                return;
+            }
+            // waiting / 无 room / 其它不显示 room 的状态：清空房间码 / 地址，保证关闭房间后界面不残留旧码。
+            // （waiting 偶尔仍带旧 room，同样按待机处理，不显示也不当作正在开房。）
+            if (ShouldClearRoomForTerracottaState())
+            {
+                var hadTerracottaRoom = _lastTerracottaRoom is not null;
+                var hadRoom = hadTerracottaRoom || HasRoomCode();
+                ClearRoomState();
+                _lastTerracottaState = state.State;
+                if (hadRoom && state.State == "waiting")
+                {
+                    JoinStatus.Text = "陶瓦已回到待机，房间码已清空。";
+                    if (hadTerracottaRoom) TunnelStatus.Text = "陶瓦已回到待机，房间已关闭。";
+                }
+            }
+            return;
+        }
+
+        // 到这里 stateRoom 一定非空，且是 host-ok 或 guest-*。
+        if (!string.Equals(_lastTerracottaRoom, stateRoom, StringComparison.OrdinalIgnoreCase))
+        {
+            _lastTerracottaRoom = stateRoom;
+            RoomCode.Text = stateRoom;
             if (state.State.StartsWith("host", StringComparison.Ordinal))
             {
                 RoomAddress.Text = $"{LocalAddress()}:{PortForTunnel()}";
             }
+            else if (isGuestState)
+            {
+                // 作为加入方时本机不是房主，不保留上一间房的本机地址。
+                RoomAddress.Text = "";
+            }
             JoinStatus.Text = state.State switch
             {
-                "host-ok" => "已从陶瓦读取房间码，发给朋友即可。",
+                "host-ok" => pendingMismatch
+                    ? "陶瓦实际开出的房间码与生成的不同，已按陶瓦返回的房间码显示。"
+                    : "已从陶瓦读取房间码，发给朋友即可。",
                 "guest-ok" => "已加入陶瓦房间。",
-                _ => "已从陶瓦读取房间码：" + state.Room,
+                _ => "已从陶瓦读取房间码：" + stateRoom,
             };
-            InteropStatus.Text = "已自动读取陶瓦房间码：" + state.Room;
+            InteropStatus.Text = "已自动读取陶瓦房间码：" + stateRoom;
+        }
+        else if (state.State.StartsWith("host", StringComparison.Ordinal)
+                 && RoomAddress.Text.Length == 0)
+        {
+            // 重复轮询到同一个 host 房间时补回本机地址（例如本机地址被清空过）。
+            RoomAddress.Text = $"{LocalAddress()}:{PortForTunnel()}";
         }
 
         if (state.State == "guest-ok" && !string.IsNullOrWhiteSpace(state.Url))
         {
             var url = state.Url.Contains(':') ? state.Url : state.Url + ":25565";
-            if (!string.Equals(JoinAddress.Text, url, StringComparison.Ordinal)) JoinAddress.Text = url;
+            if (!string.Equals(JoinAddress.Text, url, StringComparison.Ordinal)) SetAutoJoinAddress(url);
             JoinStatus.Text = "陶瓦已连接，可直接点「加入」：" + url;
         }
-        else if (state.State == "exception")
+        else if (isHostOk
+                 && previousState != "host-ok"
+                 && stateRoom is not null)
         {
-            TunnelStatus.Text = "陶瓦连接异常（房间已关闭 / 网络中断），请查看陶瓦日志。";
+            // 房间刚就绪：更新提示（重复轮询到 host-ok 时不再覆盖用户看到的复制结果）。
+            TunnelStatus.Text = "陶瓦房间已就绪，朋友用同一房间码即可加入。";
+            JoinStatus.Text = pendingMismatch
+                ? "陶瓦实际开出的房间码与生成的不同，已按陶瓦返回的房间码显示；点「复制邀请」发给朋友即可。"
+                : "陶瓦房间已就绪，点「复制邀请」发给朋友即可。";
+        }
+    }
+
+    /// <summary>
+    /// 陶瓦开房过渡态（host-starting / host-scanning / waiting 等）：隐藏旧房间码、保持占位，
+    /// 并在房间码下方与状态文本里明确提示「正在启动陶瓦/等待开房…」；不触碰待开房目标码。
+    /// </summary>
+    private void ShowTerracottaOpeningState(string stateName)
+    {
+        // 非陶瓦方式下不展示陶瓦开房进度，避免覆盖 / 清空界面上的本地 6 位房间码。
+        if (!IsTerracottaMode()) return;
+        RoomCode.Text = RoomCodePlaceholder;
+        RoomAddress.Text = "正在启动陶瓦/等待开房…";
+        _lastTerracottaRoom = null;
+        ResetAutoJoinAddress();
+        var scanning = stateName == "host-scanning";
+        JoinStatus.Text = scanning
+            ? "正在启动陶瓦/等待开房…请进入存档并对局域网开放世界；开好房后会自动显示房间码。"
+            : "正在启动陶瓦/等待开房…房间开好后会自动显示房间码。";
+        TunnelStatus.Text = scanning
+            ? "正在启动陶瓦/等待开房…陶瓦正在扫描本机 Minecraft 端口；进入存档并对局域网开放后会自动建房。"
+            : "正在启动陶瓦/等待开房…";
+    }
+
+    /// <summary>陶瓦处于 waiting 且还有未完成的目标码时自动开房；刚提交过请求时先等 5 秒，避免每轮轮询重复提交。</summary>
+    private void TryAutoHostPendingTerracotta(string pending)
+    {
+        if (!IsPendingTerracottaCode(pending)) return;
+        if (_terracottaHostSubmitted && (DateTime.UtcNow - _terracottaHostSubmittedAt).TotalSeconds < 5) return;
+        _ = AutoHostPendingTerracottaAsync(pending);
+    }
+
+    /// <summary>
+    /// 轮询读不到陶瓦端口（陶瓦未运行 / 已退出）时：保留待用房间码等待陶瓦启动；
+    /// 没有待用码但界面还残留陶瓦房间码时清空它，避免进程退出后仍显示一个不存在的房间。
+    /// </summary>
+    private void HandleTerracottaUnavailable()
+    {
+        if (!IsLoaded || _terracottaRoomOpInFlight) return;
+        if (_pendingTerracottaRoom is not null) return;
+        if (!ShouldClearRoomForTerracottaState()) return;
+        var hadRoom = _lastTerracottaRoom is not null || HasRoomCode();
+        if (!hadRoom)
+        {
+            // 即使界面没有显示房间码（例如外部开房过渡中陶瓦退出），也清掉残留状态，避免复制邀请误以为还在开房。
+            _lastTerracottaState = null;
+            return;
+        }
+        ClearRoomState();
+        JoinStatus.Text = "陶瓦未运行，旧房间码已清空；启动陶瓦后可重新生成。";
+    }
+
+    private bool IsTerracottaMode() => SelectedTunnelKey() == "terracotta";
+
+    /// <summary>陶瓦开房时使用的玩家显示名：优先当前账户名；没有账户时留空（陶瓦会显示匿名房主）。</summary>
+    private string TerracottaPlayerName()
+        => _store.ActiveAccount?.Name?.Trim() ?? "";
+
+    /// <summary>当前启动版本的「版本 · 加载器（· 模组数）」展示文本。</summary>
+    private string CurrentVersionLoaderText()
+    {
+        var instance = _store.ActiveInstance;
+        if (instance is null) return "未选择版本";
+        return string.IsNullOrWhiteSpace(instance.Version)
+            ? PageUi.LoaderLabel(instance.Loader)
+            : $"{instance.Version} · {PageUi.LoaderLabel(instance.Loader)}"
+              + (instance.ModCount > 0 ? $" · {instance.ModCount} 个模组" : "");
+    }
+
+    /// <summary>
+    /// 生成陶瓦邀请文案（纯文本拼装，便于自检）：包含合法房间码、版本 / 加载器与 PCL2 / HMCL / Lively Craft 的加入步骤；
+    /// 房间尚未就绪时额外提示等房主开好房再加入，并可选附带同一局域网备用地址。
+    /// </summary>
+    internal static string BuildTerracottaInviteText(string roomCode, string version, string? localAddress, bool roomReady)
+    {
+        var lines = new List<string>
+        {
+            "【陶瓦联机邀请 · Lively Craft】",
+            $"房间码：{roomCode}",
+            $"版本/加载器：{version}",
+            "加入方式：",
+            "1. PCL2 / HMCL：在「陶瓦联机」里填入同一房间码并启动陶瓦；",
+            "2. Lively Craft：把「联机方式」选为「陶瓦」，将房间码粘贴到「加入朋友的房间」后点「加入」；",
+            "3. 选择与房主相同的版本 / 加载器（模组尽量一致）后进入游戏；",
+            "4. 陶瓦连接成功后，在「多人游戏」里进入房间；Lively Craft 会在连接成功后填入直连地址，再点一次「加入」即可启动。",
+            roomReady
+                ? "房间状态：房主已开好房，可以直接加入。"
+                : "房间状态：等待房主开好房，请稍等片刻再加入。",
+        };
+        if (!string.IsNullOrWhiteSpace(localAddress)) lines.Add($"同一局域网备用地址：{localAddress}");
+        lines.Add("提示：房主需要先在游戏里对局域网开放世界，并保持陶瓦运行。");
+        return string.Join(Environment.NewLine, lines);
+    }
+
+    /// <summary>
+    /// 复制邀请 / 房间信息前确保有「已经由陶瓦返回并显示」的真实房间码（host-ok / guest-*）：
+    /// 已显示就复用；否则自动触发生成 / 自动启动陶瓦并等待约 12 秒。绝不返回生成码或待开房目标码。
+    /// 返回的 Message 是给用户的具体原因（缺程序 / 等待超时提示「房间尚未开好，请稍候」等）。
+    /// </summary>
+    private async Task<(string? Code, string? Message)> EnsureTerracottaInviteCodeAsync()
+    {
+        if (GetDisplayedTerracottaRoomCode() is { } displayed) return (displayed, null);
+
+        if (_pendingTerracottaRoom is null)
+        {
+            // 陶瓦已在外部 / 自己发起开房或加入（host-starting / host-scanning / guest-*）：不要重新生成去重置它，
+            // 直接等待当前流程到 host-ok / guest-* 并显示真实房间码。
+            var reachable = TerracottaBridge.ReadPort() is not null || AppServices.Tunnel.IsRunning;
+            var externalOpening = reachable
+                                  && (_lastTerracottaState is "host-starting" or "host-scanning"
+                                      || _lastTerracottaState?.StartsWith("guest", StringComparison.Ordinal) == true);
+            if (!externalOpening)
+            {
+                var (started, error) = await GenerateTerracottaRoomAsync();
+                if (!started)
+                {
+                    // 缺程序 / 自动启动失败 / 正在同步：目标码即使保留也不复制，直接给出明确提示。
+                    return (null, error ?? "还没有可用的陶瓦房间码：请先点「生成房间码」，或检查陶瓦是否正常运行。");
+                }
+            }
+        }
+        else if (!AppServices.Tunnel.IsRunning && TerracottaBridge.ReadPort() is null)
+        {
+            // 已有目标码但陶瓦没在跑（例如上次自动启动失败后用户补了程序）：再尝试自动启动一次。
+            if (!AutoStartTunnelForRoom(out var autoStartError))
+            {
+                return (null, autoStartError);
+            }
+        }
+
+        var (code, aborted) = await WaitForTerracottaRoomReadyAsync();
+        if (code is not null) return (code, null);
+        // 被关闭房间 / 异常 / 切换方式中止时不覆盖已有状态；只有纯等待超时才提示「房间尚未开好」。
+        return aborted
+            ? (null, null)
+            : (null, "房间尚未开好，请稍候；陶瓦完成开房后会自动显示房间码，再点一次即可复制。");
+    }
+
+    /// <summary>
+    /// 等待陶瓦真正开好房并显示真实房间码（host-ok / guest-*），最多等 12 秒；
+    /// 期间轮询会持续更新界面，复制操作绝不读取生成码 / 待开房目标码。
+    /// </summary>
+    private async Task<(string? Code, bool Aborted)> WaitForTerracottaRoomReadyAsync()
+    {
+        var deadline = DateTime.UtcNow + TerracottaRoomReadyTimeout;
+        JoinStatus.Text = "正在启动陶瓦/等待开房…房间开好后会自动复制。";
+        while (DateTime.UtcNow < deadline)
+        {
+            if (GetDisplayedTerracottaRoomCode() is { } ready) return (ready, false);
+            // 目标码已被清空（关房 / 异常 / 切换到其它方式）且没有显示合法码：不必继续空等。
+            // 但陶瓦外部正在开房 / 加入（没有目标码、房间码尚未显示）时继续等到 host-ok / guest-* 或超时。
+            var externalOpening = _pendingTerracottaRoom is null && !HasRoomCode()
+                                  && (_lastTerracottaState is "host-starting" or "host-scanning"
+                                      || _lastTerracottaState?.StartsWith("guest", StringComparison.Ordinal) == true);
+            if (_pendingTerracottaRoom is null && !HasRoomCode() && !externalOpening) return (null, true);
+            await Task.Delay(250);
+        }
+        return (GetDisplayedTerracottaRoomCode(), false);
+    }
+
+    /// <summary>
+    /// 界面当前显示的、由陶瓦返回的真实房间码（host-ok 或 guest-* 状态）；生成码 / 待开房目标码不算，
+    /// host-starting / host-scanning 期间也保持隐藏。复制邀请 / 房间信息只允许使用这里的房间码。
+    /// </summary>
+    private string? GetDisplayedTerracottaRoomCode()
+    {
+        if (_pendingTerracottaRoom is not null) return null;
+        var code = RoomCode.Text.Trim();
+        if (!TerracottaRoomCode.IsValid(code)) return null;
+        if (_lastTerracottaRoom is null
+            || !string.Equals(_lastTerracottaRoom, code, StringComparison.OrdinalIgnoreCase))
+        {
+            return null;
+        }
+        var isRealState = _lastTerracottaState == "host-ok"
+                          || _lastTerracottaState?.StartsWith("guest", StringComparison.Ordinal) == true;
+        return isRealState ? code : null;
+    }
+
+    /// <summary>「复制邀请」的陶瓦分支：必须等陶瓦返回的真实房间码（host-ok / guest-*）显示后才复制；未就绪时提示「房间尚未开好，请稍候」。</summary>
+    private async Task CopyTerracottaInviteAsync()
+    {
+        var (code, error) = await EnsureTerracottaInviteCodeAsync();
+        if (code is null)
+        {
+            if (error is not null) JoinStatus.Text = error;
+            else if (JoinStatus.Text.StartsWith("正在启动陶瓦", StringComparison.Ordinal))
+            {
+                JoinStatus.Text = "房间尚未开好，请稍候；陶瓦完成开房后再点一次即可复制。";
+            }
+            return;
+        }
+
+        var hostReady = IsCurrentTerracottaRoomReady();
+        var ready = hostReady || IsCurrentTerracottaRoomJoinable();
+        var text = BuildTerracottaInviteText(
+            code,
+            CurrentVersionLoaderText(),
+            hostReady ? $"{LocalAddress()}:{PortForTunnel()}" : null,
+            ready);
+        try
+        {
+            Clipboard.SetText(text);
+            JoinStatus.Text = ready
+                ? "陶瓦联机邀请已复制（含房间码、版本 / 加载器与加入说明），发给朋友即可。"
+                : "邀请已复制（房间码来自陶瓦当前状态）；等陶瓦完全就绪后再让朋友加入。";
+            InteropStatus.Text = "已复制陶瓦联机邀请：PCL2 / HMCL / Lively Craft 填同一房间码即可加入。";
+        }
+        catch (Exception ex)
+        {
+            JoinStatus.Text = "复制失败：" + ex.Message;
+        }
+    }
+
+    /// <summary>待开房目标码是否仍是当前这个（用户可能在请求期间关闭房间 / 停止隧道）。</summary>
+    private bool IsPendingTerracottaCode(string code)
+        => string.Equals(_pendingTerracottaRoom, code, StringComparison.Ordinal);
+
+    /// <summary>
+    /// 非陶瓦模式的本地 6 位房间码：已有合法本地码就复用，否则生成一个并同步本机地址 / 自动填入加入地址。
+    /// 用于复制邀请 / 复制房间信息时的兜底；陶瓦房间码不会被当作本地码复用。
+    /// </summary>
+    private string EnsureLocalRoomCode()
+    {
+        var current = RoomCode.Text.Trim();
+        if (IsLocalRoomCode(current)) return current;
+        var code = Guid.NewGuid().ToString("N")[..6].ToUpperInvariant();
+        var formatted = $"{code[..3]}-{code[3..]}";
+        RoomCode.Text = formatted;
+        var address = $"{LocalAddress()}:{PortForTunnel()}";
+        RoomAddress.Text = address;
+        SetAutoJoinAddress(address);
+        return formatted;
+    }
+
+    /// <summary>是否为本地 6 位房间码格式（XXX-XXX，十六进制大写，例如 A1B-2C3）；陶瓦房间码与占位符都不算。</summary>
+    private static bool IsLocalRoomCode(string? code)
+    {
+        if (code is null || code.Length != 7 || code[3] != '-') return false;
+        for (var i = 0; i < code.Length; i++)
+        {
+            if (i == 3) continue;
+            var c = code[i];
+            if (!((c >= '0' && c <= '9') || (c >= 'A' && c <= 'F'))) return false;
+        }
+        return true;
+    }
+
+    /// <summary>
+    /// 生成房间码 / 复制邀请 / 复制房间信息时自动启动隧道：
+    /// - 已在运行（陶瓦模式还包括已有本地 HTTP 端口 / QA mock）时不重复启动；
+    /// - 陶瓦模式优先已配置的 TunnelExe（为空则 TerracottaService.FindInstalledExe），仍没有可执行文件时明确提示下载 / 配置；
+    /// - 非陶瓦模式缺程序路径、文件不存在，或程序路径仍是陶瓦模块时明确提示选择程序 / 打开下载页。
+    /// </summary>
+    private bool AutoStartTunnelForRoom(out string failureMessage)
+    {
+        failureMessage = "";
+        if (AppServices.Tunnel.IsRunning) return true;
+        var terracotta = IsTerracottaMode();
+        // 陶瓦已有本地 HTTP 端口（外部启动 / QA mock）：视为已在运行，不再启动第二个进程。
+        if (terracotta && TerracottaBridge.ReadPort() is not null) return true;
+
+        var exe = TunnelExe.Text.Trim();
+        if (terracotta && string.IsNullOrWhiteSpace(exe))
+        {
+            exe = TerracottaService.FindInstalledExe() ?? "";
+            if (exe.Length > 0) TunnelExe.Text = exe; // 写入配置并刷新组件状态
+        }
+
+        if (string.IsNullOrWhiteSpace(exe))
+        {
+            failureMessage = terracotta
+                ? "还没有陶瓦模块：请先点「下载陶瓦模块」，或在「程序路径」里选择陶瓦程序后再试。"
+                : $"还没有配置{SelectedTunnelName()}程序：请先在「程序路径」里选择可执行文件，或点「打开下载页」获取后再试。";
+            TunnelStatus.Text = failureMessage;
+            return false;
+        }
+
+        if (terracotta
+            && !string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable(TerracottaBridge.PortOverrideVariable)))
+        {
+            // QA / 自检安全阀：设置了 LCL_TERRACOTTA_PORT（例如 off 模拟未运行）时不启动本机真实陶瓦，
+            // 避免测试误碰正在运行的真实陶瓦；QA 要验证自动启动时请把程序路径指向测试用 exe。
+            var realModule = TerracottaService.FindInstalledExe();
+            if (realModule is not null
+                && string.Equals(exe, realModule, StringComparison.OrdinalIgnoreCase))
+            {
+                failureMessage = $"当前设置了 {TerracottaBridge.PortOverrideVariable}（QA 模拟陶瓦未运行）：已跳过自动启动本机真实陶瓦；请把「程序路径」指向测试用程序，或把 mock 端口设为可用地址后再试。";
+                TunnelStatus.Text = failureMessage;
+                return false;
+            }
+        }
+
+        if (!terracotta)
+        {
+            // 联机页会在程序路径为空时自动填入陶瓦模块路径；非陶瓦方式不能把这个路径当作 FRP / VoxLink 启动。
+            var installedTerracotta = TerracottaService.FindInstalledExe();
+            if (installedTerracotta is not null
+                && string.Equals(exe, installedTerracotta, StringComparison.OrdinalIgnoreCase))
+            {
+                failureMessage = $"当前「{SelectedTunnelName()}」的程序路径仍是陶瓦模块（{Path.GetFileName(exe)}）；请先在「程序路径」里选择{SelectedTunnelName()}程序，或点「打开下载页」获取后再试。";
+                TunnelStatus.Text = failureMessage;
+                return false;
+            }
+        }
+
+        if (!File.Exists(exe))
+        {
+            failureMessage = terracotta
+                ? $"找不到陶瓦程序：{exe}；请重新选择程序路径，或点「下载陶瓦模块」。"
+                : $"找不到{SelectedTunnelName()}程序：{exe}；请重新选择程序路径，或点「打开下载页」获取。";
+            TunnelStatus.Text = failureMessage;
+            return false;
+        }
+
+        var codeForArgs = terracotta
+            ? (_pendingTerracottaRoom ?? "").Replace("-", "")
+            : RoomCode.Text.Replace("-", "");
+        var args = TunnelArgs.Text
+            .Replace("{port}", PortForTunnel())
+            .Replace("{address}", JoinAddress.Text.Trim())
+            .Replace("{code}", codeForArgs);
+        try
+        {
+            if (!AppServices.Tunnel.Start(exe, args)) return true; // 已被其它路径启动：不重复启动
+        }
+        catch (Exception ex)
+        {
+            failureMessage = "自动启动隧道失败：" + ex.Message;
+            TunnelStatus.Text = failureMessage;
+            return false;
+        }
+        UpdateTunnelComponentUi();
+        return true;
+    }
+
+    /// <summary>
+    /// 陶瓦模式「生成房间码」：
+    /// 1) 本地生成合法陶瓦房间码作为「待开房目标码」，但先不显示（清空旧码 / 占位）；只有 host-ok 才显示 state.Room；
+    /// 2) 陶瓦未运行（无端口且隧道未运行）时自动启动：优先已配置的 TunnelExe，为空则 TerracottaService.FindInstalledExe；
+    /// 3) 陶瓦在运行（ReadPort 找到端口）时读取 /state：不在 waiting 就先 /state/ide 重置，再 /state/scanning?room=... 开房；
+    /// 4) 陶瓦未运行 / 暂时连不上时保留目标码，轮询看到 waiting 后由 <see cref="AutoHostPendingTerracottaAsync"/> 自动开房。
+    /// 返回 false 表示未进入等待（并发中 / 自动启动失败）；此时仍可能保留目标码等待用户手动启动陶瓦。
+    /// </summary>
+    private async Task<(bool Started, string? Error)> GenerateTerracottaRoomAsync()
+    {
+        if (_terracottaRoomOpInFlight)
+        {
+            const string busy = "正在与陶瓦同步房间状态，请稍候再试。";
+            JoinStatus.Text = busy;
+            return (false, busy);
+        }
+
+        _terracottaRoomOpInFlight = true;
+        try
+        {
+            var code = TerracottaRoomCode.Generate();
+            _pendingTerracottaRoom = code;
+            _terracottaHostSubmitted = false;
+            _terracottaHostSubmittedAt = default;
+            _lastTerracottaRoom = null;
+            _lastTerracottaState = null;
+            ResetAutoJoinAddress();
+            // 先隐藏旧码 / 不显示生成码：房间码要等陶瓦 host-ok 完成开房后才显示。
+            RoomCode.Text = RoomCodePlaceholder;
+            RoomAddress.Text = "正在启动陶瓦/等待开房…";
+            JoinStatus.Text = "正在启动陶瓦/等待开房…房间开好后会自动显示房间码。";
+            InteropStatus.Text = "正在启动陶瓦并等待开房；房间码会在陶瓦完成开房后显示。";
+            TunnelStatus.Text = "正在启动陶瓦/等待开房…";
+
+            // 默认自动启动隧道：陶瓦已有本地端口（含 QA mock / 外部启动）或隧道进程已运行时不再重复启动。
+            if (TerracottaBridge.ReadPort() is null && !AppServices.Tunnel.IsRunning)
+            {
+                if (!AutoStartTunnelForRoom(out var startError))
+                {
+                    // 目标码保留（不显示）：用户补好程序 / 下载模块后手动启动陶瓦，轮询仍会自动开房。
+                    JoinStatus.Text = startError;
+                    return (false, startError);
+                }
+            }
+
+            if (TerracottaBridge.ReadPort() is not int port)
+            {
+                // 陶瓦未运行 / 刚启动尚未写端口：保留目标码，轮询读不到端口时不会清它；就绪后自动开房。
+                JoinStatus.Text = AppServices.Tunnel.IsRunning
+                    ? "正在启动陶瓦/等待开房…陶瓦就绪后会自动开房，完成后才显示房间码；若当前运行的是其它联机组件，请先停止隧道再试。"
+                    : "正在启动陶瓦/等待开房…";
+                return (true, null);
+            }
+
+            var state = await TerracottaBridge.GetStateAsync(port);
+            if (!IsPendingTerracottaCode(code)) return (true, null); // 请求期间用户已关闭房间 / 停止隧道
+            if (state is null)
+            {
+                // 端口存在但接口暂时不可用（陶瓦可能还在启动）：保留目标码，轮询会继续尝试。
+                JoinStatus.Text = "正在启动陶瓦/等待开房…暂时连不上陶瓦本地接口，就绪后会自动开房。";
+                return (true, null);
+            }
+
+            if (!string.Equals(state.State, "waiting", StringComparison.Ordinal))
+            {
+                // 陶瓦正在别的房间 / 异常 / 加入状态：先重置为 waiting，才能用指定房间码重新开房。
+                var resetOk = await TerracottaBridge.ResetToWaitingAsync(port);
+                if (!IsPendingTerracottaCode(code)) return (true, null);
+                if (!resetOk)
+                {
+                    JoinStatus.Text = "重置陶瓦房间失败（/state/ide 无响应）；将自动重试，也可在陶瓦里返回主页后再点「生成房间码」。";
+                    return (true, null);
+                }
+            }
+
+            if (!IsPendingTerracottaCode(code)) return (true, null);
+            var hosted = await TerracottaBridge.StartHostingAsync(port, code, TerracottaPlayerName());
+            if (!IsPendingTerracottaCode(code)) return (true, null);
+            if (!hosted)
+            {
+                JoinStatus.Text = "陶瓦开房请求失败；陶瓦回到待机后会自动重试，开好房后才会显示房间码。";
+                return (true, null);
+            }
+
+            _terracottaHostSubmitted = true;
+            _terracottaHostSubmittedAt = DateTime.UtcNow;
+            JoinStatus.Text = "正在启动陶瓦/等待开房…进入存档并对局域网开放世界后会自动开房。";
+            InteropStatus.Text = "已请求陶瓦开房；房间码会在陶瓦完成开房后自动显示。";
+            TunnelStatus.Text = "正在启动陶瓦/等待开房…进入存档并对局域网开放后会自动建房。";
+            return (true, null);
+        }
+        finally
+        {
+            _terracottaRoomOpInFlight = false;
+        }
+    }
+
+    /// <summary>轮询发现陶瓦处于 waiting 且有（尚未提交的）待开房目标码时，自动调用 /state/scanning 用它开房。</summary>
+    private async Task AutoHostPendingTerracottaAsync(string code)
+    {
+        if (_terracottaRoomOpInFlight) return;
+        if (!IsPendingTerracottaCode(code)) return;
+        _terracottaRoomOpInFlight = true;
+        try
+        {
+            if (TerracottaBridge.ReadPort() is not int port) return;
+            var state = await TerracottaBridge.GetStateAsync(port);
+            if (state is null || !IsPendingTerracottaCode(code)) return;
+            if (!string.Equals(state.State, "waiting", StringComparison.Ordinal)) return;
+
+            var hosted = await TerracottaBridge.StartHostingAsync(port, code, TerracottaPlayerName());
+            if (!hosted || !IsPendingTerracottaCode(code)) return;
+
+            _terracottaHostSubmitted = true;
+            _terracottaHostSubmittedAt = DateTime.UtcNow;
+            // 房间码仍隐藏：等 host-ok 再由 ApplyTerracottaState 显示 state.Room。
+            TunnelStatus.Text = "正在启动陶瓦/等待开房…进入存档并对局域网开放后会自动建房。";
+            JoinStatus.Text = "正在启动陶瓦/等待开房…进入存档并对局域网开放世界即可。";
+        }
+        catch (Exception ex)
+        {
+            AppServices.Log("陶瓦自动开房失败：" + ex.Message);
+        }
+        finally
+        {
+            _terracottaRoomOpInFlight = false;
+        }
+    }
+
+    /// <summary>界面上的陶瓦房间码是否已经由陶瓦确认开好（host-ok 且与当前显示的码一致）。</summary>
+    private bool IsCurrentTerracottaRoomReady()
+    {
+        if (_pendingTerracottaRoom is not null) return false;
+        var code = RoomCode.Text.Trim();
+        if (!TerracottaRoomCode.IsValid(code)) return false;
+        return _lastTerracottaRoom is not null
+               && string.Equals(_lastTerracottaRoom, code, StringComparison.OrdinalIgnoreCase)
+               && string.Equals(_lastTerracottaState, "host-ok", StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// 界面上的陶瓦房间码是否已经可以直接加入：自己是房主且 host-ok，或作为加入方已 guest-ok（房主的房间已开好）。
+    /// 用于复制邀请 / 房间信息时判断是否还需要提示「等房主开好房」。
+    /// </summary>
+    private bool IsCurrentTerracottaRoomJoinable()
+    {
+        if (IsCurrentTerracottaRoomReady()) return true;
+        if (_pendingTerracottaRoom is not null) return false;
+        var code = RoomCode.Text.Trim();
+        return _lastTerracottaRoom is not null
+               && string.Equals(_lastTerracottaRoom, code, StringComparison.OrdinalIgnoreCase)
+               && string.Equals(_lastTerracottaState, "guest-ok", StringComparison.Ordinal);
+    }
+
+    /// <summary>界面上是否显示着非占位的房间码。</summary>
+    private bool HasRoomCode()
+    {
+        var code = RoomCode.Text.Trim();
+        return code.Length > 0 && code != RoomCodePlaceholder && !code.Contains('—');
+    }
+
+    /// <summary>
+    /// 陶瓦状态回到 waiting / exception 或没有 room 时是否应清空当前房间码：
+    /// 陶瓦方式下总是清空；非陶瓦方式下只清理仍属于陶瓦的房间码，避免误清本地 6 位房间码。
+    /// </summary>
+    private bool ShouldClearRoomForTerracottaState()
+    {
+        if (IsTerracottaMode()) return true;
+        var code = RoomCode.Text.Trim();
+        if (!HasRoomCode()) return true;
+        if (_lastTerracottaRoom is not null
+            && string.Equals(code, _lastTerracottaRoom, StringComparison.OrdinalIgnoreCase))
+        {
+            return true;
+        }
+        return TerracottaRoomCode.IsValid(code);
+    }
+
+    /// <summary>清空房间码、本机地址、待用码与自动填入的加入地址；不动联机方式 / 组件配置。</summary>
+    private void ClearRoomState()
+    {
+        RoomCode.Text = RoomCodePlaceholder;
+        RoomAddress.Text = "";
+        _pendingTerracottaRoom = null;
+        _terracottaHostSubmitted = false;
+        _terracottaHostSubmittedAt = default;
+        _lastTerracottaRoom = null;
+        _lastTerracottaState = null;
+        ResetAutoJoinAddress();
+    }
+
+    /// <summary>自动填入「加入地址」并记住它；只有仍是该自动值时清理才会恢复默认，不覆盖用户手动输入。</summary>
+    private void SetAutoJoinAddress(string address)
+    {
+        JoinAddress.Text = address;
+        _autoJoinAddress = address;
+    }
+
+    private void ResetAutoJoinAddress()
+    {
+        var auto = _autoJoinAddress;
+        _autoJoinAddress = null;
+        if (auto is not null && string.Equals(JoinAddress.Text.Trim(), auto, StringComparison.OrdinalIgnoreCase))
+        {
+            JoinAddress.Text = DefaultJoinAddress;
         }
     }
 
@@ -2012,10 +2622,106 @@ public partial class GamesView : UserControl
         var address = JoinAddress.Text.Trim();
         if (string.IsNullOrWhiteSpace(address))
         {
-            JoinStatus.Text = "请输入房间地址。";
+            JoinStatus.Text = "请输入房间地址或陶瓦房间码。";
             return;
         }
+
+        // 陶瓦房间码（U/XXXX-XXXX-XXXX-XXXX）：走陶瓦 /state/guesting 加入，而不是当作 Minecraft 服务器地址启动。
+        // 只认带 U/ 前缀的规范格式，避免把纯字母主机名误判成房间码。
+        if (TerracottaRoomCode.IsValid(address) && TerracottaRoomCode.Normalize(address) is { } terracottaRoom)
+        {
+            if (!IsTerracottaMode())
+            {
+                JoinStatus.Text = "这是陶瓦房间码：请先把「联机方式」切到「陶瓦」（或点「使用陶瓦房间码」），再点「加入」。";
+                return;
+            }
+            await JoinTerracottaRoomAsync(terracottaRoom);
+            return;
+        }
+
         await LaunchAsync(null, address);
+    }
+
+    /// <summary>
+    /// 用陶瓦房间码加入朋友的房间：陶瓦需在运行且处于 waiting；不在 waiting 时先 /state/ide 重置，
+    /// 再调 /state/guesting?room=...。加入成功后由轮询在 guest-ok 时自动填入直连地址，再点「加入」启动游戏。
+    /// </summary>
+    private async Task JoinTerracottaRoomAsync(string roomCode)
+    {
+        if (_terracottaRoomOpInFlight)
+        {
+            JoinStatus.Text = "正在与陶瓦同步房间状态，请稍候再试。";
+            return;
+        }
+        if (TerracottaBridge.ReadPort() is not int port)
+        {
+            JoinStatus.Text = "还没有运行中的陶瓦：请先启动陶瓦（可在右侧点「启动隧道」），再点「加入」。";
+            return;
+        }
+
+        _terracottaRoomOpInFlight = true;
+        string? launchAddress = null;
+        try
+        {
+            // 加入朋友的房间会离开当前房间：先丢弃待用码 / 旧房间显示，避免加入失败后又被自动开房（也不动输入框里的房间码）。
+            ClearRoomState();
+
+            var state = await TerracottaBridge.GetStateAsync(port);
+            if (state is null)
+            {
+                JoinStatus.Text = "暂时连不上陶瓦本地接口，请稍候再试。";
+                return;
+            }
+
+            if (state.State.StartsWith("guest", StringComparison.Ordinal)
+                && string.Equals(state.Room, roomCode, StringComparison.OrdinalIgnoreCase))
+            {
+                if (state.State == "guest-ok" && !string.IsNullOrWhiteSpace(state.Url))
+                {
+                    // 已经连上（例如连接期间又点了一次「加入」）：直接填入直连地址并启动游戏。
+                    launchAddress = state.Url.Contains(':') ? state.Url : state.Url + ":25565";
+                    SetAutoJoinAddress(launchAddress);
+                    return;
+                }
+                JoinStatus.Text = $"陶瓦正在连接房间 {roomCode}，请稍候；连接成功后会自动填入直连地址。";
+                return;
+            }
+
+            if (!string.Equals(state.State, "waiting", StringComparison.Ordinal))
+            {
+                // 正在房主 / 其它房间 / 异常状态：先重置为待机，才能以加入方身份加入新房间。
+                var resetOk = await TerracottaBridge.ResetToWaitingAsync(port);
+                if (!resetOk)
+                {
+                    JoinStatus.Text = "重置陶瓦房间失败（/state/ide 无响应）；请稍候重试，或在陶瓦里返回主页后再加入。";
+                    return;
+                }
+            }
+
+            var joined = await TerracottaBridge.JoinRoomAsync(port, roomCode, TerracottaPlayerName());
+            if (!joined)
+            {
+                JoinStatus.Text = "陶瓦加入请求失败：请确认房间码正确且陶瓦处于待机后重试。";
+                return;
+            }
+            JoinStatus.Text = $"已请求陶瓦加入房间 {roomCode}；连接成功后会自动填入直连地址，再点「加入」启动游戏。";
+            InteropStatus.Text = "正在通过陶瓦加入房间；连接成功后会在「加入地址」填入直连地址。";
+        }
+        catch (Exception ex)
+        {
+            AppServices.Log("陶瓦加入房间失败：" + ex.Message);
+            JoinStatus.Text = "陶瓦加入房间失败：" + ex.Message;
+        }
+        finally
+        {
+            _terracottaRoomOpInFlight = false;
+        }
+
+        if (launchAddress is not null)
+        {
+            JoinStatus.Text = "已通过陶瓦加入房间，正在启动游戏…";
+            await LaunchAsync(null, launchAddress);
+        }
     }
 
     private static string LocalAddress()
@@ -2032,290 +2738,6 @@ public partial class GamesView : UserControl
         }
     }
 
-    /* ---------------- 多开 ---------------- */
-
-/// <summary>多开页账户下拉的数据源。</summary>
-private void LoadAccounts()
-{
-    _accountItems.Clear();
-    foreach (var account in _store.Accounts)
-    {
-        var type = account.Type switch
-        {
-            "offline" => "离线账户",
-            "microsoft" => "微软正版",
-            "thirdparty" or "authlib" => "第三方账户",
-            _ => "账户",
-        };
-        _accountItems.Add(new AccountItem
-        {
-            Account = account,
-            Name = account.Name,
-            TypeText = type,
-            Initial = string.IsNullOrWhiteSpace(account.Name) ? "?" : account.Name[..1].ToUpperInvariant(),
-        });
-    }
-}
-/// <summary>多开方案的一行：序号 + 账户下拉 + 版本下拉 + 删除；整行是一张轻量卡片。</summary>
-private readonly List<(ComboBox Account, ComboBox Instance, Border Card, TextBlock Index)> _multiRows = new();
-
-/// <summary>进入多开页时准备默认方案（当前账户 / 当前版本）。</summary>
-private void LoadMultiInstanceSummary()
-{
-    if (_multiRows.Count == 0 && _accountItems.Count > 0 && _store.Instances.Count > 0)
-    {
-        AddMultiRow(_store.ActiveAccount, _store.ActiveInstance);
-    }
-    UpdateMultiSelection();
-}
-
-/// <summary>账户/版本变化后重建方案行。</summary>
-private void ResetMultiRows()
-{
-    _multiRows.Clear();
-    MultiRowsPanel.Children.Clear();
-}
-private void MultiAddRow_Click(object sender, RoutedEventArgs e) => AddMultiRow(null, null);
-
-    /// <summary>
-    /// 多开下拉的自定义模板：GlassComboBox 的选中项展示不走 DisplayMemberPath，
-    /// 这里显式给 ItemTemplate，保证选中框与下拉项都显示友好名称而不是对象类型名。
-    /// </summary>
-    private static DataTemplate ChoiceTemplate(string path)
-    {
-        var factory = new FrameworkElementFactory(typeof(TextBlock));
-        factory.SetBinding(TextBlock.TextProperty, new Binding(path));
-        factory.SetValue(TextBlock.TextTrimmingProperty, TextTrimming.CharacterEllipsis);
-        factory.SetValue(TextBlock.VerticalAlignmentProperty, VerticalAlignment.Center);
-        return new DataTemplate { VisualTree = factory };
-    }
-
-private void AddMultiRow(Account? account, Instance? instance)
-{
-    if (_accountItems.Count == 0 || _store.Instances.Count == 0)
-    {
-        UpdateMultiSelection();
-        return;
-    }
-
-    var card = new Border { Style = (Style)FindResource("MultiRowCard") };
-    var row = new Grid();
-    row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-    row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-    row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-    row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-    row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-    row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-
-    // 行首序号：删除行后由 RenumberMultiRows 重新编号
-    var indexText = new TextBlock
-    {
-        Style = (Style)FindResource("MultiRowIndexText"),
-        Text = (_multiRows.Count + 1).ToString(),
-    };
-    var indexBadge = new Border
-    {
-        Style = (Style)FindResource("MultiRowIndex"),
-        Child = indexText,
-        Margin = new Thickness(0, 0, 6, 0),
-    };
-
-    var accountLabel = new TextBlock
-    {
-        Text = "账户",
-        Style = (Style)FindResource("MultiRowLabel"),
-        Margin = new Thickness(2, 0, 7, 0),
-    };
-    var accountBox = new ComboBox
-    {
-        Style = (Style)FindResource("GlassComboBox"),
-        ItemsSource = _accountItems,
-        ItemTemplate = ChoiceTemplate(nameof(AccountItem.DisplayName)),
-        Height = 32,
-        Margin = new Thickness(0, 0, 10, 0),
-        VerticalAlignment = VerticalAlignment.Center,
-    };
-    var accountMatch = _accountItems.FirstOrDefault(item => account is not null && item.Account.Id == account.Id);
-    accountBox.SelectedItem = accountMatch ?? _accountItems[0];
-
-    var launchLabel = new TextBlock
-    {
-        Text = "启动版本",
-        Style = (Style)FindResource("MultiRowLabel"),
-        Margin = new Thickness(0, 0, 7, 0),
-    };
-    var instanceBox = new ComboBox
-    {
-        Style = (Style)FindResource("GlassComboBox"),
-        ItemsSource = _store.Instances,
-        ItemTemplate = ChoiceTemplate(nameof(Instance.Name)),
-        Height = 32,
-        Margin = new Thickness(0, 0, 10, 0),
-        VerticalAlignment = VerticalAlignment.Center,
-    };
-    instanceBox.SelectedItem = instance is not null && _store.Instances.Contains(instance)
-        ? instance
-        : (_store.ActiveInstance is { } active && _store.Instances.Contains(active) ? active : _store.Instances[0]);
-
-    var remove = new Button
-    {
-        Content = "✕",
-        Style = (Style)FindResource("GhostButton"),
-        Width = 30,
-        Height = 30,
-        Padding = new Thickness(0),
-        HorizontalAlignment = HorizontalAlignment.Right,
-        ToolTip = "移除这一行",
-    };
-
-    Grid.SetColumn(indexBadge, 0);
-    Grid.SetColumn(accountLabel, 1);
-    Grid.SetColumn(accountBox, 2);
-    Grid.SetColumn(launchLabel, 3);
-    Grid.SetColumn(instanceBox, 4);
-    Grid.SetColumn(remove, 5);
-    row.Children.Add(indexBadge);
-    row.Children.Add(accountLabel);
-    row.Children.Add(accountBox);
-    row.Children.Add(launchLabel);
-    row.Children.Add(instanceBox);
-    row.Children.Add(remove);
-    card.Child = row;
-
-    var entry = (accountBox, instanceBox, card, indexText);
-    _multiRows.Add(entry);
-    MultiRowsPanel.Children.Add(card);
-
-    remove.Click += (_, _) =>
-    {
-        _multiRows.Remove(entry);
-        MultiRowsPanel.Children.Remove(card);
-        RenumberMultiRows();
-        UpdateMultiSelection();
-    };
-    accountBox.SelectionChanged += (_, _) => UpdateMultiSelection();
-    instanceBox.SelectionChanged += (_, _) => UpdateMultiSelection();
-    UpdateMultiSelection();
-}
-
-/// <summary>删除某一行后重排剩余行的序号。</summary>
-private void RenumberMultiRows()
-{
-    for (var i = 0; i < _multiRows.Count; i++) _multiRows[i].Index.Text = (i + 1).ToString();
-}
-
-private void UpdateMultiSelection()
-{
-    var valid = _multiRows.Count(pair => pair.Account.SelectedItem is AccountItem && pair.Instance.SelectedItem is Instance);
-    MultiSummary.Text = _multiRows.Count == 0
-        ? "还没有多开方案，点「添加一行」选择账户与版本。"
-        : $"共 {_multiRows.Count} 行方案，其中 {valid} 行可用；将按行依次启动。";
-    MultiAccountsEmptyPlaceholder();
-
-    var warning = _store.Instances.Count == 0
-        ? "还没有游戏版本，请先到「版本」页创建并安装一个版本。"
-        : _accountItems.Count == 0
-            ? "还没有账户，请先到「账户」页添加离线或正版账户。"
-            : valid == 0
-                ? "请至少选择一行有效的「账户 + 版本」。"
-                : "";
-    MultiWarnings.Text = warning;
-    MultiWarnings.Visibility = warning.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
-}
-
-/// <summary>账户/版本缺失时在列表区域显示提示，而不是留空白。</summary>
-private void MultiAccountsEmptyPlaceholder()
-{
-    var hasData = _accountItems.Count > 0 && _store.Instances.Count > 0;
-    if (hasData || MultiRowsPanel.Children.Count > 0) return;
-    var hintText = new TextBlock
-    {
-        Text = _accountItems.Count == 0
-            ? "先在「账户」页添加账户，再回来配置多开方案。"
-            : "先在「版本」页创建并安装版本，再回来配置多开方案。",
-        Style = (Style)FindResource("MutedText"),
-        TextAlignment = TextAlignment.Center,
-        TextWrapping = TextWrapping.Wrap,
-    };
-    MultiRowsPanel.Children.Add(new Border
-    {
-        Style = (Style)FindResource("EmptyStateCard"),
-        Padding = new Thickness(18, 16, 18, 16),
-        Margin = new Thickness(0, 4, 0, 4),
-        Child = hintText,
-    });
-}
-
-private void OpenInstances_Click(object sender, RoutedEventArgs e)
-    => (Window.GetWindow(this) as MainWindow)?.NavigateTo("instances");
-
-private void OpenAccounts_Click(object sender, RoutedEventArgs e)
-    => (Window.GetWindow(this) as MainWindow)?.NavigateTo("accounts");
-
-private async void MultiLaunch_Click(object sender, RoutedEventArgs e)
-{
-    if (_launching) return;
-
-    var plans = _multiRows
-        .Select(pair => (
-            Account: (pair.Account.SelectedItem as AccountItem)?.Account,
-            Instance: pair.Instance.SelectedItem as Instance))
-        .Where(plan => plan.Account is not null && plan.Instance is not null)
-        .Select(plan => (plan.Account!, plan.Instance!))
-        .ToList();
-    if (plans.Count == 0)
-    {
-        MultiStatus.Text = "请至少配置一行有效的「账户 + 版本」。";
-        return;
-    }
-
-    _launching = true;
-    try
-    {
-        var ok = 0;
-        var errors = new List<string>();
-        LaunchResult? reportFailure = null;
-        Instance? reportInstance = null;
-        IReadOnlyList<string> reportLogs = Array.Empty<string>();
-        foreach (var (account, instance) in plans)
-        {
-            MultiStatus.Text = $"正在启动 {account.Name} → {instance.Name} …";
-            var progress = new Progress<LaunchProgress>(p => MultiStatus.Text = $"{account.Name} → {instance.Name}：{p.Detail}");
-            var result = await AppServices.Launcher.LaunchAsync(instance, account, null, progress, allowMultiple: true);
-            if (result.Ok)
-            {
-                ok++;
-            }
-            else
-            {
-                errors.Add($"{account.Name} → {instance.Name}：{result.Error}");
-                if (reportFailure is null && !result.NeedsJava && !result.NeedsLogin)
-                {
-                    reportFailure = result;
-                    reportInstance = instance;
-                    reportLogs = AppServices.Launcher.RecentLogLines;
-                }
-            }
-        }
-        MultiStatus.Text = errors.Count == 0
-            ? $"已启动 {ok} 个游戏进程。"
-            : $"成功 {ok} 个，失败 {errors.Count} 个\n{string.Join('\n', errors)}";
-
-        if (reportFailure is not null && reportInstance is not null)
-        {
-            LaunchErrorView.Show(AppServices.Crash.AnalyzeLaunchFailure(reportInstance, reportFailure, reportLogs));
-        }
-    }
-    catch (Exception ex)
-    {
-        MultiStatus.Text = "多开失败：" + ex.Message;
-        AppServices.Log("多开失败：" + ex);
-    }
-    finally
-    {
-        _launching = false;
-    }
-}
 /* ---------------- 启动 ---------------- */
 
     /// <summary>用当前版本启动；存档列表之外的入口（联机等）保持原有行为。</summary>
@@ -2396,31 +2818,11 @@ private async void MultiLaunch_Click(object sender, RoutedEventArgs e)
             case "join":
                 JoinStatus.Text = text;
                 break;
-            case "multi":
-                MultiStatus.Text = text;
-                break;
             default:
                 SavesEmpty.Visibility = Visibility.Visible;
                 SavesEmpty.Text = text;
                 break;
         }
-    }
-
-    /// <summary>游戏截图列表里的一项：缩略图由扫描时解码并冻结，预览时再按大图解码。</summary>
-    public sealed class ScreenshotItem
-    {
-        public string FullPath { get; init; } = "";
-        public string FileName { get; init; } = "";
-
-        /// <summary>归属版本的显示名，例如「生存 · 1.20.1 · Fabric」；游戏根目录截图显示「游戏根目录」。</summary>
-        public string InstanceLabel { get; init; } = "";
-
-        public DateTime Time { get; init; }
-        public string TimeText { get; init; } = "";
-        public string SizeText { get; init; } = "";
-
-        /// <summary>约 160px 宽的缩略图；解码失败时为 null，卡片显示占位图形。</summary>
-        public BitmapImage? Thumbnail { get; init; }
     }
 
     private void LoadBackups()
@@ -2678,35 +3080,6 @@ private async void MultiLaunch_Click(object sender, RoutedEventArgs e)
                 if (_sizeText == value) return;
                 _sizeText = value;
                 PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(SizeText)));
-            }
-        }
-
-        public event PropertyChangedEventHandler? PropertyChanged;
-    }
-
-    public sealed class AccountItem : INotifyPropertyChanged
-    {
-        private bool _selected;
-
-        public Account Account { get; init; } = new();
-        public string Name { get; init; } = "";
-        public string TypeText { get; init; } = "";
-        public string Initial { get; init; } = "";
-        /// <summary>同名账户用「名字 · 类型」区分，避免多开时选错。</summary>
-        public string DisplayName => string.IsNullOrWhiteSpace(TypeText) ? Name : $"{Name} · {TypeText}";
-
-        /// <summary>账户头像：本地皮肤 / 已缓存的远程皮肤裁剪头颅；离线账户可借用微软账户头像，最后回退 Steve/Alex。</summary>
-        public ImageSource? Avatar
-            => PageImages.LoadHead(AccountSkins.ResolveHeadSource(null, Account)) ?? PageImages.DefaultHeadFor(Account);
-
-        public bool Selected
-        {
-            get => _selected;
-            set
-            {
-                if (_selected == value) return;
-                _selected = value;
-                PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Selected)));
             }
         }
 

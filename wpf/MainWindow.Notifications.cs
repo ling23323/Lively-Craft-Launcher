@@ -9,10 +9,10 @@ using LivelyCraft.ViewModels;
 
 namespace LivelyCraft;
 
-/// <summary>通知与进度：左下角全局进度卡片、短暂 Toast 提示。</summary>
+/// <summary>通知与进度：右下角全局进度卡片、左下角短暂 Toast 提示。</summary>
 public partial class MainWindow
 {
-    /* ---------------- 全局进度卡片：左下角的启动 / 安装 / 修复进度 ---------------- */
+    /* ---------------- 全局进度卡片：右下角的启动 / 安装 / 修复进度 ---------------- */
 
     private bool _globalProgressVisible;
     private bool _bottomLeftCardVisible;
@@ -31,7 +31,7 @@ public partial class MainWindow
             }));
     }
 
-    /// <summary>把最新快照应用到左下角卡片：空闲时淡出收起，有任务或结束文案时淡入。</summary>
+    /// <summary>把最新快照应用到右下角卡片：空闲时淡出收起，有任务或结束文案时淡入。</summary>
     private void ApplyGlobalProgress(GlobalProgressState state)
     {
         // 并发的全局任务可能让事件乱序到达：丢弃比已应用快照更旧的快照。
@@ -68,7 +68,7 @@ public partial class MainWindow
         ShowBottomLeftCard();
     }
 
-    /// <summary>显示左下角合并卡片（运行中版本 + 进度共用）；开启界面动画时淡入 + 轻微上移。</summary>
+    /// <summary>显示右下角合并卡片（运行中版本 + 进度共用）；开启界面动画时淡入 + 轻微上移。</summary>
     private void ShowBottomLeftCard()
     {
         if (_bottomLeftCardVisible) return;
@@ -98,7 +98,7 @@ public partial class MainWindow
         if (!_runningGamesVisible) HideBottomLeftCard();
     }
 
-    /// <summary>收起左下角合并卡片（进度和运行中版本都不再需要时）。</summary>
+    /// <summary>收起右下角合并卡片（进度和运行中版本都不再需要时）。</summary>
     private void HideBottomLeftCard()
     {
         if (!_bottomLeftCardVisible) return;
@@ -152,7 +152,7 @@ public partial class MainWindow
     private int _toastGeneration;
 
     /// <summary>
-    /// 在右下角弹出一条自动消失的 toast；没有主窗口时静默忽略。
+    /// 在左下角弹出一条自动消失的 toast；没有主窗口时静默忽略。
     /// 可从任意线程调用（内部会切回 UI 线程）。
     /// </summary>
     public static void ShowToast(string message) => ShowToast(message, warning: false);

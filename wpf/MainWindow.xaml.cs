@@ -44,6 +44,8 @@ public partial class MainWindow : Window
     private readonly ObservableCollection<CommandPaletteItem> _paletteResults = new();
     private bool _paletteOpen;
     private string _backdropPath = "";
+    /// <summary>正在执行启动参数（LCL_START_PAGE / LCL_START_SUB / LCL_START_DIALOG）的首次路由。</summary>
+    private bool _startupPageNavigation;
 
     /// <summary>背景图压暗层（运行时创建，见 <see cref="EnsureBackdropDimLayer"/>）。</summary>
     private System.Windows.Shapes.Rectangle? _backdropDimLayer;
@@ -77,10 +79,10 @@ public partial class MainWindow : Window
         AppServices.Launcher.Exited += OnLauncherExitedForCrash;
         AppServices.Launcher.Launched += OnLauncherLaunchedApplyBehavior;
         AppServices.Launcher.Exited += OnLauncherExitedRefreshGameState;
-        ApplyStatusBar();
+        ApplyWindowTitle();
         ApplyBackdrop();
         AppServices.SettingsChanged += OnAppSettingsChanged;
-        // 全局进度（安装 / 修复 / 启动）→ 左下角任务卡片；静态事件不能持有窗口，关闭时解除订阅。
+        // 全局进度（安装 / 修复 / 启动）→ 右下角任务卡片；静态事件不能持有窗口，关闭时解除订阅。
         GlobalProgress.Changed += OnGlobalProgressChanged;
         ApplyGlobalProgress(GlobalProgress.Current);
         Closed += (_, _) =>
@@ -104,7 +106,19 @@ public partial class MainWindow : Window
             if (e.PropertyName == nameof(ShellViewModel.CurrentView)) AnimateContent();
         };
         var startPage = Environment.GetEnvironmentVariable("LCL_START_PAGE");
-        if (!string.IsNullOrWhiteSpace(startPage)) NavigateTo(startPage);
+        if (!string.IsNullOrWhiteSpace(startPage))
+        {
+            // 启动直达不属于「从某个页面打开下载任务」：不记录返回来源，返回上级时回退下载页。
+            _startupPageNavigation = true;
+            try
+            {
+                NavigateTo(startPage);
+            }
+            finally
+            {
+                _startupPageNavigation = false;
+            }
+        }
         // QA / 截图辅助：LCL_DROP_OVERLAY=import|login 在窗口显示后直接展示拖拽提示层
         // （拖拽状态无法用脚本模拟，这里留一个只影响显示、不影响数据的预览入口）。
         var dropOverlayDemo = Environment.GetEnvironmentVariable("LCL_DROP_OVERLAY");
@@ -125,21 +139,26 @@ public partial class MainWindow : Window
         var startSub = Environment.GetEnvironmentVariable("LCL_START_SUB");
         if (!string.IsNullOrWhiteSpace(startSub))
         {
-            // 工具页的分区（日志分析 / 分享 / 清理 / 截图 / 投影）也不在侧栏导航里：
+            // 工具页的分区（日志分析 / 分享 / 清理 / 投影）也不在侧栏导航里：
             // LCL_START_PAGE=tools + LCL_START_SUB=analyze 直接进入对应分区。
             if (IsToolsPageKey(startPage))
             {
                 OpenDataTools(startSub);
             }
-            // 游戏相关页面不在侧栏导航里，需要用主页入口同一套方法打开（截图 / 冒烟脚本也走这里）
+            // 游戏相关页面不在侧栏导航里，需要用主页入口同一套方法打开（冒烟脚本也走这里）
             else if (IsGamePageKey(startPage))
             {
-                // 旧的 games/server 子页已移除：旧脚本传入时回退到存档页，避免空白页。
+                // 旧的 games/server、games/multi、games/screenshots 等子页已移除：统一回退到存档页，避免空白页。
                 _vm.OpenGamePage(NormalizeGameSubKey(startSub));
+            }
+            // 已移除的「多开」「游戏截图」旧子页路由回退到存档页，避免旧脚本落到错误的设置分区。
+            else if (startSub is "multi" or "screenshots" or "server")
+            {
+                _vm.OpenGamePage("saves");
             }
             else if (IsToolsSubKey(startSub) && !IsGameSubKey(startSub))
             {
-                // 只设置 LCL_START_SUB 时也能进工具页（screenshots 有歧义，保留给游戏截图页）。
+                // 只设置 LCL_START_SUB 时也能进工具页（日志分析 / 日志分享 / 清理 / 投影）。
                 OpenDataTools(startSub);
             }
             else if (string.Equals(startSub, "account", StringComparison.OrdinalIgnoreCase)
@@ -367,26 +386,29 @@ public partial class MainWindow : Window
     private void OnAppSettingsChanged()
         => Dispatcher.BeginInvoke(new Action(() =>
         {
-            ApplyStatusBar();
+            ApplyWindowTitle();
             ApplyBackdrop();
+            // 隐藏入口 / 游戏页入口开关立即生效：签名没变时 RefreshNav 直接返回，不会重建导航或闪动。
+            _vm.RefreshNav();
         }));
 
-    private static bool IsGamePageKey(string? key) => key is "games" or "saves" or "servers" or "join" or "multi";
+    /// <summary>游戏相关页面：多开 / 游戏截图入口已移除，旧 key 由 NormalizeGameSubKey 回退到存档页。</summary>
+    private static bool IsGamePageKey(string? key) => key is "games" or "saves" or "servers" or "join";
 
     /// <summary>「工具」页本身（不在侧栏导航里，页面内部有自己的左侧菜单）。</summary>
     private static bool IsToolsPageKey(string? key) => string.Equals(key, "tools", StringComparison.Ordinal);
 
-    /// <summary>工具页的分区 key：日志分析 / 日志分享 / 存储与清理 / 截图 / 投影。</summary>
+    /// <summary>工具页的分区 key：日志分析 / 日志分享 / 存储与清理 / 投影。</summary>
     private static bool IsToolsSubKey(string? key)
-        => key is "tools" or "analyze" or "share" or "cleanup" or "screenshots" or "schematics";
+        => key is "tools" or "analyze" or "share" or "cleanup" or "schematics";
 
-    /// <summary>游戏页面的分区 key（"screenshots" 与工具页重名，外部导航保留给游戏截图页）。</summary>
+    /// <summary>游戏页面的分区 key（多开 / 游戏截图已移除，旧的 multi / screenshots 由调用方回退到存档页）。</summary>
     private static bool IsGameSubKey(string? key)
-        => key is "saves" or "servers" or "join" or "multi" or "screenshots";
+        => key is "saves" or "servers" or "join";
 
     /// <summary>
-    /// 游戏子页 key 收敛：旧的 "server" 子页 key 回退到存档页
-    /// （"servers" 仍是有效的服务器列表页），保证 LCL_START_PAGE=games&SUB=server 这类旧脚本不会打开空白页。
+    /// 游戏子页 key 收敛：旧的 "server" 以及已移除的 "multi" / "screenshots" 等子页 key 统一回退到存档页
+    /// （"servers" 仍是有效的服务器列表页），保证 LCL_START_PAGE=games&amp;SUB=server 这类旧脚本不会打开空白页。
     /// </summary>
     private static string NormalizeGameSubKey(string? key)
     {
@@ -394,7 +416,7 @@ public partial class MainWindow : Window
         return IsGameSubKey(text) ? text : "saves";
     }
 
-    /// <summary>左下角「运行中」按钮是否处于显示状态：只在显示 / 隐藏切换时播动画，重复事件不重放。</summary>
+    /// <summary>右下角卡片里的「运行中」按钮是否处于显示状态：只在显示 / 隐藏切换时播动画，重复事件不重放。</summary>
     private bool _runningGamesVisible;
 
     /// <summary>显示 / 隐藏动画代际：淡出途中重新显示时让旧的收起回调失效。</summary>
@@ -523,26 +545,34 @@ public partial class MainWindow : Window
             _vm.OpenInstanceSettings();
             return;
         }
+        // 下载任务页「返回上级」：回到打开下载任务之前的页面（来源入口 / 子页被隐藏或无来源时回退下载页）。
+        if (string.Equals(key, "back-download-tasks", StringComparison.OrdinalIgnoreCase))
+        {
+            _vm.ReturnFromDownloadTasks();
+            return;
+        }
         // 下载任务页不在侧栏导航里（合成页面），外部路由 LCL_START_PAGE=download-tasks 打开。
         if (string.Equals(key, "download-tasks", StringComparison.OrdinalIgnoreCase))
         {
-            _vm.OpenDownloadTasks();
+            // 启动直达（LCL_START_PAGE=download-tasks）没有来源，返回上级时回退下载页；
+            // 其余入口（侧栏 / 全局进度卡 / 命令面板等）记录当前页面作为返回来源。
+            _vm.OpenDownloadTasks(rememberReturnSource: !_startupPageNavigation);
             return;
         }
         // 工具页：既支持 "tools"（默认日志分析），也支持直接给分区 key（analyze / share / cleanup / schematics）。
-        // "screenshots" 保留给游戏截图页（版本设置里的「游戏截图」按钮依赖它）。
-        if (IsToolsPageKey(key) || (IsToolsSubKey(key) && !IsGameSubKey(key)))
+        if (IsToolsPageKey(key) || IsToolsSubKey(key))
         {
             OpenDataTools(IsToolsPageKey(key) ? null : key);
             return;
         }
-        // 旧的 "server" 路由重定向到存档页，外部脚本 / 旧快捷方式仍能打开有效页面。
-        if (string.Equals(key.Trim(), "server", StringComparison.OrdinalIgnoreCase))
+        // 已移除的「多开」「游戏截图」以及旧的 "server" 路由统一回退到存档页，外部脚本 / 旧快捷方式仍能打开有效页面。
+        if ((key is "multi" or "screenshots") || string.Equals(key.Trim(), "server", StringComparison.OrdinalIgnoreCase))
         {
             _vm.OpenGamePage("saves");
             return;
         }
-        if (string.Equals(key, "games", StringComparison.Ordinal) || key is "saves" or "servers" or "join" or "multi" or "screenshots")
+        // 游戏相关页面不在侧栏导航里，走主页入口同一套方法（旧的 games 页面默认打开存档页）。
+        if (string.Equals(key, "games", StringComparison.Ordinal) || key is "saves" or "servers" or "join")
         {
             _vm.OpenGamePage(string.Equals(key, "games", StringComparison.Ordinal) ? "saves" : key);
             return;
@@ -591,64 +621,15 @@ public partial class MainWindow : Window
         }
     }
 
-    /// <summary>状态栏与窗口标题：版本号、Java 检测结果与自定义信息。</summary>
-    private void ApplyStatusBar()
+    /// <summary>窗口标题：自定义信息进窗口标题（状态栏已移除，不再显示版本号 / Java 检测结果）。</summary>
+    private void ApplyWindowTitle()
     {
         var settings = AppServices.Store.Settings;
         var custom = settings.CustomInfo?.Trim();
         Title = string.IsNullOrWhiteSpace(custom)
             ? "Lively Craft Launcher"
             : $"Lively Craft Launcher · {custom}";
-        VersionStatus.Text = $"v{AppServices.Version}";
         _vm.RefreshActive();
-        UpdateJavaStatus();
-    }
-
-    private bool _javaDetectStarted;
-
-    /// <summary>Java 检测移到后台：首次检测会扫描目录 / 启动 java.exe，放在 UI 线程会拖慢首帧。</summary>
-    private void UpdateJavaStatus()
-    {
-        if (_javaDetectStarted)
-        {
-            // 已有缓存时 Detect() 是纯内存读取，可以同步更新
-            try
-            {
-                var cached = AppServices.Java.Detect();
-                JavaStatus.Text = cached.Count == 0
-                    ? "未检测到 Java"
-                    : cached.Count == 1
-                        ? $"Java {cached[0].Major} ({cached[0].Vendor})"
-                        : $"Java {cached[0].Major} · 共检测到 {cached.Count} 个";
-            }
-            catch
-            {
-                JavaStatus.Text = "Java 检测失败";
-            }
-            return;
-        }
-
-        _javaDetectStarted = true;
-        JavaStatus.Text = "检测 Java 中…";
-        _ = Task.Run(() =>
-        {
-            try
-            {
-                var runtimes = AppServices.Java.Detect();
-                Dispatcher.BeginInvoke(new Action(() =>
-                {
-                    JavaStatus.Text = runtimes.Count == 0
-                        ? "未检测到 Java"
-                        : runtimes.Count == 1
-                            ? $"Java {runtimes[0].Major} ({runtimes[0].Vendor})"
-                            : $"Java {runtimes[0].Major} · 共检测到 {runtimes.Count} 个";
-                }));
-            }
-            catch
-            {
-                Dispatcher.BeginInvoke(new Action(() => JavaStatus.Text = "Java 检测失败"));
-            }
-        });
     }
 
     /* ---------------- 窗口圆角：Windows 11 走 DWM，旧系统 / 最大化时退回内容层裁剪 ---------------- */
@@ -1068,7 +1049,9 @@ public partial class MainWindow : Window
             IsHitTestVisible = false,
             Visibility = Visibility.Collapsed,
         };
-        Grid.SetRowSpan(layer, 4);
+        // 主窗口现在只有标题栏 + 内容两行（底部状态栏已移除），压暗层铺满这两行。
+        Grid.SetRowSpan(layer, 2);
+        Grid.SetColumnSpan(layer, 2);
         var index = host.Children.IndexOf(BackdropVeil);
         host.Children.Insert(index < 0 ? host.Children.Count : index + 1, layer);
         _backdropDimLayer = layer;
@@ -1111,7 +1094,7 @@ public partial class MainWindow : Window
         return false;
     }
 
-    /// <summary>游戏进程退出：如果启动器在「启动后隐藏」模式下被隐藏，恢复显示并刷新状态栏。</summary>
+    /// <summary>游戏进程退出：如果启动器在「启动后隐藏」模式下被隐藏，恢复显示并刷新窗口标题 / 侧栏信息。</summary>
     private void OnGameExited()
     {
 
@@ -1121,7 +1104,7 @@ public partial class MainWindow : Window
             WindowState = WindowState.Normal;
             Activate();
         }
-        ApplyStatusBar();
+        ApplyWindowTitle();
     }
 
     private void TopNav_Click(object sender, RoutedEventArgs e)

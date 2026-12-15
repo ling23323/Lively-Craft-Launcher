@@ -29,7 +29,7 @@
     <StackPanel MinWidth="440" MaxWidth="500">
         <!-- 模态卡片头已经显示「皮肤与披风」，这里不再重复大标题，只留一句说明 -->
         <TextBlock Text="当前账户" Style="{StaticResource EyebrowText}" />
-        <TextBlock Text="更换当前账户的皮肤与披风；保存后账户头像使用皮肤头部。"
+        <TextBlock x:Name="IntroText" Text="更换当前账户的皮肤与披风；保存后账户头像使用皮肤头部。"
                    Style="{StaticResource MutedText}" Margin="0,5,0,0" TextWrapping="Wrap" />
 
         <!-- 账户卡：大头像 + 名称 + 已保存状态 -->
@@ -50,14 +50,14 @@
                     <Border Style="{StaticResource Badge}" Margin="0,7,0,0" HorizontalAlignment="Left">
                         <TextBlock x:Name="SkinInfoText" TextWrapping="Wrap" Foreground="{DynamicResource TextSecondaryBrush}" />
                     </Border>
-                    <TextBlock Text="头像 / 皮肤预览会立即更新，不会影响游戏内已有皮肤。"
+                    <TextBlock x:Name="PreviewNoteText" Text="头像 / 皮肤预览会立即更新，不会影响游戏内已有皮肤。"
                                Style="{StaticResource CaptionText}" Margin="0,8,0,0" TextWrapping="Wrap" />
                 </StackPanel>
             </StackPanel>
         </Border>
 
-        <!-- 两个操作卡片：皮肤 / 披风 -->
-        <Grid Margin="0,12,0,0">
+        <!-- 离线 / 微软账户：两个操作卡片（皮肤 / 披风），本地 PNG 覆盖；第三方账户在 RefreshUi 里隐藏 -->
+        <Grid x:Name="LocalActionsGrid" Margin="0,12,0,0">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="*" />
                 <ColumnDefinition Width="*" />
@@ -102,6 +102,28 @@
             </Border>
         </Grid>
 
+        <!-- 第三方账户：不允许本地 PNG 覆盖，只提供「重新获取第三方皮肤与披风」（向认证服务器强制刷新 textures） -->
+        <Border x:Name="ThirdPartyActionsPanel" Style="{StaticResource ActionCard}" Margin="0,12,0,0"
+                Visibility="Collapsed">
+            <StackPanel>
+                <StackPanel Orientation="Horizontal">
+                    <Border Style="{StaticResource ActionIconTile}" Background="{DynamicResource AccentSoftBrush}">
+                        <TextBlock Text="获" Style="{StaticResource ActionIconGlyph}"
+                                   Foreground="{DynamicResource AccentTextBrush}" />
+                    </Border>
+                    <StackPanel Margin="9,0,0,0" VerticalAlignment="Center">
+                        <TextBlock Text="第三方皮肤与披风" Style="{StaticResource ActionTitle}" />
+                        <TextBlock Text="以认证服务器 textures 为准" Style="{StaticResource CaptionText}" />
+                    </StackPanel>
+                </StackPanel>
+                <TextBlock Text="向第三方认证服务器重新获取最新皮肤与披风并缓存；即使当前已有缓存或旧皮肤也会重新获取，失败时保留原皮肤。"
+                           Style="{StaticResource MutedText}" Margin="0,10,0,0" TextWrapping="Wrap" />
+                <Button x:Name="RefreshThirdPartyButton" Content="重新获取第三方皮肤与披风"
+                        Style="{StaticResource PrimaryButton}" Height="32" Margin="0,12,0,0"
+                        Click="RefreshThirdParty_Click" />
+            </StackPanel>
+        </Border>
+
         <!-- 保存反馈 + 说明 -->
         <Border Margin="0,12,0,0" Padding="12,9" CornerRadius="10"
                 Background="{DynamicResource SurfaceAltBrush}"
@@ -110,12 +132,12 @@
                 <Ellipse Width="6" Height="6" Fill="{DynamicResource AccentBrush}" VerticalAlignment="Center"
                          Margin="0,0,8,0" />
                 <TextBlock x:Name="StatusText" Style="{StaticResource CaptionText}" TextWrapping="Wrap"
-                           VerticalAlignment="Center" Text="选择文件后会自动保存到本地数据目录；可在账户页随时重新导入。" />
+                                   VerticalAlignment="Center" Text="选择文件后会自动保存到本地数据目录；之后可随时在这里重新选择。" />
             </StackPanel>
         </Border>
 
         <Grid Margin="0,14,0,0">
-            <TextBlock Text="更换后立即写入当前账户；关闭弹层即可返回。" Style="{StaticResource CaptionText}"
+            <TextBlock x:Name="FooterNoteText" Text="更换后立即写入当前账户；关闭弹层即可返回。" Style="{StaticResource CaptionText}"
                        VerticalAlignment="Center" />
             <Button Content="完成" Style="{StaticResource SecondaryButton}" Height="32" Padding="18,0"
                     HorizontalAlignment="Right" Click="Close_Click" />

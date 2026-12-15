@@ -373,7 +373,7 @@ public partial class MainWindow
         List<string> problems)
     {
         var name = Path.GetFileName(pack);
-        // 整合包安装耗时较长：左下角全局进度显示不确定进度，完成后短暂显示结果。
+        // 整合包安装耗时较长：右下角全局进度显示不确定进度，完成后短暂显示结果。
         var packProgress = GlobalProgress.Begin("安装整合包 " + name);
         try
         {

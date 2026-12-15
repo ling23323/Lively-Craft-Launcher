@@ -79,7 +79,8 @@
 
         <!-- ===== 实例卡片网格 ===== -->
         <!--
-            卡片容器：圆角 14 的玻璃卡（Panel 底 + GlassBorder 描边，悬停提亮到 PanelStrong + LineStrong 描边）。
+            卡片容器：圆角 14 的玻璃卡（Panel 底 + GlassBorder 描边；悬停时提亮到 PanelStrong + 强调色 AccentBrush 描边）。
+            不设常驻「选中框」：当前版本只保留卡片上的「当前版本」徽标，强调色选框只在鼠标悬停的卡片上出现，移出即消失。
             左键点击不显示选中框（选中状态仍供批量操作使用）；固定 275×196，由 WrapPanel 自动换行；
             卡片网格占满整行；详情通过卡片上的「版本设置」进入。
         -->
@@ -108,17 +109,13 @@
                             </Border.RenderTransform>
                             <Grid>
                                 <ContentPresenter />
-                                <!-- 当前版本左侧强调条：与「当前版本」徽标一起标出活动版本 -->
-                                <Border x:Name="currentBar" Width="3" Height="46" CornerRadius="2"
-                                        HorizontalAlignment="Left" VerticalAlignment="Center" Margin="-13,0,0,0"
-                                        Background="{DynamicResource AccentBrush}" Visibility="Collapsed"
-                                        IsHitTestVisible="False" />
                             </Grid>
                         </Border>
                         <ControlTemplate.Triggers>
+                            <!-- 悬停：强调色选框 + 提亮背景 + 抬升 / 阴影；鼠标移出后恢复普通边框，无任何常驻框。 -->
                             <Trigger Property="IsMouseOver" Value="True">
                                 <Setter TargetName="bd" Property="Background" Value="{DynamicResource PanelStrongBrush}" />
-                                <Setter TargetName="bd" Property="BorderBrush" Value="{DynamicResource LineStrongBrush}" />
+                                <Setter TargetName="bd" Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
                                 <Setter TargetName="bd" Property="Effect">
                                     <Setter.Value>
                                         <DropShadowEffect BlurRadius="22" ShadowDepth="6" Direction="270"
@@ -156,18 +153,6 @@
                                     </BeginStoryboard>
                                 </Trigger.ExitActions>
                             </Trigger>
-                            <!-- 当前版本：强调色描边 + 强调条 + 轻投影；放在悬停之后，悬停时也保持强调描边 -->
-                            <DataTrigger Binding="{Binding IsCurrent}" Value="True">
-                                <Setter TargetName="bd" Property="Background" Value="{DynamicResource PanelStrongBrush}" />
-                                <Setter TargetName="bd" Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
-                                <Setter TargetName="currentBar" Property="Visibility" Value="Visible" />
-                                <Setter TargetName="bd" Property="Effect">
-                                    <Setter.Value>
-                                        <DropShadowEffect BlurRadius="18" ShadowDepth="4" Direction="270"
-                                                          Color="#33000000" Opacity="0.4" />
-                                    </Setter.Value>
-                                </Setter>
-                            </DataTrigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
                 </Setter.Value>
@@ -749,7 +734,7 @@
                                                        Foreground="{DynamicResource TextBrush}"
                                                        TextTrimming="CharacterEllipsis" ToolTip="{Binding Name}" />
                                             <StackPanel Orientation="Horizontal" Margin="0,5,0,0">
-                                                <!-- 当前版本徽标：与左侧强调条一起强调活动版本 -->
+                                                <!-- 当前版本徽标：唯一常驻的「当前版本」标识；强调色选框只跟随鼠标悬停 -->
                                                 <Border Style="{StaticResource AccentBadge}" Margin="0,0,4,0"
                                                         Visibility="{Binding IsCurrent, Converter={StaticResource BoolToVisibility}}">
                                                     <TextBlock Text="当前版本" />

@@ -21,6 +21,13 @@ public partial class AccountsView : UserControl
     /// <summary>本次已播放过入场动画的分段：一次切换会通知两个分段属性，避免重复播放。</summary>
     private string _animatedSection = "accounts";
 
+    /// <summary>
+    /// 最近一次「单击账户行切换」的时间 / 位置：切换后当前账户会排到列表首位，
+    /// 双击的第二下可能落在重排后移动到光标下的其它行上，用它判断并忽略第二下。
+    /// </summary>
+    private DateTime _lastRowSwitchAt;
+    private Point _lastRowSwitchPoint;
+
     public AccountsView(Store store, string sub)
     {
         InitializeComponent();
@@ -33,7 +40,11 @@ public partial class AccountsView : UserControl
         // Shell 会缓存页面版本：每次重新显示时刷新账户列表，
         // 避免在别的页面通过启动提示添加 / 删除账户后这里仍显示旧的（空）状态。
         // 只刷新账户，不重扫皮肤目录，保留用户当前选中的皮肤。
-        Loaded += (_, _) => _vm.ReloadAccounts();
+        Loaded += (_, _) =>
+        {
+            _lastRowSwitchAt = default;
+            _vm.ReloadAccounts();
+        };
     }
 
     /// <summary>账户 / 皮肤分段切换后，对新显示分段的内容做入场动画（页面级动画只在换页时触发）。</summary>
@@ -138,11 +149,61 @@ public partial class AccountsView : UserControl
         if (sender is FrameworkElement { DataContext: AccountRow row } && !row.IsActive) _vm.SetActive(row);
     }
 
-    /// <summary>双击账户行也可以直接设为当前账户（行尾按钮上的双击不触发）。</summary>
+    /// <summary>
+    /// 单击账户行即设为当前账户（行尾「重命名 / 删除」按钮上的点击不触发切换）。
+    /// 用 PreviewMouseLeftButtonUp 而不是 SelectionChanged：避免程序化重建列表（ReloadAccounts）误触发切换。
+    /// </summary>
+    private void AccountList_PreviewMouseLeftButtonUp(object sender, MouseButtonEventArgs e)
+    {
+        if (IsInsideButton(e.OriginalSource as DependencyObject)) return;
+        // 双击的第二下：第一下已经完成切换并把当前账户排到首位，第二下可能点到重排后落到光标下的其它行，
+        // 按 ClickCount + 最近切换时间 / 位置双重判断忽略它，避免误切到别的账户。
+        if (e.ClickCount > 1 || WasRecentRowSwitch(e)) return;
+        if (FindAncestor<ListBoxItem>(e.OriginalSource as DependencyObject)?.DataContext is not AccountRow row) return;
+        if (row.IsActive) return;
+        _lastRowSwitchAt = DateTime.UtcNow;
+        _lastRowSwitchPoint = e.GetPosition(this);
+        _vm.SetActive(row);
+    }
+
+    /// <summary>
+    /// 双击账户行：第一下单击已经完成切换，这里不再切换（避免第二下误切到重排后落到光标下的账户）；
+    /// 只把第二下可能挪走的选中项复位到当前账户，保证「当前」高亮 / 选中一致。双击不会报错。
+    /// </summary>
     private void AccountList_MouseDoubleClick(object sender, MouseButtonEventArgs e)
     {
         if (IsInsideButton(e.OriginalSource as DependencyObject)) return;
-        if (sender is ListBox { SelectedItem: AccountRow row } && !row.IsActive) _vm.SetActive(row);
+        if (!WasRecentRowSwitch(e)) return;
+        Dispatcher.BeginInvoke(new Action(() =>
+        {
+            if (_vm.ActiveAccount is { } active && !ReferenceEquals(_vm.SelectedAccount, active))
+            {
+                _vm.SelectedAccount = active;
+            }
+        }));
+    }
+
+    /// <summary>
+    /// 本次鼠标事件是否紧跟着刚发生的账户行切换（同一位置、双击时间窗内）：
+    /// 覆盖系统默认 500ms 双击间隔（用户可在系统里调到约 900ms），避免把双击第二下误判成单击。
+    /// </summary>
+    private bool WasRecentRowSwitch(MouseButtonEventArgs e)
+    {
+        if (_lastRowSwitchAt == default) return false;
+        var position = e.GetPosition(this);
+        return (DateTime.UtcNow - _lastRowSwitchAt).TotalMilliseconds < 900
+            && Math.Abs(position.X - _lastRowSwitchPoint.X) < 8
+            && Math.Abs(position.Y - _lastRowSwitchPoint.Y) < 8;
+    }
+
+    private static T? FindAncestor<T>(DependencyObject? node) where T : DependencyObject
+    {
+        while (node is not null)
+        {
+            if (node is T match) return match;
+            node = node is Visual ? VisualTreeHelper.GetParent(node) : LogicalTreeHelper.GetParent(node);
+        }
+        return null;
     }
 
     private static bool IsInsideButton(DependencyObject? node)
@@ -163,22 +224,6 @@ public partial class AccountsView : UserControl
     private void OpenSkinFolder_Click(object sender, RoutedEventArgs e) => _vm.OpenSkinFolder();
 
     private void Rescan_Click(object sender, RoutedEventArgs e) => _vm.ReloadSkins();
-
-    /// <summary>
-    /// 「导入本地皮肤」：选择一张 PNG 后交给 ViewModel 校验（必须是 PNG，尺寸 64×64 或 64×32），
-    /// 校验通过会复制到当前账户皮肤目录并写回账户，头像 / 皮肤预览 / 披风信息一起刷新。
-    /// </summary>
-    private void ImportSkin_Click(object sender, RoutedEventArgs e)
-    {
-        var dialog = new Microsoft.Win32.OpenFileDialog
-        {
-            Title = "导入本地皮肤",
-            Filter = "皮肤图片 (*.png)|*.png",
-            CheckFileExists = true,
-        };
-        if (dialog.ShowDialog(Window.GetWindow(this)) != true) return;
-        _vm.ImportLocalSkin(dialog.FileName);
-    }
 
     /// <summary>「＋ 添加皮肤」：选择一个或多个 PNG 复制进本地皮肤目录，再重新扫描。</summary>
     private void AddSkin_Click(object sender, RoutedEventArgs e)

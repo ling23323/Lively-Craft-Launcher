@@ -1332,7 +1332,7 @@
                                                 <Border Style="{StaticResource CardTitleBar}" />
                                                 <TextBlock Text="截图" Style="{StaticResource H2Text}" FontSize="13" />
                                             </StackPanel>
-                                            <TextBlock Text="汇总所有版本与游戏根目录 screenshots 文件夹里的截图；完整的浏览、放大与删除在「游戏 → 游戏截图」页。"
+                                            <TextBlock Text="汇总所有版本与游戏根目录 screenshots 文件夹里的截图；可在当前页放大浏览与管理截图。"
                                                        Style="{StaticResource CaptionText}" Margin="0,4,0,0" TextWrapping="Wrap" />
                                         </StackPanel>
                                         <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Top">
