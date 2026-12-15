@@ -17,9 +17,6 @@ internal static class PageTransitions
     /// <summary>入场起始纵向偏移（像素）：从下方滑入。</summary>
     private const double EnterOffset = 10;
 
-    /// <summary>退场结束纵向偏移（像素）：向上收起。</summary>
-    private const double ExitOffset = -8;
-
     /// <summary>每个元素最近一次动画的标识：旧动画的完成回调不会清掉新动画刚设置的状态。</summary>
     private static readonly ConditionalWeakTable<UIElement, object> Tokens = new();
 
@@ -65,47 +62,6 @@ internal static class PageTransitions
             ForgetToken(element);
             // 结束后清掉 HeldEnd 的动画值，否则之后直接赋值会被动画保持值挡住。
             ResetState(element);
-        };
-        element.BeginAnimation(UIElement.OpacityProperty, fade);
-    }
-
-    /// <summary>
-    /// 分区退场：透明度 1→0，同时向上 8px 收起，结束后回调 <paramref name="done"/>。
-    /// 适用于会关闭的临时面板（本批页面暂无调用点，保留给后续复用）。
-    /// </summary>
-    public static void PlayExit(UIElement element, Action? done = null)
-    {
-        var token = NextToken(element);
-        ResetState(element);
-        if (!Enabled)
-        {
-            element.Opacity = 0;
-            done?.Invoke();
-            return;
-        }
-
-        var duration = Duration;
-        var ease = new QuadraticEase { EasingMode = EasingMode.EaseOut };
-
-        if (EnsureTranslate(element) is { } translate)
-        {
-            translate.BeginAnimation(TranslateTransform.YProperty,
-                new DoubleAnimation(0, ExitOffset, duration) { EasingFunction = ease });
-        }
-
-        var fade = new DoubleAnimation(1, 0, duration) { EasingFunction = ease };
-        fade.Completed += (_, _) =>
-        {
-            if (!IsCurrentToken(element, token)) return;
-            ForgetToken(element);
-            element.BeginAnimation(UIElement.OpacityProperty, null);
-            element.Opacity = 0;
-            if (element.RenderTransform is TranslateTransform translate)
-            {
-                translate.BeginAnimation(TranslateTransform.YProperty, null);
-                translate.Y = ExitOffset;
-            }
-            done?.Invoke();
         };
         element.BeginAnimation(UIElement.OpacityProperty, fade);
     }

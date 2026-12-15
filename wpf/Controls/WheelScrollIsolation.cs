@@ -48,15 +48,6 @@ public static class WheelScrollIsolation
     private static readonly object SyncRoot = new();
     private static bool _registered;
 
-    /// <summary>类处理器是否已注册（只读，便于自检 / 测试）。</summary>
-    public static bool IsRegistered
-    {
-        get
-        {
-            lock (SyncRoot) return _registered;
-        }
-    }
-
     /// <summary>
     /// 注册弹出层滚轮隔离类处理器；幂等，重复调用不会重复注册。
     /// 返回 true 表示本次调用完成了注册，false 表示此前已经注册过。
@@ -143,21 +134,6 @@ public static class WheelScrollIsolation
         if (target is not null) ScrollByWheel(target, wheelDelta);
         return ShouldConsumeOpenPopupWheel(true, wheelDelta);
     }
-
-    /// <summary>
-    /// 查找当前打开中的列表弹层应滚动的 ScrollViewer（只读，不滚动）。没有打开中的列表弹层时返回 null；
-    /// 弹层打开但内部没有 ScrollViewer 时也返回 null（调用方仍应吞掉滚轮，见 <see cref="ShouldConsumeOpenPopupWheel"/>）。
-    /// 指针在选中的弹层内时优先取指针下最近的可滚动列表；否则取弹层里可滚动高度最大的主列表。
-    /// </summary>
-    public static ScrollViewer? FindOpenPopupScrollTarget(DependencyObject? originalSource = null)
-    {
-        var popups = FindOpenListPopups();
-        if (popups.Count == 0) return null;
-        return FindTargetForOpenPopup(SelectOpenPopup(popups, originalSource), originalSource);
-    }
-
-    /// <summary>当前是否存在打开中的列表 / 选择弹层（ComboBox 下拉、版本筛选、账户切换等）。</summary>
-    public static bool HasOpenListPopup() => FindOpenListPopups().Count > 0;
 
     /// <summary>
     /// 纯逻辑：打开中的列表弹层是否应接管本次滚轮（无论指针在弹层内还是弹层外）。

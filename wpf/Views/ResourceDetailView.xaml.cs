@@ -347,7 +347,7 @@ public partial class ResourceDetailView : UserControl
             await InstallVersionAsync(version);
             if (report is not null)
             {
-                // 本体安装的成功 / 失败文案已经写在状态栏，这里补上前置的汇总计数。
+                // 本体安装的成功 / 失败文案已经写在状态提示，这里补上前置的汇总计数。
                 StatusText.Text += $" 前置：{report.CountSummary}。";
                 if (report.HasProblems) ShowDependencySummary(version, report);
             }
@@ -431,7 +431,7 @@ public partial class ResourceDetailView : UserControl
             StatusText.Text = "前置安装失败：" + ex.Message;
             try
             {
-                // 本体安装会覆盖状态栏，这里先弹窗保证异常不会被悄悄吞掉。
+                // 本体安装会覆盖状态提示，这里先弹窗保证异常不会被悄悄吞掉。
                 MessageDialog.Show(Window.GetWindow(this), "前置依赖安装失败", "前置安装过程中出错：" + ex.Message);
             }
             catch (Exception dialogError)
@@ -447,7 +447,7 @@ public partial class ResourceDetailView : UserControl
         return report;
     }
 
-    /// <summary>前置安装进度回调可能来自后台线程：统一回到 UI 线程更新状态栏。</summary>
+    /// <summary>前置安装进度回调可能来自后台线程：统一回到 UI 线程更新状态提示。</summary>
     private void SetStatusText(string text)
     {
         if (Dispatcher.CheckAccess())

@@ -5,7 +5,7 @@ using LivelyCraft.ViewModels;
 
 namespace LivelyCraft.Views;
 
-/// <summary>左下角「运行中的版本」弹层：列出所有运行中的版本并停止。</summary>
+/// <summary>右下角「运行中的版本」弹层：列出所有运行中的版本并停止。</summary>
 public partial class RunningGamesView : UserControl
 {
     private readonly List<RunningRow> _rows = new();

@@ -1807,7 +1807,7 @@ public sealed class ResourcesViewModel : PageVmBase
         ErrorText = "";
         // 递归前置安装结果：安装本体前后都据此汇总「已安装 / 已存在 / 不兼容 / 失败」。
         ModDependencyInstallReport? dependencyReport = null;
-        // 前置解析 / 安装本身抛错时的提示：本体安装会覆盖状态栏，这里单独保留并汇总回去。
+        // 前置解析 / 安装本身抛错时的提示：本体安装会覆盖状态提示，这里单独保留并汇总回去。
         string? dependencyWarning = null;
         try
         {
@@ -1941,12 +1941,12 @@ public sealed class ResourcesViewModel : PageVmBase
         }
         catch (Exception ex)
         {
-            // 对话框打不开也不能让安装流程失败：完整明细已经写进状态栏 / 日志。
+            // 对话框打不开也不能让安装流程失败：完整明细已经写进状态提示 / 日志。
             AppServices.Log("显示前置依赖结果失败：" + ex.Message);
         }
     }
 
-    /// <summary>递归安装的进度回调可能来自后台线程：统一回到 UI 线程再更新状态栏。</summary>
+    /// <summary>递归安装的进度回调可能来自后台线程：统一回到 UI 线程再更新状态提示。</summary>
     private void SetStatusFromAnyThread(string text)
     {
         var dispatcher = System.Windows.Application.Current?.Dispatcher;

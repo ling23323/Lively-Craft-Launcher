@@ -1,7 +1,7 @@
 namespace LivelyCraft.Services;
 
 /// <summary>
-/// 全局进度快照（不可变）。主窗口左下角的任务卡片据此渲染：
+/// 全局进度快照（不可变）。主窗口右下角的任务卡片据此渲染：
 /// Active=true 表示任务仍在进行；Active=false 表示刚结束、Detail 为收尾文案，稍后自动回到 <see cref="Idle"/>。
 /// </summary>
 public sealed class GlobalProgressState
@@ -31,7 +31,7 @@ public sealed class GlobalProgressState
 /// <summary>
 /// 跨页面 / 跨窗口的全局进度服务：安装、修复、整合包安装、启动准备等耗时任务调用
 /// <see cref="Begin"/> / <see cref="Report"/> / <see cref="End"/>，主窗口订阅 <see cref="Changed"/>
-/// 在左下角显示「最靠后的活动任务」，任务结束后短暂展示收尾文案再自动收起。
+/// 在右下角显示「最靠后的活动任务」，任务结束后短暂展示收尾文案再自动收起。
 /// 所有成员线程安全，可在后台线程调用；事件在调用线程触发，UI 订阅者需自行切回 Dispatcher。
 /// </summary>
 public static class GlobalProgress

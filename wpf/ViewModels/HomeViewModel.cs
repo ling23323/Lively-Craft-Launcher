@@ -73,7 +73,7 @@ public sealed class HomeViewModel : INotifyPropertyChanged
         // 启动完成 / 游戏退出都可能由后台线程触发（从其它页面启动也要同步主页的「停止游戏」按钮）：统一回 UI 线程刷新。
         AppServices.Launcher.Exited += _ => PostRefreshGameState();
         AppServices.Launcher.Launched += _ => PostRefreshGameState();
-        // Java 检测要扫目录 / 启动 java.exe，放到后台预热；主页状态栏只读缓存，避免首帧卡在 UI 线程。
+        // Java 检测要扫目录 / 启动 java.exe，放到后台预热；主页状态提示只读缓存，避免首帧卡在 UI 线程。
         _ = WarmJavaAsync();
         // 设置页里改主页模块 / 显示条数 / 问候语后立即同步显隐（主页被 Shell 缓存，不一定重建）；返回主页时 Refresh 还会重新扫描数据。
         AppServices.SettingsChanged += OnSettingsChanged;
@@ -127,7 +127,7 @@ public sealed class HomeViewModel : INotifyPropertyChanged
         NotifyHomeLayout();
     }
 
-    /// <summary>后台预热 Java 检测结果，完成后回 UI 线程刷新状态栏文案。</summary>
+    /// <summary>后台预热 Java 检测结果，完成后回 UI 线程刷新状态提示文案。</summary>
     private async Task WarmJavaAsync()
     {
         try
@@ -173,7 +173,7 @@ public sealed class HomeViewModel : INotifyPropertyChanged
     /// <summary>「启动游戏」卡片里可选的版本 / 版本列表。</summary>
     public ObservableCollection<Instance> LaunchTargets { get; } = new();
 
-    /// <summary>启动卡片当前选中的版本（默认活动版本）。切换后左上角「当前版本」与状态栏同步更新。</summary>
+    /// <summary>Hero 启动卡片当前选中的版本（默认活动版本）。切换后「当前版本」与状态提示同步更新。</summary>
     public Instance? SelectedLaunchInstance
     {
         get => _selectedLaunchInstance;
@@ -185,7 +185,7 @@ public sealed class HomeViewModel : INotifyPropertyChanged
             {
                 _store.Data.ActiveInstanceId = value.Id;
                 _store.Save();
-                // 左上角卡片 / 状态栏都读活动版本，这里统一刷新
+                // Hero 卡片 / 状态提示都读活动版本，这里统一刷新
                 OnPropertyChanged(nameof(InstanceName));
                 OnPropertyChanged(nameof(InstanceMeta));
                 OnPropertyChanged(nameof(JavaText));
@@ -658,7 +658,7 @@ public sealed class HomeViewModel : INotifyPropertyChanged
         var account = await EnsureAccountAsync();
         if (account is null) return;
 
-        // 让「启动游戏」卡片与状态栏一起切到存档所属版本（同时写入 ActiveInstanceId）。
+        // 让 Hero 启动卡片与状态提示一起切到存档所属版本（同时写入 ActiveInstanceId）。
         SelectedLaunchInstance = instance;
 
         IsLaunching = true;
@@ -767,7 +767,7 @@ public sealed class HomeViewModel : INotifyPropertyChanged
         return account;
     }
 
-    /// <summary>启动失败：与「启动游戏」卡片一致的 Java / 登录 / 失败报告三条分支。</summary>
+    /// <summary>启动失败：与 Hero 启动卡片一致的 Java / 登录 / 失败报告三条分支。</summary>
     private async Task ReportLaunchFailureAsync(Instance instance, LaunchResult result)
     {
         Status = result.Error ?? "启动失败";

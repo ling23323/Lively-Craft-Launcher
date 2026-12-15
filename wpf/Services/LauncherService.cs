@@ -86,7 +86,7 @@ public sealed class LauncherService
     private int _launchingCount;
 
     /// <summary>
-    /// 是否正在启动游戏（含准备文件与启动进程）：主窗口左下角的启动圆圈据此显示，
+    /// 是否正在启动游戏（含准备文件与启动进程）：主窗口右下角的启动圆圈据此显示，
     /// 与「标题以启动开头的全局进度」配合，避免把安装 / 修复进度误判成启动。
     /// 并发启动时按计数判断，线程安全。
     /// </summary>
@@ -186,7 +186,7 @@ public sealed class LauncherService
         lock (_installCancelLock) _activeInstallCts = linkedCts;
         var token = linkedCts.Token;
 
-        // 全局进度：主窗口左下角同时显示安装 / 修复进度，页面内进度条照常保留。
+        // 全局进度：主窗口右下角同时显示安装 / 修复进度，页面内进度条照常保留。
         var globalId = GlobalProgress.Begin("安装 " + InstanceLabel(instance));
         // 包装页面进度：安装器每报告一步，同时写页面进度与全局进度，两边文案保持一致。
         var bridged = new InlineProgress<InstallProgress>(p =>
@@ -270,11 +270,9 @@ public sealed class LauncherService
         try
         {
             var gameDir = Paths.GameDir(_store.Settings.GameDir);
-            var instanceDir = ResolveInstanceDir(instance, gameDir);
-            var versionDir = Path.Combine(gameDir, "versions", instance.Version);
-            var hasVersionJson = File.Exists(Path.Combine(versionDir, instance.Version + ".json"))
-                                 || (Directory.Exists(instanceDir)
-                                     && Directory.EnumerateFiles(instanceDir, "*.json", SearchOption.TopDirectoryOnly).Any());
+            // 版本 JSON 可能不在 versions/<instance.Version>/ 下：Fabric / Forge 等加载器实例的 Version 是
+            // 基础游戏版本，实际版本 JSON 位于加载器版本目录；共享根 / 外部导入实例的 JSON 也可能在实例目录。
+            var hasVersionJson = FindInstanceVersionJson(instance, gameDir) is not null;
             if (!hasVersionJson)
             {
                 progress?.Report(new LaunchProgress { Stage = "failed", Detail = "缺少版本文件，请在版本页点「检查并修复」。" });
@@ -297,7 +295,7 @@ public sealed class LauncherService
         _lastLaunchExitedEarly = false;
         _userRequestedStop = false;
 
-        // 全局进度：准备文件 + 启动进程在左下角显示；进程真正起来（并确认没有秒退）后收起。
+        // 全局进度：准备文件 + 启动进程在右下角显示；进程真正起来（并确认没有秒退）后收起。
         var globalId = GlobalProgress.Begin("启动 " + InstanceLabel(instance));
         var ended = false;
         var launchProgress = new InlineProgress<LaunchProgress>(p =>
@@ -385,7 +383,7 @@ public sealed class LauncherService
                 lock (_runningInstances) _runningInstances[pid.Value] = instance.Id;
             }
             // 等待游戏窗口真正出现后再结束启动流程：只等进程创建成功会让「启动完成」早于游戏画面，
-            // 左下角启动圆圈/进度卡会在窗口出现前就收尾，用户会以为启动已结束。
+            // 右下角启动圆圈/进度卡会在窗口出现前就收尾，用户会以为启动已结束。
             var windowState = await WaitForGameWindowAsync(process, launchProgress).ConfigureAwait(false);
             if (windowState == GameWindowState.Exited)
             {
@@ -471,7 +469,7 @@ public sealed class LauncherService
         finally
         {
             Interlocked.Decrement(ref _launchingCount);
-            // 任何未显式收尾的提前返回都按失败收起全局进度，避免左下角一直挂着任务。
+            // 任何未显式收尾的提前返回都按失败收起全局进度，避免右下角一直挂着任务。
             if (!ended) GlobalProgress.End(globalId, "启动失败");
         }
     }
@@ -1264,8 +1262,7 @@ public sealed class LauncherService
         });
     }
 
-    /// <summary>某个版本是否仍在运行（用于阻止重复启动；多开需显式允许）。</summary>
-    /// <summary>当前所有仍在运行的版本 ID（同一版本可重复）。</summary>
+    /// <summary>当前所有仍在运行的版本 ID（支持多版本并行，同一版本可重复启动）。</summary>
     public IReadOnlyList<string> RunningInstanceIds
     {
         get
@@ -1648,7 +1645,7 @@ public sealed class LauncherService
         return string.IsNullOrWhiteSpace(instance.Version) ? "版本" : instance.Version.Trim();
     }
 
-    /// <summary>把异常信息压成一句短文案，供左下角全局进度的收尾提示使用。</summary>
+    /// <summary>把异常信息压成一句短文案，供右下角全局进度的收尾提示使用。</summary>
     private static string ShortMessage(string? text, int maxLength = 60)
     {
         if (string.IsNullOrWhiteSpace(text)) return "";
@@ -1718,7 +1715,6 @@ public sealed class LauncherService
         }
     }
 
-    /// <summary>已有 options.txt 但没有 lang 时，按系统语言补一行。</summary>
     /// <summary>
     /// 把 options.txt 的 lang 同步成系统语言。
     /// 关键：非版本隔离的实例，游戏实际读取的是游戏根目录的 options.txt，而不是版本目录；
@@ -1801,6 +1797,150 @@ public sealed class LauncherService
     }
 
     /// <summary>
+    /// 决定修复校验 / OptiFine 检测应使用的游戏目录：
+    /// 普通隔离版本、Prism / MultiMC 共享根、已有 .minecraft 共用版本使用所属游戏目录（带 versions）；
+    /// Modrinth App 等共享 profile 根没有 versions 目录，修复时版本文件会装进当前游戏目录，
+    /// 因此当前游戏目录已有该版本 JSON（基础版本或加载器版本）时回退到当前游戏目录。
+    /// </summary>
+    internal static string ResolveVerificationGameDir(Instance instance, string ownerGameDir, string currentGameDir)
+    {
+        var owner = (ownerGameDir ?? "").Trim();
+        var current = (currentGameDir ?? "").Trim();
+        if (owner.Length == 0) return current;
+        if (current.Length == 0) return owner;
+        try
+        {
+            var ownerFull = Path.GetFullPath(owner).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+            var currentFull = Path.GetFullPath(current).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+            if (string.Equals(ownerFull, currentFull, StringComparison.OrdinalIgnoreCase)) return owner;
+            // 所属目录是游戏根（带 versions）：普通隔离版本 / Prism 共享根 / 已有 .minecraft 共用，保持原语义。
+            if (Directory.Exists(Path.Combine(owner, "versions"))) return owner;
+            // 共享 profile 根：当前游戏目录确实已有该实例的版本 JSON（基础或加载器）时才回退。
+            if (FindInstanceVersionJson(instance, current) is not null) return current;
+        }
+        catch
+        {
+            /* 路径异常时退回所属游戏目录 */
+        }
+        return owner;
+    }
+
+    /// <summary>
+    /// 找到实例实际使用的本地版本 JSON。
+    /// 先按实例 Version 找 versions/&lt;Version&gt;/&lt;Version&gt;.json；再按加载器命名（Fabric / Quilt / Forge /
+    /// NeoForge / OptiFine）与 versions 目录扫描找加载器版本 JSON；最后回退实例目录顶层 JSON
+    /// （排除 Modrinth App 的 profile.json，它不是 Minecraft 版本 JSON）。
+    /// </summary>
+    internal static string? FindInstanceVersionJson(Instance instance, string gameDir)
+    {
+        var version = (instance.Version ?? "").Trim();
+        if (version.Length == 0 || !Paths.IsSafeVersionId(version)) return null;
+        var versionsDir = Path.Combine(gameDir, "versions");
+
+        // 1. 原版 / 已合并 / 旧导入：versions/<Version>/<Version>.json
+        var direct = Path.Combine(versionsDir, version, version + ".json");
+        if (File.Exists(direct)) return direct;
+
+        var loader = (instance.Loader ?? "vanilla").Trim().ToLowerInvariant();
+        var loaderVersion = (instance.LoaderVersion ?? "").Trim();
+        var match = Regex.Match(version, @"\d+(?:\.\d+)+");
+        var baseVersion = match.Success ? match.Value : version;
+
+        // 2. 按加载器常见目录名直接定位
+        var candidates = new List<string>();
+        if (loader is "fabric" or "quilt" && loaderVersion.Length > 0)
+        {
+            candidates.Add($"{loader}-loader-{loaderVersion}-{baseVersion}");
+            if (!string.Equals(baseVersion, version, StringComparison.OrdinalIgnoreCase))
+                candidates.Add($"{loader}-loader-{loaderVersion}-{version}");
+        }
+        if (loader is "forge" or "neoforge" && loaderVersion.Length > 0)
+        {
+            candidates.Add($"{baseVersion}-forge-{loaderVersion}");
+            candidates.Add($"{version}-forge-{loaderVersion}");
+            candidates.Add($"forge-{baseVersion}-{loaderVersion}");
+            candidates.Add($"neoforge-{loaderVersion}");
+        }
+        if (loader == "optifine" && loaderVersion.Length > 0) candidates.Add(loaderVersion);
+        foreach (var id in candidates.Distinct(StringComparer.OrdinalIgnoreCase))
+        {
+            if (!Paths.IsSafeVersionId(id)) continue;
+            var path = Path.Combine(versionsDir, id, id + ".json");
+            if (File.Exists(path)) return path;
+        }
+
+        // 3. 扫描 versions 下加载器版本目录（兼容自定义 / 导入 / 安装器生成的命名）
+        try
+        {
+            if (Directory.Exists(versionsDir))
+            {
+                foreach (var dir in Directory.EnumerateDirectories(versionsDir))
+                {
+                    var id = Path.GetFileName(dir);
+                    if (string.IsNullOrEmpty(id)) continue;
+                    var path = Path.Combine(dir, id + ".json");
+                    if (!File.Exists(path)) continue;
+                    if (LoaderDirMatches(id, loader, loaderVersion, version, baseVersion)) return path;
+                }
+            }
+        }
+        catch
+        {
+            /* 目录不可读时继续走实例目录兜底 */
+        }
+
+        // 4. 共享根 / 外部实例：目录顶层 JSON（Modrinth App 的 profile.json 不是版本 JSON，必须排除）
+        try
+        {
+            var instanceDir = ResolveInstanceDir(instance, gameDir);
+            if (Directory.Exists(instanceDir))
+            {
+                foreach (var file in Directory.EnumerateFiles(instanceDir, "*.json", SearchOption.TopDirectoryOnly))
+                {
+                    if (string.Equals(Path.GetFileName(file), "profile.json", StringComparison.OrdinalIgnoreCase)) continue;
+                    return file;
+                }
+            }
+        }
+        catch
+        {
+            /* 目录不可读时按找不到版本 JSON 处理 */
+        }
+        return null;
+    }
+
+    private static bool LoaderDirMatches(string id, string loader, string loaderVersion, string version, string baseVersion)
+    {
+        if (loader is "fabric" or "quilt")
+        {
+            return id.StartsWith(loader + "-loader-", StringComparison.OrdinalIgnoreCase)
+                   && (loaderVersion.Length == 0 || id.Contains("-" + loaderVersion + "-", StringComparison.OrdinalIgnoreCase))
+                   && (id.Contains(baseVersion, StringComparison.OrdinalIgnoreCase)
+                       || id.Contains(version, StringComparison.OrdinalIgnoreCase));
+        }
+        if (loader == "forge")
+        {
+            return (id.StartsWith(baseVersion + "-forge", StringComparison.OrdinalIgnoreCase)
+                    || id.StartsWith("forge-" + baseVersion, StringComparison.OrdinalIgnoreCase)
+                    || id.StartsWith(version + "-forge", StringComparison.OrdinalIgnoreCase))
+                   && (loaderVersion.Length == 0 || id.Contains(loaderVersion, StringComparison.OrdinalIgnoreCase));
+        }
+        if (loader == "neoforge")
+        {
+            return id.StartsWith("neoforge-", StringComparison.OrdinalIgnoreCase)
+                   && (loaderVersion.Length == 0 || id.Contains(loaderVersion, StringComparison.OrdinalIgnoreCase));
+        }
+        if (loader == "optifine")
+        {
+            return id.Contains("optifine", StringComparison.OrdinalIgnoreCase)
+                   && (loaderVersion.Length == 0
+                       || id.Equals(loaderVersion, StringComparison.OrdinalIgnoreCase)
+                       || id.Contains(loaderVersion, StringComparison.OrdinalIgnoreCase));
+        }
+        return false;
+    }
+
+    /// <summary>
     /// 检查版本安装后真正需要的文件是否齐全（修复按钮 / 安装完成后调用）。
     /// 只做本地检查，不联网：版本 JSON、原版客户端 jar，以及加载器版本通过 inheritsFrom 指向的基础版本 jar。
     /// 返回缺失项的中文清单；为空表示基础文件齐全。
@@ -1815,13 +1955,14 @@ public sealed class LauncherService
             return missing;
         }
 
-        var versionDir = Path.Combine(gameDir, "versions", version);
-        var jsonPath = Path.Combine(versionDir, version + ".json");
-        if (!File.Exists(jsonPath))
+        var jsonPath = FindInstanceVersionJson(instance, gameDir);
+        if (jsonPath is null)
         {
             missing.Add("版本 JSON");
             return missing;
         }
+        var versionDir = Path.GetDirectoryName(jsonPath) ?? Path.Combine(gameDir, "versions", version);
+        var effectiveId = Path.GetFileNameWithoutExtension(jsonPath);
 
         string? baseVersion = null;
         try
@@ -1842,15 +1983,21 @@ public sealed class LauncherService
         var vanilla = string.IsNullOrWhiteSpace(instance.Loader)
                       || string.Equals(instance.Loader, "vanilla", StringComparison.OrdinalIgnoreCase)
                       || string.Equals(instance.Loader, "optifine", StringComparison.OrdinalIgnoreCase);
-        var clientJar = Path.Combine(versionDir, version + ".jar");
-        if (vanilla && !File.Exists(clientJar))
+        var clientJar = Path.Combine(versionDir, effectiveId + ".jar");
+        var baseJar = baseVersion is not null
+            ? Path.Combine(gameDir, "versions", baseVersion, baseVersion + ".jar")
+            : Path.Combine(gameDir, "versions", version, version + ".jar");
+        if (vanilla)
         {
-            missing.Add("客户端 jar");
+            // 原版：客户端 jar 在版本 JSON 同目录；OptiFine 等继承版本的基础 jar 也可接受。
+            if (!File.Exists(clientJar) && !File.Exists(baseJar))
+            {
+                missing.Add("客户端 jar");
+            }
         }
-        else if (!vanilla && baseVersion is not null)
+        else if (baseVersion is not null)
         {
             // 加载器版本本身通常没有 jar，客户端文件来自 inheritsFrom 的基础版本。
-            var baseJar = Path.Combine(gameDir, "versions", baseVersion, baseVersion + ".jar");
             if (!File.Exists(baseJar) && !File.Exists(clientJar))
             {
                 missing.Add($"基础版本 {baseVersion} 的客户端 jar");

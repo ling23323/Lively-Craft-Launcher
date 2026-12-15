@@ -45,7 +45,7 @@ public static class AccountPrompt
 
         // 写配置仍然复用 AccountsViewModel 的统一入口（新账户自动设为当前账户）。
         AccountsViewModel.AddAccountToStore(store, account);
-        // 通知主窗口刷新状态栏「当前账户」等信息
+        // 通知主窗口刷新侧栏账户卡 / 主页问候语等信息
         AppServices.NotifySettingsChanged();
         return account;
     }

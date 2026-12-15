@@ -1378,7 +1378,7 @@ public sealed class SettingsViewModel : PageVmBase
 
     public bool CanTestProxy => ProxyUrlEnabled && !IsTestingProxy;
 
-    /// <summary>用当前填写的地址做一次真实请求，验证代理是否连通（结果写在页面顶部状态栏）。</summary>
+    /// <summary>用当前填写的地址做一次真实请求，验证代理是否连通（结果写在页面右上角的提示胶囊）。</summary>
     public async Task TestProxyAsync()
     {
         if (!ProxyUrlEnabled)
@@ -2502,7 +2502,7 @@ public sealed class SettingsViewModel : PageVmBase
     /// <summary>空状态里的提示文案。</summary>
     public string HelpEmptyHint => string.IsNullOrWhiteSpace(_helpSearchText)
         ? "暂时没有可显示的内容，请稍后重试。"
-        : $"没有找到包含「{_helpSearchText.Trim()}」的帮助内容，试试「Java」「模组」「登录」「崩溃」「联机」「备份」。";
+        : $"没有找到包含「{_helpSearchText.Trim()}」的帮助内容，试试「Java」「模组」「登录」「崩溃」「联机」「备份」「资源」「日志」。";
 
     /// <summary>「常用问题」快捷入口：把搜索框换成对应关键词。</summary>
     public void SetHelpSearch(string keyword) => HelpSearchText = keyword ?? "";
@@ -2528,7 +2528,10 @@ public sealed class SettingsViewModel : PageVmBase
         Notify(nameof(HasHelpResults), nameof(HelpResultText), nameof(HelpEmptyHint));
     }
 
-    /// <summary>帮助页的全部主题卡片：原「帮助」页的 6 张说明卡，内容与链接基本保持不变。</summary>
+    /// <summary>
+    /// 帮助页的全部主题卡片（共 7 张）：启动、安装、账户、崩溃、联机、数据、资源与日志。
+    /// 正文与链接需与当前功能保持一致；内部操作只使用 HelpLink_Click 已支持的 Action。
+    /// </summary>
     private static IReadOnlyList<HelpSection> BuildHelpSections() => new List<HelpSection>
     {
         new()
@@ -2537,8 +2540,8 @@ public sealed class SettingsViewModel : PageVmBase
             Title = "启动与 Java",
             Paragraphs = new[]
             {
-                "启动游戏前，启动器会检查该版本需要的 Java 主版本（例如较新的版本通常需要 Java 21）。找不到合适的 Java 时，启动提示里可以直接下载推荐的 Temurin JDK，安装完成后重新启动游戏即可。",
-                "如果本机已经装有 JDK / JRE，也可以到「设置 → 启动 → Java 运行时」里点击「导入本地 Java…」选择 java.exe，让启动器记住这个路径。",
+                "启动游戏前，启动器会检查该版本需要的 Java 主版本（例如较新的版本通常需要 Java 21）。缺少可用的 Java 时，启动提示里可以直接下载推荐的 Temurin JDK；也可以到「设置 → 启动 → Java 运行时」点「导入本地 Java…」选择 java.exe，或点「下载 Java」把 Java 8 / 17 / 21 / 25 装到启动器数据目录。",
+                "内存分配、启动行为与 JVM 参数也在「设置 → 启动」里调整；该页的改动在离开时会询问是否保存。模组越多，建议分配的内存越大。",
             },
             Links = new[]
             {
@@ -2549,7 +2552,7 @@ public sealed class SettingsViewModel : PageVmBase
                     Url = "https://www.minecraft.net/store/minecraft-java-bedrock-edition-pc",
                 },
             },
-            Keywords = "java jdk jre temurin 启动 启动失败 启动不了 内存 下载",
+            Keywords = "java jdk jre temurin 启动 启动失败 启动不了 内存 下载 导入 运行时 参数 21 17 8 25",
         },
         new()
         {
@@ -2557,7 +2560,11 @@ public sealed class SettingsViewModel : PageVmBase
             Title = "安装版本与整合包",
             Paragraphs = new[]
             {
-                "在「下载」页可以安装原版版本；整合包建议从 Modrinth 获取 .mrpack 文件，启动器会解析其中的模组、资源包与加载器。",
+                "在「下载」页可以安装原版版本与整合包；整合包建议从 Modrinth 获取 .mrpack 文件，启动器会解析其中的模组、资源包与加载器。",
+                "「导入版本…」可选择已有的 .minecraft / versions 目录（PCL2、HMCL 等），也可以直接选择 Prism / MultiMC 实例文件夹：启动器会识别实例名，并共享实例的 .minecraft（mods / 配置 / 存档沿用实例目录，不复制文件）；导入后以共享目录方式运行（不启用版本隔离），删除版本默认只删除记录、不会自动删除共享目录。",
+                "也可以选择 Modrinth App 的 profile 文件夹或 profiles 目录：启动器读取 profile.json 并共享 profile 目录（mods / 配置 / 存档沿用，不复制文件，不切换当前游戏目录）；若当前游戏目录已有版本文件会直接就绪，否则首次使用请对导入的版本点「检查并修复」补全版本文件。",
+                "安装、下载与修复都会在「下载任务」页留下任务：可以查看实时进度、速度与结果，进行中的任务可以取消，失败的任务可以重试或打开日志。点「返回上级」会按来源回到打开下载任务前的页面（没有来源时回退下载页）。",
+                "版本卡片的「修复」或右键「检查并修复」会补齐缺失的版本文件，并在下载任务页生成一条「修复」任务；从 Modrinth / CurseForge 安装的整合包，可以在版本设置的「修改版本」分区检查并一键更新，更新前会自动备份当前版本。",
                 "整合包 / 模组常见问题：先确认前置模组已经安装；再检查加载器（Fabric / Forge / NeoForge）与游戏版本是否匹配；如果进入游戏后崩溃，尝试逐个删除最近添加的模组，排查冲突。",
             },
             Links = new[]
@@ -2565,7 +2572,7 @@ public sealed class SettingsViewModel : PageVmBase
                 new HelpLinkItem { Text = "Modrinth", Url = "https://modrinth.com" },
                 new HelpLinkItem { Text = "CurseForge Console", Url = "https://console.curseforge.com", IsGhost = true },
             },
-            Keywords = "安装 版本 整合包 模组 mod modpack fabric forge neoforge 资源包 加载器 前置",
+            Keywords = "安装 版本 整合包 模组 mod modpack fabric forge neoforge 资源包 加载器 前置 下载任务 任务 取消 重试 修复 更新 备份 返回上级 导入 prism multimc modrinth profile 实例 迁移",
         },
         new()
         {
@@ -2573,8 +2580,10 @@ public sealed class SettingsViewModel : PageVmBase
             Title = "账户与登录",
             Paragraphs = new[]
             {
-                "正版账户使用微软账户登录，启动器会打开设备码页面让你确认授权；登录令牌只保存在本机，并经过 Windows DPAPI 加密。",
-                "如果没有正版账户，可以使用离线账户，但只能进入离线服务器；购买正版后请先在官方页面获取。",
+                "正版账户使用微软账户登录，启动器会打开设备码页面让你确认授权；登录令牌只保存在本机，并经过 Windows DPAPI 加密。也支持离线账户，以及 LittleSkin 等第三方登录（外置 Yggdrasil / authlib-injector）：第三方账户的皮肤与披风以认证服务器为准。",
+                "在账户页单击任意账户行即可切换当前账户（行尾的重命名 / 删除按钮不会触发切换），切换后侧栏、启动与联机都会使用新账户。",
+                "更换皮肤请点账户页上方的「皮肤与披风」：离线 / 微软账户可以选择本地 PNG 皮肤；第三方账户在这里查看并「重新获取」认证服务器纹理；「皮肤库」只用于本地预览，不会改变游戏内皮肤。",
+                "离线账户只能进入离线服务器；购买正版后请先在官方页面获取。",
             },
             Links = new[]
             {
@@ -2589,7 +2598,7 @@ public sealed class SettingsViewModel : PageVmBase
                     Url = "https://www.minecraft.net/store/minecraft-java-bedrock-edition-pc",
                 },
             },
-            Keywords = "账户 登录 微软 正版 离线 令牌 授权 皮肤",
+            Keywords = "账户 登录 微软 正版 离线 令牌 授权 皮肤 披风 第三方 littleskin 外置 yggdrasil authlib 切换 单击 重新获取 本地 png 认证服务器 皮肤库",
         },
         new()
         {
@@ -2598,14 +2607,15 @@ public sealed class SettingsViewModel : PageVmBase
             Paragraphs = new[]
             {
                 "游戏异常退出时，如果开启了「崩溃自动分析」，启动器会保存一份崩溃报告并给出可能的原因；完整日志与崩溃报告都在启动器数据目录的 logs 文件夹。",
-                "反馈问题前，建议先打开日志目录，把最新的 launcher.log 与游戏日志一起提供，便于定位。",
+                "在「设置 → 数据」点「游戏日志」可分析崩溃报告、游戏日志与 Java 崩溃日志；点「日志分享」会生成脱敏报告，默认只写入数据目录，只有你手动确认后才会上传到第三方公开粘贴站 mclo.gs（拿到链接的人都能查看）。",
+                "反馈问题前，建议先打开日志目录或查看日志，把最新的 launcher.log 与游戏日志一起提供，便于定位；清理缓存不会删除存档、模组、资源包、光影和备份。",
             },
             Links = new[]
             {
                 new HelpLinkItem { Text = "打开日志目录", Action = "logs-folder" },
                 new HelpLinkItem { Text = "查看日志", Action = "view-logs", IsGhost = true },
             },
-            Keywords = "崩溃 日志 crash log 报错 异常 退出 分析",
+            Keywords = "崩溃 日志 crash log 报错 异常 退出 分析 分享 mclo.gs mclo 脱敏 上传 清理 缓存 launcher.log 崩溃报告",
         },
         new()
         {
@@ -2613,14 +2623,15 @@ public sealed class SettingsViewModel : PageVmBase
             Title = "联机",
             Paragraphs = new[]
             {
-                "联机页支持 FRP / VoxLink / 陶瓦 等隧道程序：选择可执行文件、填写参数模板后由启动器启动并转发日志。启动器不负责搭建服务端；需要开服请使用独立的服务端程序。",
-                "和朋友联机时，请确保双方游戏版本一致；直连地址可以填 host 或 host:port。",
+                "联机页支持 FRP / VoxLink / 陶瓦 等隧道程序：选择可执行文件、填写参数模板后由启动器启动并转发日志；也可以下载陶瓦模块并点「使用陶瓦房间码」。启动器不负责搭建服务端；需要开服请使用独立的服务端程序。",
+                "房主在游戏里对局域网开放世界后点「生成房间码」，启动器会自动启动隧道；陶瓦模式要等真实房间码就绪（host-ok）后才显示房间码，再点「复制邀请」或「复制房间信息」发给朋友。玩完点「关闭房间」会停止隧道并清空房间码。",
+                "加入时可直接粘贴陶瓦房间码或 host:port，也可以扫描局域网世界后点加入；请确保双方游戏版本一致。",
             },
             Links = new[]
             {
                 new HelpLinkItem { Text = "Minecraft Wiki · 服务器", Url = "https://minecraft.wiki/w/Server" },
             },
-            Keywords = "联机 服务器 frp voxlink 陶瓦 隧道 端口 直连",
+            Keywords = "联机 服务器 frp voxlink 陶瓦 terracotta 隧道 端口 直连 房间码 host-ok 邀请 关闭 加入 局域网 扫描 开服 服务端",
         },
         new()
         {
@@ -2628,15 +2639,37 @@ public sealed class SettingsViewModel : PageVmBase
             Title = "数据与备份",
             Paragraphs = new[]
             {
-                "配置、日志、下载的 Java 与缓存都保存在启动器数据目录；游戏本体、模组与存档在游戏目录里。更换电脑或重装启动器前，建议先备份这两个目录。",
-                "版本设置里也可以把版本导出为整合包，方便迁移或分享给朋友。",
+                "配置、日志、下载的 Java 与缓存都保存在启动器数据目录；游戏本体、模组与存档在游戏目录里。更换电脑或重装启动器前，建议先备份这两个目录；「设置 → 数据」的「导出数据 / 导入数据」可备份整个启动器配置与账户记录（含本机加密令牌，仅同一 Windows 用户可用）。",
+                "版本备份：版本右键「备份当前版本」或「备份与恢复…」可立即打包 mods、config、saves、options.txt 等（跳过 logs、截图等）；备份列表支持恢复、删除与定位文件，每次恢复前都会自动创建一份「恢复前安全备份」。",
+                "删除版本：「删除版本…」或版本卡片「删除」会先确认；只有勾选「删除游戏文件」才会永久删除该版本自己的目录，否则只移除版本记录。运行中的版本、游戏根目录、受保护目录、与其它版本共享或重叠的目录、链接、Modrinth App 共享 profile 等情况会被安全预检拦下，此时只能移除记录，已下载的文件保留。",
+                "世界存档：在「游戏 → 单人存档」可右键重命名、复制一份、导出 zip 或备份；存档右键「数据包…」可管理该世界的数据包（导入本地数据包、从版本数据包池导入、检查更新），数据包只对该存档生效，不会修改 options.txt。版本设置里也可以把版本导出为整合包，方便迁移或分享给朋友。",
             },
             Links = new[]
             {
                 new HelpLinkItem { Text = "打开数据目录", Action = "data-dir" },
                 new HelpLinkItem { Text = "打开游戏目录", Action = "game-dir", IsGhost = true },
             },
-            Keywords = "数据 备份 目录 导出 迁移 存档 重装 配置",
+            Keywords = "数据 备份 目录 导出 导入 迁移 存档 世界 重装 配置 恢复 安全备份 删除版本 游戏文件 数据包 datapack 版本数据包池 重命名 复制 链接",
+        },
+        new()
+        {
+            Icon = "🧩",
+            Title = "资源与日志",
+            Paragraphs = new[]
+            {
+                "资源下载：在「下载」页可安装模组、整合包、资源包、数据包与光影；模组、资源包、光影与数据包在对应页面都支持「检查更新」，只列出能查到新版本的项，更新会下载新文件并替换旧文件。",
+                "版本设置：版本右键「打开版本设置」后，在「资源包」里管理 .zip / 文件夹并启用或禁用（写入 options.txt 的 resourcePacks 列表）；在「光影」里管理 shaderpacks 文件与更新，不写入 options.txt，启用需在游戏内用 Iris / OptiFine 选择；缺少前置时，Fabric / Quilt 可用「一键安装光影前置」补齐 Iris + Sodium + Fabric API，其它加载器会给出 OptiFine / 手动安装指引。",
+                "数据包：数据包放在存档的 datapacks 目录才对该世界生效，请到「游戏 → 单人存档」右键「数据包…」管理；下载到版本的数据包也可以从「版本数据包池」导入到某个存档。",
+                "日志与清理：「设置 → 数据」的「游戏日志」可分析日志、打开日志目录，「日志分享」可生成脱敏报告并按需上传 mclo.gs；「清理缓存」只清理缓存、旧日志与下载残片，不删除存档、模组、资源包、光影和备份。",
+            },
+            Links = new[]
+            {
+                new HelpLinkItem { Text = "打开日志目录", Action = "logs-folder" },
+                new HelpLinkItem { Text = "查看日志", Action = "view-logs", IsGhost = true },
+                new HelpLinkItem { Text = "打开数据目录", Action = "data-dir", IsGhost = true },
+                new HelpLinkItem { Text = "打开游戏目录", Action = "game-dir", IsGhost = true },
+            },
+            Keywords = "资源 资源包 光影 数据包 模组 整合包 shader shaderpack resourcepack datapack iris sodium optifine fabric api 前置 options.txt 更新 检查更新 日志 分析 分享 脱敏 mclo.gs mclo 清理 缓存 数据目录 游戏目录",
         },
     };
 

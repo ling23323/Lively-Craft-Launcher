@@ -19,13 +19,20 @@ public partial class InstancesView : UserControl
     private readonly InstancesViewModel _vm;
     private readonly DispatcherTimer _noticeTimer;
 
+    /// <summary>LCL_IMPORT_DIR QA 钩子是否已触发（进程内只导入一次，避免页面重新加载 / 多个版本页重复触发）。</summary>
+    private static int _qaImportRequested;
+
     public InstancesView(Store store, string sub)
     {
         InitializeComponent();
         _vm = new InstancesViewModel(store, sub);
         DataContext = _vm;
         JavaCombo.SelectionChanged += JavaCombo_SelectionChanged;
-        Loaded += (_, _) => SyncJavaCombo();
+        Loaded += (_, _) =>
+        {
+            SyncJavaCombo();
+            RunQaImportFromEnvironment();
+        };
 
         // 顶部提示出现后 5 秒自动收起；新的提示会重新计时。
         _noticeTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(NoticeDurationSeconds) };
@@ -162,6 +169,20 @@ public partial class InstancesView : UserControl
         }
     }
 
+    /// <summary>
+    /// QA / 截图辅助：设置 LCL_IMPORT_DIR 指向 .minecraft、versions、Prism / MultiMC 实例目录，
+    /// 或 Modrinth App profile / profiles 目录时，
+    /// 版本页加载后自动调用一次 <see cref="InstancesViewModel.ImportVersions"/>（等价于点「导入版本…」），
+    /// 供自动化验证导入结果；不设置该环境变量时完全不影响正常路径。
+    /// </summary>
+    private void RunQaImportFromEnvironment()
+    {
+        var dir = Environment.GetEnvironmentVariable("LCL_IMPORT_DIR");
+        if (string.IsNullOrWhiteSpace(dir)) return;
+        if (Interlocked.CompareExchange(ref _qaImportRequested, 1, 0) != 0) return;
+        _vm.ImportVersions(dir.Trim());
+    }
+
     /// <summary>当前在版本页选中的版本（主窗口拖拽导入时使用）。</summary>
     public Instance? SelectedInstance => _vm.Selected?.Instance;
 
@@ -184,7 +205,7 @@ public partial class InstancesView : UserControl
 
     /// <summary>
     /// 卡片网格的键盘操作：Ctrl+A 全选（WPF ListBox 默认不支持，这里补上）；
-    /// Delete 删除选中的版本（与批量操作条上的「删除」共用确认框，只删记录不删文件）。
+    /// Delete 删除选中的版本（与批量操作条上的「删除」共用带「删除游戏文件」勾选项的确认框；默认只删记录）。
     /// </summary>
     private void InstanceList_PreviewKeyDown(object sender, KeyEventArgs e)
     {
@@ -249,7 +270,7 @@ public partial class InstancesView : UserControl
     {
         if (sender is not FrameworkElement { Tag: InstanceRow row }) return;
         _vm.Selected = row;
-        // 行内按钮 / 右键菜单都只删除这一行，避免多选状态下误删其它已选版本。
+        // 行内按钮 / 卡片 / 右键菜单都只删除这一行，避免多选状态下误删其它已选版本；确认框里可勾选一并删除游戏文件。
         _vm.DeleteInstance(row);
     }
 
@@ -275,6 +296,26 @@ public partial class InstancesView : UserControl
         if (sender is not FrameworkElement { Tag: InstanceRow row }) return;
         _vm.Selected = row;
         _vm.OpenFolder();
+    }
+
+    /// <summary>
+    /// 右键菜单「复制版本目录」：把 <see cref="PageUi.InstanceDir"/> 解析出的完整路径写入剪贴板；
+    /// 不要求目录已存在（方便把路径贴到资源管理器或其它工具里定位）。
+    /// </summary>
+    private void RowCopyFolder_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not FrameworkElement { Tag: InstanceRow row }) return;
+        var dir = PageUi.InstanceDir(AppServices.Store, row.Instance);
+        try
+        {
+            Clipboard.SetText(dir);
+            MainWindow.ShowToast($"已复制版本目录：{PageUi.ShortPath(dir, 64)}");
+        }
+        catch (Exception ex)
+        {
+            // 剪贴板被其它程序占用时 SetText 会抛 COMException：给出明确失败提示，不静默。
+            MainWindow.ShowToast($"复制版本目录失败：{ex.Message}", warning: true);
+        }
     }
 
     /// <summary>卡片上的「版本设置」：设为当前版本后打开该版本的设置页。</summary>
@@ -558,14 +599,17 @@ public partial class InstancesView : UserControl
     private void OpenGameDir_Click(object sender, RoutedEventArgs e) => _vm.OpenGameDir();
 
     /// <summary>
-    /// 「导入版本…」：选择 .minecraft 目录（或其中的 versions 目录）后，
-    /// 把里面已有的版本登记到版本列表；扫描 / 提示逻辑都在 ViewModel 里，不复制任何文件。
+    /// 「导入版本…」：选择 .minecraft 目录（或其中的 versions 目录）、Prism / MultiMC 实例目录，
+    /// 或 Modrinth App profile / profiles 目录后，把里面已有的版本 / 配置登记到版本列表；
+    /// 扫描 / 提示逻辑都在 ViewModel 里，不复制任何文件。
+    /// Prism / MultiMC 实例按共享根导入（mods / config / saves / options.txt 沿用实例目录）；
+    /// Modrinth App profile 按共享 profile 目录导入（保留当前游戏目录，首次使用需「检查并修复」补全版本文件）。
     /// </summary>
     private void ImportVersions_Click(object sender, RoutedEventArgs e)
     {
         var dialog = new Microsoft.Win32.OpenFolderDialog
         {
-            Title = "选择已有 .minecraft 目录（或其中的 versions 目录）",
+            Title = "选择已有 .minecraft 目录、其中的 versions 目录、Prism / MultiMC 实例目录，或 Modrinth App profile / profiles 目录",
         };
         if (dialog.ShowDialog() != true) return;
         _vm.ImportVersions(dialog.FolderName);

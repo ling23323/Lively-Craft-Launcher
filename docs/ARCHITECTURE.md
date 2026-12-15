@@ -6,38 +6,55 @@
 App / MainWindow                无边框窗口、导航、标题栏、主题切换；按职责拆为
                                 MainWindow.xaml.cs（生命周期 / 导航 / 外观）+ CommandPalette /
                                 DragDrop / Modal / Notifications 四个 partial 文件
-Views (Home/Games/Instances/…)  XAML + 轻量 code-behind，构造时注入 Store 与子页 key
-ViewModels                      ShellViewModel（导航树）、各页面 VM
-Services                        Store / Paths / Java / JavaInstaller / Mojang / Downloader / GameInstaller /
-                                Launcher / Ping / ServerDatIO / Modrinth / CurseForge /
-                                ModScanner / ModpackInstaller / ModpackExporter /
-                                Backup / LanDiscovery / Tunnel / TerracottaBridge / TerracottaRoomCode /
-                                Crash / Auth / Locale / LogShare / AccountSkins
+Views (Home/Games/Instances/…)  XAML + 轻量 code-behind，构造时注入 Store 与子页 key；
+                                帮助页在 SettingsView / SettingsViewModel，版本右键菜单在 InstancesView
+ViewModels                      ShellViewModel（导航树）、各页面 VM（Home / Instances / Download /
+                                Resources / Servers / Accounts / Config / Settings）
+Controls                        ModalHost（应用内模态宿主）、SkinPreview（2D 皮肤预览）、
+                                SmoothScroll（平滑滚动）、WheelScrollIsolation（弹层滚轮隔离）
+Services                        Store / Paths / AppServices / AccountTokens / AccountSkins / SkinCache /
+                                MojangClient / MicrosoftAuth / YggdrasilAuth / AuthlibInjector /
+                                AuthlibServerParser / Downloader / GameInstaller / LauncherService /
+                                JavaService / JavaInstaller / LoaderVersionService / GlobalProgress /
+                                UpdateService / TrayService / ModrinthClient / CurseForgeClient /
+                                ModScanner / ModPackInstaller / ModpackExporter / ModpackUpdateService /
+                                ResourcePackOptionsService / ModLanguagePackService / ShaderPrerequisiteService /
+                                WorldDatapackService / ServerPingService / ServerDatIO / LanDiscoveryService /
+                                TunnelService / TerracottaService / TerracottaBridge / TerracottaRoomCode /
+                                BackupService / DataBackupService / InstanceDeletionService / ExternalInstanceImportService / CrashAnalyzer /
+                                LogShareService / LocaleService（完整清单见 README 目录结构）
 Models                          设置、实例、账户、服务器、崩溃报告、版本清单等
 Themes                          Light.xaml / Dark.xaml 调色板 + Styles.xaml（卡片/按钮/输入框/下拉框/焦点环）
 ```
 
 页面之间不直接互相引用；需要跨页跳转时通过 `MainWindow.NavigateTo(key)` 或 ShellViewModel 导航。
 主窗口采用「左侧竖向导航 + 页面内容区」布局；导航树由 `ShellViewModel` 生成，页面内跳转统一走
-`MainWindow.NavigateTo(key)` / `ShellViewModel.Navigate`。命令面板（Ctrl+K）复用同一套导航入口。
-标题栏负责品牌 / 面包屑 / 搜索 / 窗口控制；底部不再有状态栏，内容区占满窗口；
-模态卡片（登录、账户选择、资源详情、日志、协议、清理等）统一由 `MainWindow.Modal.cs` 承载，
-不新开独立窗口（冲突检测等需要并排查看的辅助窗口除外）。
+`MainWindow.NavigateTo(key)` / `ShellViewModel.Navigate`。命令面板（Ctrl+K，见 `MainWindow.CommandPalette.cs`）
+复用同一套导航入口：页面跳转、当前活动版本的「版本设置」「备份与恢复」、设置分区（启动 / 游戏配置 / 下载 /
+外观 / 数据 / 帮助 / 关于）、「日志分析 / 清理」「日志分享」与刷新当前页。
+标题栏负责品牌 / 面包屑 / 搜索 / 窗口控制；底部无状态栏，内容区占满窗口；运行卡片在内容区右下角、
+Toast 在左下角；模态卡片（登录、账户选择、资源详情、日志、协议、清理、备份与恢复、世界数据包等）
+统一由 `MainWindow.Modal.cs` 承载，不新开独立窗口（冲突检测等需要并排查看的辅助窗口除外）。
 
 ## 数据
 
-数据目录默认**便携模式**：`<exe 目录>\data`；不可写时回退 `%APPDATA%\LivelyCraftLauncher`；`LCL_DATA_DIR` 优先级最高。
-首次以便携模式启动会把旧 `launcher.json` 迁移过来。
+数据目录默认**便携模式**：`<exe 目录>\LCL`（旧版 `data` 会自动迁移）；不可写时回退 `%APPDATA%\LivelyCraftLauncher`；
+`LCL_DATA_DIR` 优先级最高。首次以便携模式启动会把旧 `launcher.json` 迁移过来。
+启动器**不自动创建默认账户**（升级时会清理旧版按 Windows 用户名自动生成的离线账户）；首次启动显示用户协议，
+没有账户时启动游戏 / 联机等操作会弹出添加账户提示。
 
 ```
-<数据目录>\
-├── launcher.json        设置 / 实例 / 账户 / 服务器 / 统计（首次启动自动补一个离线账户）
-├── auth.json            登录令牌（AccountTokens）
-├── cache/meta\          版本清单与版本 JSON 缓存
-├── logs\                launcher.log、latest.log、crash-*.log、selftest.log
-├── backups\             实例备份 / 服务器世界备份
-├── skins\               本地皮肤库 PNG
-└── .minecraft\          默认游戏目录（可在设置中修改，支持多游戏目录）
+<exe 目录>\
+├── LCL\                 数据目录（可用 LCL_DATA_DIR 覆盖；不可写回退 %APPDATA%\LivelyCraftLauncher）
+│   ├── launcher.json    设置 / 实例 / 账户 / 服务器 / 统计（无默认账户）
+│   ├── auth.json        登录令牌（AccountTokens）
+│   ├── cache/meta\      版本清单与版本 JSON 缓存
+│   ├── logs\            launcher.log、latest.log、crash-*.log、selftest.log、share-*.txt
+│   ├── backups\         版本备份（手动 / auto- 自动 / before-restore- 恢复前安全备份）
+│   ├── skins\           本地皮肤库与远程皮肤缓存 PNG
+│   ├── java\            自动下载的 Temurin JDK（JavaInstaller）
+│   └── terracotta\      下载的陶瓦（Terracotta）模块
+└── .minecraft\          默认游戏目录（便携模式与 LCL 同级；可在设置中修改，支持多游戏目录）
     ├── assets\          资源对象与索引
     ├── libraries\       依赖库
     └── versions\<实例>\  实例目录：mods / saves / options.txt / natives / screenshots
@@ -79,6 +96,21 @@ Themes                          Light.xaml / Dark.xaml 调色板 + Styles.xaml�
 - 资源详情弹层 `Views/ResourceDetailView`：统一展示两个来源的项目信息 / 可用版本 / 必需前置 / 指定版本安装。
 - `ModpackExporter`：把实例导出为 Modrinth `.mrpack`（Modrinth 索引文件 + overrides 回退）。
 
+## 外部启动器实例导入
+
+- `ExternalInstanceImportService` 识别 Prism / MultiMC 实例：当 `.minecraft` 的父目录（或自身）存在
+  `instance.cfg` / `mmc-pack.json` 时读取 `instance.cfg` 的实例名，并返回实例根 / 共享 `.minecraft` 信息；普通 `.minecraft` 返回 null。
+- `InstancesViewModel.ImportVersions`：普通 `.minecraft` / `versions`（PCL2 / HMCL 等）仍按版本隔离导入
+  （`Path=versions/<id>`、`VersionIsolation=true`）；识别为 Prism / MultiMC 时改为共享根导入
+  （`Path=.minecraft`、`VersionIsolation=false`、`ModCount` 统计根 `mods`、只登记首个有效版本、`Description` 标注来源），
+  并沿用 `ApplyGameDir` 切换主游戏目录。`LCL_IMPORT_DIR` 仅供 QA / 截图自动触发一次导入。
+- Modrinth App：`DetectModrinthProfile` 读取 `profile.json`（兼容新版扁平与旧版 `metadata` 嵌套、`loader_version` 字符串 / `{id}`），
+  返回名称 / 游戏版本 / 加载器 / profile 根；`DetectModrinthProfiles` 支持单 profile、`profiles` 目录与数据根，坏 JSON 计入 `unreadable`。
+  `ImportVersions` 优先识别 Modrinth：`Path=profile`、`VersionIsolation=false`、`Status=error`（源目录无 versions）、
+  `ModCount` 统计 profile 根 `mods`、不切换游戏目录；首次使用需「检查并修复」把版本文件装入当前游戏目录，
+  `OwnerDirFor` 会在 profile 根没有 versions 而当前游戏目录已有版本文件时回退到当前游戏目录。
+  共享 profile 目录在删除预检中受保护（不能勾选删除文件）。
+
 ## 版本备份与恢复
 
 - `BackupService`：把版本目录中的 `mods / config / saves / options.txt` 等打包到 `<数据目录>/backups`（跳过 logs、截图、natives 等），
@@ -92,8 +124,36 @@ Themes                          Light.xaml / Dark.xaml 调色板 + Styles.xaml�
 - `DownloadTaskRegistry` 是进程内任务表，下载 / 安装 / 修复任务都通过 `Begin / Update / Complete / Fail / Cancel` 写入，
   `DownloadTasksView` 订阅变化展示；修复入口统一走 `InstancesViewModel.CheckAndRepairAsync` → `InstallAsync`，
   在其中注册 kind 为「修复」的任务（成功 / 失败 / 异常只收尾一次，支持重试）。
+- `LauncherService.FindInstanceVersionJson` 统一查找实例实际使用的版本 JSON：先 `versions/<Version>/<Version>.json`，
+  再按 Fabric / Quilt / Forge / NeoForge / OptiFine 命名与 `versions` 目录扫描定位加载器版本 JSON，
+  最后回退实例目录顶层 JSON（排除 Modrinth App 的 `profile.json`）。启动前校验与 `VerifyInstanceFiles` 共用它，
+  因此加载器实例（`Version` 为基础游戏版本）不再要求基础版本 JSON；修复校验按同一份 JSON 的 `inheritsFrom` 检查基础版本客户端 jar。
 - `ShellViewModel` 在进入 `download-tasks` 前记录来源入口 / 子页 key（再次进入覆盖、已在页内不覆盖），
   `ReturnFromDownloadTasks` 按 key 解析回退；来源隐藏 / 合成页 / 启动直达回退下载页。`DownloadTasksView` 按钮为「返回上级」。
+
+## 版本删除与文件清理
+
+- `InstanceDeletionService` 负责删除版本时的目录安全预检：解析版本目录（`instance.Path` 或 `<gameDir>/versions/<名称>`），
+  拒绝运行中、磁盘根 / 数据目录 / 启动器目录 / 系统特殊目录及祖先、游戏根目录本身与祖先、游戏根内非 `versions` 目录、
+  与其它版本目录相同 / 相互包含、缺失目录、链接 / 联接点、Modrinth App 共享 profile 目录；指向游戏根的共享根记录不计入版本目录重叠。
+  可删时统计 `<dir>/saves` 下存档数；`DeleteFiles` 在删除前再次预检并递归删除（先清只读属性），失败返回可读原因。
+- 删除入口统一到 `InstancesViewModel.DeleteRows`：`MessageDialog.ConfirmWithOption` 显示「删除游戏文件（不可恢复…）」
+  勾选项（默认不勾），批量只在全部目标可删时启用；不勾选只移除记录，勾选后成功移除记录并删除目录，
+  失败保留记录并汇总提示；`backups` 中旧备份不随版本删除。
+
+## 帮助页、命令面板与版本操作
+
+- 帮助页：`SettingsView` 的「帮助」分区 + `SettingsViewModel.BuildHelpSections`，支持关键词过滤与常用问题快捷入口，
+  共 7 张说明卡（启动与 Java / 安装版本与整合包 / 账户与登录 / 崩溃与日志 / 联机 / 数据与备份 / 资源与日志）；
+  页面同时显示当前账户与联机方式。卡片链接分外部文档（`OpenUrl`）与内部操作（打开数据 / 游戏 / 日志目录、查看日志）；
+  搜索无结果时给出空态与清除搜索入口。原独立的「账户 / 联机 / 日志 / 清理」设置子页已改为帮助页与数据页内的入口
+  （数据页的「游戏日志 / 日志分享 / 清理缓存」三个按钮分别展开对应内容，也可从命令面板打开）。
+- 命令面板：`MainWindow.CommandPalette.cs` 维护入口清单（页面、版本设置、备份与恢复、下载任务、设置分区、日志分析 / 清理、
+  日志分享、刷新当前页），`↑ ↓` 选择、`Enter` 执行、`Esc` 关闭；`MainWindow.Modal.cs` 的窗口级 `PreviewKeyDown` 处理
+  `Ctrl+K`、`Ctrl+1…8`、`F5` 与弹层 `Esc`。入口共 21 项；空查询默认只显示前 12 条，输入关键词可检索其余项（如「下载」「日志」「清理」「版本设置」）。
+- 版本右键菜单（`InstancesView`）：启动游戏 / 打开版本设置 / 收藏 / 设为当前版本 / 打开版本目录 / 复制版本目录 /
+  打开 Mod 目录 / 检查并修复 / 备份当前版本 / 备份与恢复… / 克隆版本 / 导出整合包 / 导出启动脚本… / 删除版本…。
+  「复制版本目录」复制 `PageUi.InstanceDir(store, instance)`（实例自身路径或 `<gameDir>/versions/<名称>`），失败时以 Toast 提示。
 
 ## 联机与陶瓦房间码
 
@@ -104,16 +164,16 @@ Themes                          Light.xaml / Dark.xaml 调色板 + Styles.xaml�
   GamesView 的「生成房间码」默认自动启动隧道：陶瓦模式调用开房接口，且只有 `host-ok` 后才显示 `state.Room`
   （`host-starting` / `host-scanning` / `waiting` 保持占位）；「关闭房间」/停止隧道 / 轮询到 waiting / exception 时清空房间码；
   「复制邀请」等待真实房间码就绪后复制房间码、版本 / 加载器与加入说明；粘贴合法房间码后「加入」走 `/state/guesting`。
-- 游戏页已移除「多开」与「游戏截图」；版本设置仍保留截图分区（`InstanceSettingsView` 扫描 `screenshots`）。
+- 游戏页子菜单只保留 单人存档 / 服务器列表 / 联机；截图与投影在版本设置（`InstanceSettingsView` 扫描 `screenshots`）中管理。
 
 ## 账户皮肤与披风
 
 - `AccountSkins` 负责来源分类（`AccountTextureKind`）：第三方账户的远程缓存（`skins/remote-*.png`）标注为
-  「第三方账户（已缓存 / 待下载 / 旧皮肤）」，离线 / 微软账户区分本地导入、本地皮肤、远程待下载 / 已缓存。
+  「第三方账户（已缓存 / 待下载 / 旧皮肤）」，离线 / 微软账户区分旧版本地导入、本地皮肤、远程待下载 / 已缓存。
 - `EnsureAsync` 缓存远程皮肤时同步 `AvatarPath`（同源 URL / 旧远程头像跟随缓存）；`RefreshThirdPartyTexturesAsync`
   通过 authlib 会话服务器强制刷新 textures（`SkinCache.EnsureFreshAsync` 先写 `.tmp` 再替换），失败保留旧缓存。
-- 第三方账户不再提供本地 PNG 覆盖入口（账户页隐藏导入按钮、`SkinQuickView` 只显示「重新获取第三方皮肤与披风」）；
-  离线 / 微软账户保留本地皮肤导入与预览。
+- 第三方账户不提供本地 PNG 覆盖入口（账户页只保留「皮肤与披风」、`SkinQuickView` 只显示「重新获取第三方皮肤与披风」）；
+  离线 / 微软账户保留在皮肤与披风弹层中选择本地 PNG 与预览。
 - 账户页单击账户行即切换当前账户（行内按钮不触发）；账户页只保留「皮肤与披风」入口；离线 / 微软在 `SkinQuickView` 中选择本地 PNG。
 
 ## 主题与外观
@@ -149,5 +209,5 @@ Themes                          Light.xaml / Dark.xaml 调色板 + Styles.xaml�
 
 ## 体积
 
-框架依赖发布（`--self-contained false`）单文件约 0.9 MB；运行时使用系统 .NET 10 Desktop Runtime，
+框架依赖发布（`--self-contained false`）单文件约 2.2 MB；运行时使用系统 .NET 10 Desktop Runtime，
 这与 PCL2 使用 .NET 的思路一致。

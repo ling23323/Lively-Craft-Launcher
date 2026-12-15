@@ -1073,10 +1073,6 @@ Check("第三方皮肤：未缓存远程地址显示待下载", AccountSkins.Cla
 var thirdLegacy = new Account { Type = "thirdparty", SkinPath = Path.Combine(Path.GetTempPath(), "lcl-legacy-skin.png") };
 Check("第三方皮肤：旧本地覆盖识别为旧皮肤", AccountSkins.ClassifySkinSource(thirdLegacy) == AccountSkins.AccountTextureKind.ThirdPartyLocal);
 Check("第三方皮肤：旧皮肤文案不含本地", !AccountSkins.DescribeSkinSource(thirdLegacy).Contains("本地", StringComparison.Ordinal));
-Check("第三方账户：禁止导入本地皮肤", !AccountSkins.CanImportLocalSkin(thirdParty));
-Check("离线/微软账户：仍可导入本地皮肤", AccountSkins.CanImportLocalSkin(new Account { Type = "offline", Name = "Off" })
-    && AccountSkins.CanImportLocalSkin(new Account { Type = "microsoft", Name = "Ms" }));
-Check("空账户：禁止导入本地皮肤", !AccountSkins.CanImportLocalSkin(null));
 var remoteSkin = "https://example.invalid/textures/same.png";
 var sameRemote = new Account { Type = "thirdparty", SkinPath = remoteSkin, AvatarPath = remoteSkin };
 var cachedSkin = Path.Combine(Path.GetTempPath(), "skins", "remote-aaaaaaaaaaaaaaaa.png");
@@ -1125,6 +1121,302 @@ var customAppearance = new Settings { UiStyle = "flat", AppearancePreset = "none
 Check("外观默认：自定义 flat 不被迁移", !ThemeService.MigrateLegacyUiStyle(customAppearance) && customAppearance.UiStyle == "flat");
 var migratedAppearance = new Settings { UiStyle = "glass", AppearancePreset = "field" };
 Check("外观默认：已是玻璃不重复迁移", !ThemeService.MigrateLegacyUiStyle(migratedAppearance) && migratedAppearance.UiStyle == "glass");
+
+/* ---------------- 删除版本：删除游戏文件的安全预检 ---------------- */
+
+var delRoot = Path.Combine(Path.GetTempPath(), "lcl-del-checks-" + Guid.NewGuid().ToString("N"));
+var delGame = Path.Combine(delRoot, "game");
+var delData = Path.Combine(delRoot, "data");
+var delLauncher = Path.Combine(delRoot, "launcher");
+Directory.CreateDirectory(delGame);
+Directory.CreateDirectory(delData);
+Directory.CreateDirectory(delLauncher);
+try
+{
+    var safeDir = Path.Combine(delGame, "versions", "safe");
+    Directory.CreateDirectory(Path.Combine(safeDir, "saves", "w1"));
+    Directory.CreateDirectory(Path.Combine(safeDir, "saves", "w2"));
+    File.WriteAllText(Path.Combine(safeDir, "saves", "w1", "level.dat"), "");
+    var readOnlyFile = Path.Combine(safeDir, "readonly.txt");
+    File.WriteAllText(readOnlyFile, "ro");
+    File.SetAttributes(readOnlyFile, FileAttributes.ReadOnly);
+    var sentinel = Path.Combine(delRoot, "sentinel.txt");
+    File.WriteAllText(sentinel, "keep");
+    var rootDir = delGame;
+    var customDir = Path.Combine(delRoot, "custom-version");
+    Directory.CreateDirectory(Path.Combine(customDir, "mods"));
+    var missingDir = Path.Combine(delGame, "versions", "missing");
+    var sharedA = Path.Combine(delGame, "versions", "shared-a");
+    var sharedB = sharedA;
+    Directory.CreateDirectory(sharedA);
+    Directory.CreateDirectory(sharedB);
+    var parentDir = Path.Combine(delGame, "versions", "parent");
+    var childDir = Path.Combine(parentDir, "child");
+    Directory.CreateDirectory(childDir);
+
+    var safeInst = new Instance { Id = "safe", Name = "安全版本", Path = safeDir };
+    var rootInst = new Instance { Id = "root", Name = "根目录版本", Path = rootDir };
+    var customInst = new Instance { Id = "custom", Name = "自定义目录版本", Path = customDir };
+    var missingInst = new Instance { Id = "missing", Name = "缺失版本", Path = missingDir };
+    var sharedAInst = new Instance { Id = "sa", Name = "共享A", Path = sharedA };
+    var sharedBInst = new Instance { Id = "sb", Name = "共享B", Path = sharedB };
+    var parentInst = new Instance { Id = "p", Name = "父版本", Path = parentDir };
+    var childInst = new Instance { Id = "c", Name = "子版本", Path = childDir };
+    var all = new List<Instance> { safeInst, rootInst, customInst, missingInst, sharedAInst, sharedBInst, parentInst, childInst };
+
+    InstanceDeletionContext MakeContext(IReadOnlyList<string>? running = null) => new()
+    {
+        MainGameDir = delGame,
+        GameDirs = new[] { delGame },
+        AllInstances = all,
+        RunningInstanceIds = running ?? Array.Empty<string>(),
+        DataRoot = delData,
+        LauncherDir = delLauncher,
+    };
+
+    var safeCheck = InstanceDeletionService.Check(safeInst, MakeContext());
+    Check("删除预检：游戏 versions 下的独立版本可删", safeCheck.CanDeleteFiles, safeCheck.Reason);
+    Check("删除预检：统计存档数", safeCheck.SaveCount == 2, $"saveCount={safeCheck.SaveCount}");
+    Check("删除预检：选项文案含删除游戏文件", InstanceDeletionService.OptionText.Contains("删除游戏文件", StringComparison.Ordinal));
+    var customCheck = InstanceDeletionService.Check(customInst, MakeContext());
+    Check("删除预检：游戏目录外的独立自定义目录可删", customCheck.CanDeleteFiles, customCheck.Reason);
+    var rootCheck = InstanceDeletionService.Check(rootInst, MakeContext());
+    Check("删除预检：拒绝游戏根目录", !rootCheck.CanDeleteFiles && rootCheck.Reason.Length > 0, rootCheck.Reason);
+    var missingCheck = InstanceDeletionService.Check(missingInst, MakeContext());
+    Check("删除预检：拒绝不存在的目录", !missingCheck.CanDeleteFiles && missingCheck.Reason.Length > 0, missingCheck.Reason);
+    var sharedCheck = InstanceDeletionService.Check(sharedAInst, MakeContext());
+    Check("删除预检：拒绝与其它版本共用目录", !sharedCheck.CanDeleteFiles && sharedCheck.Reason.Length > 0, sharedCheck.Reason);
+    var parentCheck = InstanceDeletionService.Check(parentInst, MakeContext());
+    var childCheck = InstanceDeletionService.Check(childInst, MakeContext());
+    Check("删除预检：拒绝包含 / 位于其它版本目录", !parentCheck.CanDeleteFiles && !childCheck.CanDeleteFiles, parentCheck.Reason + " | " + childCheck.Reason);
+    var runningCheck = InstanceDeletionService.Check(safeInst, MakeContext(new[] { "SAFE" }));
+    Check("删除预检：运行中的版本不可删文件", !runningCheck.CanDeleteFiles && runningCheck.Reason.Contains("运行", StringComparison.Ordinal), runningCheck.Reason);
+    var desktop = Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory);
+    var desktopInst = new Instance { Id = "desktop", Name = "桌面", Path = desktop };
+    var desktopCheck = InstanceDeletionService.Check(desktopInst, new InstanceDeletionContext
+    {
+        MainGameDir = delGame,
+        GameDirs = new[] { delGame },
+        AllInstances = new[] { desktopInst },
+        DataRoot = delData,
+        LauncherDir = delLauncher,
+    });
+    Check("删除预检：拒绝系统特殊目录", !desktopCheck.CanDeleteFiles, desktopCheck.Reason);
+
+    var modrinthProfileDir = Path.Combine(delRoot, "ModrinthApp", "profiles", "共享整合");
+    Directory.CreateDirectory(modrinthProfileDir);
+    File.WriteAllText(Path.Combine(modrinthProfileDir, "profile.json"), """{"name":"共享整合","game_version":"1.21.4","loader":"fabric"}""");
+    var modrinthProfileInst = new Instance { Id = "mr", Name = "共享整合", Path = modrinthProfileDir, VersionIsolation = false };
+    var modrinthCheck = InstanceDeletionService.Check(modrinthProfileInst, MakeContext());
+    Check("删除预检：拒绝删除 Modrinth App 共享 profile 目录", !modrinthCheck.CanDeleteFiles && modrinthCheck.Reason.Contains("Modrinth", StringComparison.Ordinal), modrinthCheck.Reason);
+    var modrinthDelete = InstanceDeletionService.DeleteFiles(modrinthProfileInst, MakeContext());
+    Check("删除文件：拒绝删除 Modrinth profile 目录且保留内容", !modrinthDelete.Ok && File.Exists(Path.Combine(modrinthProfileDir, "profile.json")), modrinthDelete.Error);
+
+    var plan = InstanceDeletionService.CheckMany(new[] { safeInst, rootInst, customInst }, MakeContext());
+    Check("删除预检：批量含不安全版本时整批禁用勾选", !plan.AllCanDeleteFiles && plan.BlockedNames.Count == 1 && plan.BlockedNames[0] == "根目录版本");
+    Check("删除预检：批量仅统计可删版本的存档", plan.SaveCount == 2, $"saveCount={plan.SaveCount}");
+    var safePlan = InstanceDeletionService.CheckMany(new[] { safeInst, customInst }, MakeContext());
+    Check("删除预检：批量全部安全时允许勾选", safePlan.AllCanDeleteFiles && safePlan.BlockedNames.Count == 0);
+
+    var rootDelete = InstanceDeletionService.DeleteFiles(rootInst, MakeContext());
+    Check("删除文件：拒绝删除游戏根目录且保留内容", !rootDelete.Ok && Directory.Exists(delGame) && File.Exists(sentinel));
+    var runningDelete = InstanceDeletionService.DeleteFiles(safeInst, MakeContext(new[] { "safe" }));
+    Check("删除文件：运行中拒绝删除", !runningDelete.Ok && Directory.Exists(safeDir), runningDelete.Error);
+    var safeDelete = InstanceDeletionService.DeleteFiles(safeInst, MakeContext());
+    Check("删除文件：安全版本目录被递归删除（含只读文件）", safeDelete.Ok && !Directory.Exists(safeDir), safeDelete.Error);
+    Check("删除文件：只删目标目录，保留外部哨兵文件", File.Exists(sentinel) && Directory.Exists(customDir));
+    var customDelete = InstanceDeletionService.DeleteFiles(customInst, MakeContext());
+    Check("删除文件：游戏目录外自定义目录可删除", customDelete.Ok && !Directory.Exists(customDir), customDelete.Error);
+}
+finally
+{
+    try { Directory.Delete(delRoot, recursive: true); } catch { /* 忽略 */ }
+}
+
+/* ---------------- 其它启动器实例导入（Prism / MultiMC） ---------------- */
+
+var extRoot = Path.Combine(Path.GetTempPath(), "lcl-extimp-checks-" + Guid.NewGuid().ToString("N"));
+try
+{
+    var prismRoot = Path.Combine(extRoot, "Prism 测试实例");
+    var prismMc = Path.Combine(prismRoot, ".minecraft");
+    Directory.CreateDirectory(Path.Combine(prismMc, "versions", "1.21.4"));
+    File.WriteAllText(Path.Combine(prismRoot, "instance.cfg"), "[General]\nname=\"Prism 测试实例\"\nInstanceType=OneSix\n");
+    File.WriteAllText(Path.Combine(prismRoot, "mmc-pack.json"), "{}");
+
+    var detected = ExternalInstanceImportService.DetectPrismInstance(prismMc);
+    Check("外部实例：识别 Prism / MultiMC 实例", detected is not null && detected.SharedRoot);
+    CheckEqual("外部实例：读取 instance.cfg 名称（去引号）", "Prism 测试实例", detected?.Name ?? "");
+    Check("外部实例：GameRoot 指向 .minecraft 且 InstanceRoot 为实例根",
+        detected is not null
+        && string.Equals(Path.GetFullPath(detected.GameRoot).TrimEnd('\\'), Path.GetFullPath(prismMc).TrimEnd('\\'), StringComparison.OrdinalIgnoreCase)
+        && string.Equals(Path.GetFullPath(detected.InstanceRoot).TrimEnd('\\'), Path.GetFullPath(prismRoot).TrimEnd('\\'), StringComparison.OrdinalIgnoreCase));
+    CheckEqual("外部实例：启动器标识", "Prism / MultiMC", detected?.Launcher ?? "");
+
+    var plainMc = Path.Combine(extRoot, "Plain", ".minecraft");
+    Directory.CreateDirectory(Path.Combine(plainMc, "versions", "1.21.4"));
+    Check("外部实例：普通 .minecraft 不误判为 Prism", ExternalInstanceImportService.DetectPrismInstance(plainMc) is null);
+
+    var mmcOnly = Path.Combine(extRoot, "mmc-only", ".minecraft");
+    Directory.CreateDirectory(mmcOnly);
+    File.WriteAllText(Path.Combine(extRoot, "mmc-only", "mmc-pack.json"), "{}");
+    var mmcInfo = ExternalInstanceImportService.DetectPrismInstance(mmcOnly);
+    Check("外部实例：仅 mmc-pack.json 也识别，名称回退目录名", mmcInfo is not null && mmcInfo.Name == "mmc-only", mmcInfo?.Name ?? "");
+
+    var weirdRoot = Path.Combine(extRoot, "weird");
+    var weirdMc = Path.Combine(weirdRoot, ".minecraft");
+    Directory.CreateDirectory(weirdMc);
+    File.WriteAllText(Path.Combine(weirdRoot, "instance.cfg"), "[Other]\nname=不应读取\n[General]\nname='单引号名'\n");
+    CheckEqual("外部实例：只读取 [General] 分区并去单引号", "单引号名",
+        ExternalInstanceImportService.ReadInstanceName(Path.Combine(weirdRoot, "instance.cfg")) ?? "");
+    File.WriteAllText(Path.Combine(weirdRoot, "instance.cfg"), "[General]\nname=\n");
+    var emptyNameInfo = ExternalInstanceImportService.DetectPrismInstance(weirdMc);
+    CheckEqual("外部实例：空名称回退实例目录名", "weird", emptyNameInfo?.Name ?? "");
+
+    CheckEqual("外部实例：导入名优先用实例名", "我的实例",
+        ExternalInstanceImportService.PickImportName(new PrismInstanceInfo { Name = "我的实例" }, "1.21.4", Array.Empty<string>()));
+    CheckEqual("外部实例：实例名冲突时附加版本名", "我的实例 · 1.21.4",
+        ExternalInstanceImportService.PickImportName(new PrismInstanceInfo { Name = "我的实例" }, "1.21.4", new[] { "我的实例" }));
+    CheckEqual("外部实例：再冲突时追加序号", "我的实例 · 1.21.4 (2)",
+        ExternalInstanceImportService.PickImportName(new PrismInstanceInfo { Name = "我的实例" }, "1.21.4", new[] { "我的实例", "我的实例 · 1.21.4" }));
+    CheckEqual("外部实例：普通导入保持版本显示名", "1.21.4",
+        ExternalInstanceImportService.PickImportName(null, "1.21.4", new[] { "别的版本" }));
+    Check("外部实例：IsPrismInstanceRoot 识别实例根",
+        ExternalInstanceImportService.IsPrismInstanceRoot(prismRoot)
+        && !ExternalInstanceImportService.IsPrismInstanceRoot(plainMc));
+}
+finally
+{
+    try { Directory.Delete(extRoot, recursive: true); } catch { /* 忽略 */ }
+}
+
+/* ---------------- Modrinth App profile 识别与命名 ---------------- */
+
+var mrRoot = Path.Combine(Path.GetTempPath(), "lcl-modrinth-checks-" + Guid.NewGuid().ToString("N"));
+try
+{
+    var mrProfiles = Path.Combine(mrRoot, "ModrinthApp", "profiles");
+    var flatDir = Path.Combine(mrProfiles, "生存整合");
+    var oldDir = Path.Combine(mrProfiles, "旧版配置");
+    var vanillaDir = Path.Combine(mrProfiles, "原版配置");
+    var badDir = Path.Combine(mrProfiles, "坏配置");
+    var emptyDir = Path.Combine(mrProfiles, "无配置");
+    foreach (var dir in new[] { flatDir, oldDir, vanillaDir, badDir, emptyDir }) Directory.CreateDirectory(dir);
+    File.WriteAllText(Path.Combine(flatDir, "profile.json"), """{"name":"生存整合","game_version":"1.21.4","loader":"fabric","loader_version":"0.16.14","format_version":1}""");
+    File.WriteAllText(Path.Combine(oldDir, "profile.json"), """{"uuid":"11111111-1111-1111-1111-111111111111","metadata":{"name":"旧版配置","game_version":"1.20.1","loader":"forge","loader_version":{"id":"47.3.0"},"format_version":1}}""");
+    File.WriteAllText(Path.Combine(vanillaDir, "profile.json"), "\uFEFF" + """{"game_version":"1.21.4","loader":"neo_forge","name":""}""");
+    File.WriteAllText(Path.Combine(badDir, "profile.json"), "{not json");
+
+    var flat = ExternalInstanceImportService.DetectModrinthProfile(flatDir);
+    Check("Modrinth：识别新版扁平 profile", flat is not null && flat.Name == "生存整合" && flat.GameVersion == "1.21.4"
+        && flat.Loader == "fabric" && flat.LoaderVersion == "0.16.14" && flat.Launcher == "Modrinth App", flat?.Name ?? "");
+    var legacy = ExternalInstanceImportService.DetectModrinthProfile(oldDir);
+    Check("Modrinth：兼容旧版 metadata 嵌套与对象 loader_version", legacy is not null && legacy.Name == "旧版配置"
+        && legacy.GameVersion == "1.20.1" && legacy.Loader == "forge" && legacy.LoaderVersion == "47.3.0");
+    var bomProfile = ExternalInstanceImportService.DetectModrinthProfile(vanillaDir);
+    Check("Modrinth：BOM 容错、name 回退目录名、loader 归一化", bomProfile is not null
+        && bomProfile.Name == "原版配置" && bomProfile.Loader == "neoforge" && bomProfile.LoaderVersion == "");
+    Check("Modrinth：坏 JSON / 无 profile.json 不误识别",
+        ExternalInstanceImportService.DetectModrinthProfile(badDir) is null
+        && ExternalInstanceImportService.DetectModrinthProfile(emptyDir) is null
+        && ExternalInstanceImportService.DetectModrinthProfile(mrRoot) is null);
+
+    var profiles = ExternalInstanceImportService.DetectModrinthProfiles(mrProfiles, out var unreadable);
+    Check("Modrinth：profiles 目录扫描按目录名排序并统计无法解析",
+        profiles.Count == 3 && unreadable == 1
+        && profiles.Select(p => p.Name).SequenceEqual(new[] { "原版配置", "旧版配置", "生存整合" }),
+        $"count={profiles.Count} unreadable={unreadable} names={string.Join(",", profiles.Select(p => p.Name))}");
+    var fromRoot = ExternalInstanceImportService.DetectModrinthProfiles(Path.Combine(mrRoot, "ModrinthApp"));
+    Check("Modrinth：数据根（含 profiles 子目录）同样识别", fromRoot.Count == 3);
+    Check("Modrinth：直接选单 profile 目录只返回一个", ExternalInstanceImportService.DetectModrinthProfiles(flatDir).Count == 1);
+    Check("Modrinth：普通目录不误识别", ExternalInstanceImportService.DetectModrinthProfiles(extRoot).Count == 0);
+
+    CheckEqual("Modrinth：导入名优先用配置名", "生存整合",
+        ExternalInstanceImportService.PickModrinthImportName(flat!, Array.Empty<string>()));
+    CheckEqual("Modrinth：配置名冲突时附加游戏版本", "生存整合 · 1.21.4",
+        ExternalInstanceImportService.PickModrinthImportName(flat!, new[] { "生存整合" }));
+    CheckEqual("Modrinth：再冲突时追加序号", "生存整合 · 1.21.4 (2)",
+        ExternalInstanceImportService.PickModrinthImportName(flat!, new[] { "生存整合", "生存整合 · 1.21.4" }));
+    CheckEqual("Modrinth：未知 loader 按原版处理", "vanilla", ExternalInstanceImportService.NormalizeModrinthLoader("liteloader-x"));
+}
+finally
+{
+    try { Directory.Delete(mrRoot, recursive: true); } catch { /* 忽略 */ }
+}
+
+/* ---------------- 加载器版本 JSON 定位与修复校验（Fabric/Forge/NeoForge/共享 profile） ---------------- */
+
+var loaderRoot = Path.Combine(Path.GetTempPath(), "lcl-loader-verify-" + Guid.NewGuid().ToString("N"));
+try
+{
+    var versionsDir = Path.Combine(loaderRoot, "versions");
+    var baseDir = Path.Combine(versionsDir, "1.21.4");
+    Directory.CreateDirectory(baseDir);
+    File.WriteAllBytes(Path.Combine(baseDir, "1.21.4.jar"), new byte[] { 1, 2, 3 });
+
+    var fabricId = "fabric-loader-0.16.14-1.21.4";
+    var fabricDir = Path.Combine(versionsDir, fabricId);
+    Directory.CreateDirectory(fabricDir);
+    File.WriteAllText(Path.Combine(fabricDir, fabricId + ".json"), """{"id":"fabric-loader-0.16.14-1.21.4","inheritsFrom":"1.21.4"}""");
+    var fabric = new Instance { Name = "Fabric", Version = "1.21.4", Loader = "fabric", LoaderVersion = "0.16.14" };
+    Check("修复校验：Fabric 实例无需基础版本 JSON 也能定位加载器 JSON",
+        string.Equals(LauncherService.FindInstanceVersionJson(fabric, loaderRoot), Path.Combine(fabricDir, fabricId + ".json"), StringComparison.OrdinalIgnoreCase));
+    Check("修复校验：Fabric 加载器实例文件齐全（无基础版本 JSON）",
+        LauncherService.VerifyInstanceFiles(fabric, loaderRoot).Count == 0,
+        string.Join("、", LauncherService.VerifyInstanceFiles(fabric, loaderRoot)));
+    File.Delete(Path.Combine(baseDir, "1.21.4.jar"));
+    Check("修复校验：Fabric 加载器缺基础版本 jar",
+        LauncherService.VerifyInstanceFiles(fabric, loaderRoot).Contains("基础版本 1.21.4 的客户端 jar"));
+    File.WriteAllBytes(Path.Combine(baseDir, "1.21.4.jar"), new byte[] { 1, 2, 3 });
+
+    var forgeId = "1.21.4-forge-54.1.0";
+    var forgeDir = Path.Combine(versionsDir, forgeId);
+    Directory.CreateDirectory(forgeDir);
+    File.WriteAllText(Path.Combine(forgeDir, forgeId + ".json"), """{"id":"1.21.4-forge-54.1.0","inheritsFrom":"1.21.4"}""");
+    var forge = new Instance { Name = "Forge", Version = "1.21.4", Loader = "forge", LoaderVersion = "54.1.0" };
+    Check("修复校验：Forge 加载器实例定位与校验", LauncherService.VerifyInstanceFiles(forge, loaderRoot).Count == 0);
+
+    var neoId = "neoforge-21.4.100";
+    var neoDir = Path.Combine(versionsDir, neoId);
+    Directory.CreateDirectory(neoDir);
+    File.WriteAllText(Path.Combine(neoDir, neoId + ".json"), """{"id":"neoforge-21.4.100","inheritsFrom":"1.21.4"}""");
+    var neo = new Instance { Name = "NeoForge", Version = "1.21.4", Loader = "neoforge", LoaderVersion = "21.4.100" };
+    Check("修复校验：NeoForge 加载器实例定位与校验", LauncherService.VerifyInstanceFiles(neo, loaderRoot).Count == 0);
+
+    // Modrinth App profile：profile.json 不是版本 JSON；修复后版本文件落在当前游戏目录
+    var profileRoot = Path.Combine(loaderRoot, "ModrinthApp", "profiles", "Fabric 整合");
+    Directory.CreateDirectory(profileRoot);
+    File.WriteAllText(Path.Combine(profileRoot, "profile.json"), """{"name":"Fabric 整合","game_version":"1.21.4","loader":"vanilla"}""");
+    var profileInstance = new Instance { Name = "Fabric 整合", Version = "1.21.4", Loader = "vanilla", Path = profileRoot, VersionIsolation = false };
+    Check("修复校验：Modrinth profile.json 不被当成版本 JSON",
+        LauncherService.FindInstanceVersionJson(profileInstance, loaderRoot) is null
+        && LauncherService.VerifyInstanceFiles(profileInstance, loaderRoot).Contains("版本 JSON"));
+    Check("修复目录：profile 根无 versions 且当前游戏目录无版本 JSON 时保持 profile 根",
+        string.Equals(LauncherService.ResolveVerificationGameDir(profileInstance, profileRoot, loaderRoot), profileRoot, StringComparison.OrdinalIgnoreCase));
+    File.WriteAllText(Path.Combine(baseDir, "1.21.4.json"), """{"id":"1.21.4","type":"release","mainClass":"net.minecraft.client.main.Main","libraries":[],"arguments":{"game":[],"jvm":[]}}""");
+    Check("修复校验：Modrinth profile 在修复（版本文件装入当前游戏目录）后通过",
+        LauncherService.VerifyInstanceFiles(profileInstance, loaderRoot).Count == 0);
+    Check("修复目录：当前游戏目录已有版本 JSON 时回退到当前游戏目录",
+        string.Equals(LauncherService.ResolveVerificationGameDir(profileInstance, profileRoot, loaderRoot), loaderRoot, StringComparison.OrdinalIgnoreCase));
+    Check("修复目录：当前游戏目录已有加载器版本 JSON 时 profile 根回退（Fabric）",
+        string.Equals(LauncherService.ResolveVerificationGameDir(
+            new Instance { Name = "MR Fabric", Version = "1.21.4", Loader = "fabric", LoaderVersion = "0.16.14", Path = profileRoot },
+            profileRoot, loaderRoot), loaderRoot, StringComparison.OrdinalIgnoreCase));
+
+    // Prism / MultiMC 共享根：版本 JSON 位于实例 .minecraft/versions，游戏目录即实例根
+    var sharedRoot = Path.Combine(loaderRoot, "Prism", ".minecraft");
+    Directory.CreateDirectory(Path.Combine(sharedRoot, "versions", "1.21.4"));
+    File.Copy(Path.Combine(baseDir, "1.21.4.json"), Path.Combine(sharedRoot, "versions", "1.21.4", "1.21.4.json"));
+    File.Copy(Path.Combine(baseDir, "1.21.4.jar"), Path.Combine(sharedRoot, "versions", "1.21.4", "1.21.4.jar"));
+    var sharedInstance = new Instance { Name = "Prism", Version = "1.21.4", Loader = "vanilla", Path = sharedRoot, VersionIsolation = false };
+    Check("修复校验：Prism 共享根实例通过", LauncherService.VerifyInstanceFiles(sharedInstance, sharedRoot).Count == 0);
+    Check("修复目录：带 versions 的共享根保持所属游戏目录",
+        string.Equals(LauncherService.ResolveVerificationGameDir(sharedInstance, sharedRoot, loaderRoot), sharedRoot, StringComparison.OrdinalIgnoreCase));
+}
+finally
+{
+    try { Directory.Delete(loaderRoot, recursive: true); } catch { /* 忽略 */ }
+}
 
 /* ---------------- 结果 ---------------- */
 

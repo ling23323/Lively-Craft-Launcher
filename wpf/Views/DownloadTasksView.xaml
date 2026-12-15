@@ -122,13 +122,6 @@
                 </DataTrigger>
             </Style.Triggers>
         </Style>
-
-        <!-- 元信息分隔点 -->
-        <Style x:Key="TaskMetaDot" TargetType="TextBlock" BasedOn="{StaticResource CaptionText}">
-            <Setter Property="Text" Value="·" />
-            <Setter Property="Margin" Value="0,0,8,0" />
-            <Setter Property="VerticalAlignment" Value="Center" />
-        </Style>
     </UserControl.Resources>
 
     <Grid Margin="24">

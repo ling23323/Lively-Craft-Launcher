@@ -281,10 +281,12 @@ public partial class SettingsView : UserControl
 
     private void OpenGameLogsSection_Click(object sender, RoutedEventArgs e) => ShowDataTools("analyze");
 
+    private void OpenLogShareSection_Click(object sender, RoutedEventArgs e) => ShowDataTools("share");
+
     private void OpenCleanupSection_Click(object sender, RoutedEventArgs e) => ShowDataTools("cleanup");
 
     /// <summary>
-    /// 在数据页内展开日志分析 / 存储清理（ToolsView 的嵌入模式，隐藏原页头与左侧栏）。
+    /// 在数据页内展开日志分析 / 日志分享 / 存储清理（ToolsView 的嵌入模式，隐藏原页头与左侧栏）。
     /// 兼容旧路由：settings/tools、settings/cleanup 现在都落到数据页。
     /// </summary>
     public void ShowDataTools(string? section)

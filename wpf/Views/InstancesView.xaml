@@ -257,15 +257,6 @@
             </Setter>
         </Style>
 
-        <!-- 下拉选择（与下载 / 资源 / 设置页保持一致的外观） -->
-
-
-        <!-- 只读的路径框：等宽字体，可直接选中复制 -->
-        <Style x:Key="MonospaceTextBox" TargetType="TextBox" BasedOn="{StaticResource GlassTextBox}">
-            <Setter Property="FontFamily" Value="Consolas, Cascadia Mono, Microsoft YaHei UI" />
-            <Setter Property="FontSize" Value="11.5" />
-            <Setter Property="Height" Value="30" />
-        </Style>
     </UserControl.Resources>
 
     <Grid Margin="24">
@@ -305,10 +296,10 @@
                         </DataTemplate>
                     </ComboBox.ItemTemplate>
                 </ComboBox>
-                <!-- 导入已有版本：不复制文件，只把已有 .minecraft / versions 目录里的版本登记进来 -->
+                <!-- 导入已有版本：不复制文件，只把已有 .minecraft / versions 目录、Prism / MultiMC 实例目录或 Modrinth App profile / profiles 目录里的版本 / 配置登记进来 -->
                 <Button Style="{StaticResource SecondaryButton}" Height="36" Padding="12,0"
                         Margin="0,0,10,0" Click="ImportVersions_Click"
-                        ToolTip="从已有的 .minecraft 目录或其中的 versions 目录导入版本（不复制文件）">
+                        ToolTip="从已有的 .minecraft 目录、其中的 versions 目录，Prism / MultiMC 实例目录，或 Modrinth App profile / profiles 目录导入版本（不复制文件；实例与 profile 的 mods / 配置 / 存档沿用原目录）">
                     <StackPanel Orientation="Horizontal">
                         <TextBlock Text="&#xE8B7;" FontFamily="Segoe MDL2 Assets" FontSize="12"
                                    VerticalAlignment="Center" Margin="0,0,6,0" />
@@ -561,7 +552,7 @@
                                         ToolTip="收藏 / 取消收藏选中的版本" Click="BatchFavorite_Click" />
                                 <Button Content="删除" Style="{StaticResource GhostButton}" Height="26" Padding="10,0"
                                         Margin="4,0,0,0" Foreground="{DynamicResource RedBrush}"
-                                        ToolTip="从启动器删除选中的版本记录（不删除游戏文件）" Click="BatchDelete_Click" />
+                                        ToolTip="删除选中的版本（可选择是否同时删除游戏文件）" Click="BatchDelete_Click" />
                                 <Button Content="清空选择" Style="{StaticResource GhostButton}" Height="26" Padding="10,0"
                                         Margin="4,0,0,0" Click="ClearSelection_Click" />
                             </StackPanel>
@@ -624,7 +615,7 @@
                         </ListBox.GroupStyle>
                         <ListBox.ItemTemplate>
                             <DataTemplate>
-                                <Grid ToolTip="右键：启动 / 设为当前 / 目录 / 备份与恢复 / 克隆 / 导出">
+                                <Grid ToolTip="右键：启动 / 设为当前 / 打开或复制目录 / 检查并修复 / 备份与恢复 / 克隆 / 导出 / 删除">
                                     <!-- 卡片右键菜单：每个菜单项用 Tag 携带当前卡片；DataTemplate 里的 ContextMenu
                                          可能继承到旧数据，由 InstanceList_ContextMenuOpening 显式对齐（与下载页的做法一致）。 -->
                                     <Grid.ContextMenu>
@@ -656,6 +647,12 @@
                                             <MenuItem Header="打开版本目录" Tag="{Binding}" Click="RowOpenFolder_Click">
                                                 <MenuItem.Icon>
                                                     <TextBlock Text="&#xE838;" FontFamily="Segoe MDL2 Assets" FontSize="13" />
+                                                </MenuItem.Icon>
+                                            </MenuItem>
+                                            <MenuItem Header="复制版本目录" Tag="{Binding}" Click="RowCopyFolder_Click"
+                                                      ToolTip="复制这个版本的完整目录路径到剪贴板">
+                                                <MenuItem.Icon>
+                                                    <TextBlock Text="&#xE8C8;" FontFamily="Segoe MDL2 Assets" FontSize="13" />
                                                 </MenuItem.Icon>
                                             </MenuItem>
                                             <MenuItem Header="打开 Mod 目录" Tag="{Binding}" Click="RowOpenModsFolder_Click">
@@ -700,8 +697,9 @@
                                                 </MenuItem.Icon>
                                             </MenuItem>
                                             <Separator />
-                                            <MenuItem Header="删除（不删文件）" Tag="{Binding}" Click="RowDelete_Click"
-                                                      Foreground="{DynamicResource RedBrush}">
+                                            <MenuItem Header="删除版本…" Tag="{Binding}" Click="RowDelete_Click"
+                                                      Foreground="{DynamicResource RedBrush}"
+                                                      ToolTip="删除版本记录，并可选择同时删除该版本的游戏文件">
                                                 <MenuItem.Icon>
                                                     <TextBlock Text="&#xE74D;" FontFamily="Segoe MDL2 Assets" FontSize="13" />
                                                 </MenuItem.Icon>
@@ -799,7 +797,7 @@
                                         <Button Grid.Column="3" Content="删除" Style="{StaticResource CardActionGhost}"
                                                 Tag="{Binding}" Click="RowDelete_Click"
                                                 Foreground="{DynamicResource RedBrush}"
-                                                ToolTip="从启动器删除这个版本（不删文件）" />
+                                                ToolTip="删除这个版本记录，并可选择同时删除该版本的游戏文件" />
                                     </Grid>
                                 </Grid>
                             </DataTemplate>
@@ -833,7 +831,7 @@
                                 </Button>
                                 <Button Style="{StaticResource SecondaryButton}" Height="34" Padding="14,0"
                                         Margin="8,0,0,0" Click="ImportVersions_Click"
-                                        ToolTip="从已有的 .minecraft 目录导入版本（不复制文件）">
+                                        ToolTip="从已有的 .minecraft 目录、Prism / MultiMC 实例目录或 Modrinth App profile / profiles 目录导入版本（不复制文件）">
                                     <StackPanel Orientation="Horizontal">
                                         <TextBlock Text="&#xE8B7;" FontFamily="Segoe MDL2 Assets" FontSize="11"
                                                    VerticalAlignment="Center" Margin="0,0,6,0" />

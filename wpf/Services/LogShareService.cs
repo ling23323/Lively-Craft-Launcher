@@ -14,8 +14,6 @@ public sealed record LogShareResult(bool Ok, string Url, string Error);
 /// </summary>
 public static class LogShareService
 {
-    public const string SiteName = "mclo.gs";
-    public const string SiteUrl = "https://mclo.gs/";
     public const string UploadUrl = "https://api.mclo.gs/1/log";
 
     /// <summary>单次上传上限（UTF-8 字节）：超过时要求用户先截取相关片段，避免把整份超大日志发出去。</summary>

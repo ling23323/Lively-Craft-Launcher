@@ -241,7 +241,6 @@ public sealed class Instance
     public string Status { get; set; } = "ready";
     public string Path { get; set; } = "";
     public int? MemoryMb { get; set; }
-    public string? LastCrash { get; set; }
 
     // ---------- 版本独立设置（版本页「版本设置」中保存） ----------
     /// <summary>本版本使用的 Java 路径；留空表示自动选择。</summary>

@@ -20,17 +20,11 @@ public sealed class WorldDatapackItem
     /// <summary>大小（字节）；文件夹为递归统计的文件总大小。</summary>
     public long Bytes { get; init; }
 
-    /// <summary><see cref="Bytes"/> 的别名，便于按「大小」语义读取。</summary>
-    public long Size => Bytes;
-
     public DateTime Modified { get; init; }
 
     public string SizeText => WorldDatapackService.FormatSize(Bytes);
 
     public string ModifiedText => Modified == default ? "" : Modified.ToString("yyyy-MM-dd HH:mm");
-
-    /// <summary>类型文案：zip / 文件夹。</summary>
-    public string KindText => IsDirectory ? "文件夹" : "zip";
 
     /// <summary>列表图标字符：zip 用 ▣，文件夹用 ▤。</summary>
     public string Glyph => IsDirectory ? "▤" : "▣";
@@ -133,14 +127,6 @@ public static class WorldDatapackService
         var combined = Paths.CombineInside(root, raw);
         if (combined is null || !IsStrictlyInside(combined, root)) return null;
         return combined;
-    }
-
-    /// <summary>path 是否严格位于 datapacks 目录内（不允许等于目录本身）。</summary>
-    public static bool IsInsideDatapacks(string? datapacksDir, string? path)
-    {
-        var root = SafeFullPath(datapacksDir);
-        var full = SafeFullPath(path);
-        return root.Length > 0 && full.Length > 0 && IsStrictlyInside(full, root);
     }
 
     /// <summary>path 是否是 datapacks 目录的直接子项（顶层 .zip 或顶层文件夹）。</summary>

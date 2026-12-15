@@ -383,9 +383,6 @@ public partial class DownloadTasksView : UserControl, INotifyPropertyChanged
 
     public event PropertyChangedEventHandler? PropertyChanged;
 
-    /// <summary>全部任务行（新任务追加到末尾，顺序与开始时间一致）。</summary>
-    public ObservableCollection<DownloadTaskRow> Tasks => _tasks;
-
     /// <summary>筛选后要显示的任务行；页面列表绑定它。</summary>
     public ObservableCollection<DownloadTaskRow> VisibleTasks => _visibleTasks;
 

@@ -308,7 +308,7 @@ public sealed class AccountsViewModel : PageVmBase
 
     /// <summary>
     /// 当前账户变化后的跨页面刷新：侧栏账户卡（名称 / 类型 / 头像）由 Shell 刷新，
-    /// 主页 Hero 问候语与主窗口状态栏 / 背景走 <see cref="AppServices.NotifySettingsChanged"/>；
+    /// 主页 Hero 问候语与窗口标题 / 背景走 <see cref="AppServices.NotifySettingsChanged"/>；
     /// 账户页自身的高亮与皮肤 / 披风信息由 <see cref="ReloadAccounts"/> 通知。
     /// </summary>
     private void NotifyActiveAccountChanged()

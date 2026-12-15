@@ -18,7 +18,7 @@
         </Style>
 
         <!-- ======== 设置卡片：统一的标题 / 说明 / 分组小标题 / 分隔线 ======== -->
-        <!-- 卡片标题统一 13px（与「工具」「版本设置」页一致），说明按 MutedText / CaptionText 两级节奏。 -->
+        <!-- 卡片标题统一 13px（与「版本设置」「备份」页一致），说明按 MutedText / CaptionText 两级节奏。 -->
         <Style x:Key="CardTitle" TargetType="TextBlock" BasedOn="{StaticResource H2Text}">
             <Setter Property="FontSize" Value="13" />
         </Style>
@@ -490,7 +490,7 @@
                                     </Grid.ColumnDefinitions>
                                     <StackPanel>
                                         <TextBlock Text="自定义信息" Style="{StaticResource BodyText}" Foreground="{DynamicResource TextBrush}" />
-                                        <TextBlock Text="显示在启动器标题栏与日志里的个性化文字，可留空" Style="{StaticResource RowHint}" />
+                                        <TextBlock Text="显示在启动器标题栏（窗口标题）里的个性化文字，可留空" Style="{StaticResource RowHint}" />
                                     </StackPanel>
                                     <TextBox Grid.Column="1" Style="{StaticResource GlassTextBox}"
                                              Text="{Binding CustomInfo, UpdateSourceTrigger=PropertyChanged}" />
@@ -1622,7 +1622,7 @@
                         </StackPanel>
                     </Border>
 
-                    <!-- 游戏日志 / 清理：原「工具」页已删除，内容以嵌入方式合并到数据页 -->
+                    <!-- 游戏日志 / 日志分享 / 清理：原「工具」页已删除，内容以嵌入方式合并到数据页 -->
                     <Border Style="{StaticResource Card}" Padding="20" Margin="0,14,0,0">
                         <StackPanel>
                             <StackPanel Orientation="Horizontal">
@@ -1632,13 +1632,16 @@
                                 <StackPanel>
                                     <TextBlock Text="游戏日志与清理" Style="{StaticResource CardTitle}" />
                                     <TextBlock Style="{StaticResource CardDesc}"
-                                               Text="查看日志分析 / 日志分享，或清理启动器缓存、旧日志与下载残片。" />
+                                               Text="分析游戏 / 启动器日志、生成脱敏分享报告，或清理启动器缓存与旧日志。" />
                                 </StackPanel>
                             </StackPanel>
                             <StackPanel Orientation="Horizontal" Margin="0,14,0,0">
                                 <Button Content="游戏日志" Style="{StaticResource SecondaryButton}" Height="34" Width="108"
                                         Click="OpenGameLogsSection_Click"
-                                        ToolTip="展开日志分析与日志分享" />
+                                        ToolTip="展开日志分析：游戏日志 / 启动器日志 / 崩溃报告" />
+                                <Button Content="日志分享" Style="{StaticResource SecondaryButton}" Height="34" Width="108"
+                                        Margin="8,0,0,0" Click="OpenLogShareSection_Click"
+                                        ToolTip="生成脱敏分享报告；可选上传到第三方公开粘贴站 mclo.gs" />
                                 <Button Content="清理缓存" Style="{StaticResource SecondaryButton}" Height="34" Width="104"
                                         Margin="8,0,0,0" Click="OpenCleanupSection_Click"
                                         ToolTip="展开存储与清理：清理缓存、旧日志与下载残片（默认勾选全部可清理项）" />
@@ -1666,7 +1669,7 @@
                                                Margin="0,3,0,0" />
                                 </StackPanel>
                             </StackPanel>
-                            <TextBlock Text="启动、安装、账户、崩溃排查、联机与数据备份的常见问题都在这里；输入关键词可以过滤下面的帮助卡片，需要更详细的资料可以打开卡片里的官方 / 社区文档。"
+                            <TextBlock Text="启动、安装、账户、崩溃排查、联机、资源与日志、数据备份的常见问题都在这里；输入关键词可以过滤下面的帮助卡片，需要更详细的资料可以打开卡片里的官方 / 社区文档。"
                                        Style="{StaticResource MutedText}" Margin="0,10,0,0" TextWrapping="Wrap" />
 
                             <!-- 搜索框：标题 / 正文 / 链接文字都参与过滤 -->
@@ -1682,7 +1685,7 @@
                                     <TextBlock Text="&#xE721;" FontFamily="Segoe MDL2 Assets" FontSize="12"
                                                Foreground="{DynamicResource MutedBrush}" Margin="14,0,0,0"
                                                VerticalAlignment="Center" IsHitTestVisible="False" />
-                                    <TextBlock Text="搜索帮助内容，例如「Java」「模组」「崩溃」" Style="{StaticResource MutedText}"
+                                    <TextBlock Text="搜索帮助内容，例如「Java」「模组」「崩溃」「资源」" Style="{StaticResource MutedText}"
                                                Margin="36,0,0,0" VerticalAlignment="Center" IsHitTestVisible="False"
                                                Visibility="{Binding HasHelpSearch, Converter={StaticResource NotBoolToVisibility}}" />
                                 </Grid>
@@ -1705,6 +1708,10 @@
                                 <Button Content="联机与隧道" Style="{StaticResource HelpQuickButton}" Tag="联机"
                                         Click="HelpQuick_Click" />
                                 <Button Content="数据备份" Style="{StaticResource HelpQuickButton}" Tag="备份"
+                                        Click="HelpQuick_Click" />
+                                <Button Content="资源 / 光影" Style="{StaticResource HelpQuickButton}" Tag="资源"
+                                        Click="HelpQuick_Click" />
+                                <Button Content="日志分享" Style="{StaticResource HelpQuickButton}" Tag="mclo.gs"
                                         Click="HelpQuick_Click" />
                             </WrapPanel>
                         </StackPanel>
@@ -1730,7 +1737,7 @@
                                            Foreground="{DynamicResource TextBrush}" FontWeight="SemiBold"
                                            Margin="0,10,0,0" TextWrapping="Wrap" />
                                 <TextBlock Style="{StaticResource RowHint}" TextWrapping="Wrap"
-                                           Text="登录、皮肤与账户切换在账户页管理；令牌只保存在本机。" />
+                                           Text="登录、皮肤与账户切换在账户页管理（单击账户行即可切换）；令牌只保存在本机。" />
                                 <Button Content="打开账户页" Style="{StaticResource SecondaryButton}" Height="32" Width="116"
                                         HorizontalAlignment="Left" Margin="0,12,0,0" Click="OpenAccounts_Click" />
                             </StackPanel>
@@ -1745,7 +1752,7 @@
                                     <TextBlock Text="联机方式" Style="{StaticResource CardTitle}" VerticalAlignment="Center" />
                                 </StackPanel>
                                 <TextBlock Style="{StaticResource RowHint}" Margin="0,10,0,0" TextWrapping="Wrap"
-                                           Text="启动器不自带隧道程序：在「联机」页选择 FRP / VoxLink / 陶瓦 的可执行文件并填写参数模板，由启动器启动并转发日志。" />
+                                           Text="启动器不自带隧道程序：在「联机」页下载陶瓦模块，或选择 FRP / VoxLink / 陶瓦 的可执行文件并填写参数模板，由启动器启动并转发日志。" />
                                 <WrapPanel Margin="0,10,0,0">
                                     <Border Style="{StaticResource AccentBadge}" Margin="0,0,8,0" Padding="10,5">
                                         <TextBlock Text="FRP 内网穿透" />
@@ -1758,7 +1765,7 @@
                                     </Border>
                                 </WrapPanel>
                                 <TextBlock Style="{StaticResource RowHint}" Margin="0,10,0,0" TextWrapping="Wrap"
-                                           Text="在「服务器列表」页可以添加朋友的直连地址（host 或 host:port），点「进入」即可用当前版本与账户加入游戏。" />
+                                           Text="跨网络时在「联机」页生成 / 粘贴陶瓦房间码加入；在「服务器列表」页可以添加朋友的直连地址（host 或 host:port），点「进入」即可用当前版本与账户加入游戏。" />
                                 <Button Content="打开联机页" Style="{StaticResource SecondaryButton}" Height="32" Width="116"
                                         HorizontalAlignment="Left" Margin="0,12,0,0" Click="OpenJoinPage_Click" />
                             </StackPanel>

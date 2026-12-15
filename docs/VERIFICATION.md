@@ -1,5 +1,53 @@
 # 功能验证记录
 
+## 1.0.0 Modrinth App profile 导入与加载器版本修复校验（2026-12-15）
+
+| 项目 | 结果 |
+| --- | --- |
+| Release 构建 / 自检 / 冒烟 | 0 警告 0 错误；357/357 断言通过；28/28 页面通过 |
+| Modrinth 识别 / 命名自检 | 新增 12 项：新版扁平 profile、旧版 metadata 嵌套 + 对象 `loader_version`、BOM 容错 + name 回退目录名 + `neo_forge` 归一化、坏 JSON / 无 profile.json 不误识别、`profiles` 目录排序与 `unreadable` 统计、数据根识别、单 profile、普通目录不误识别、导入命名（原名 / 冲突加版本 / 再加 (2)）、未知 loader 回退 vanilla |
+| 加载器版本定位与修复校验自检 | 新增 8 项 + 修复目录回退 4 项：Fabric 实例（`Version=1.21.4`、Loader=fabric、LoaderVersion=0.16.14；仅 `versions/fabric-loader-0.16.14-1.21.4/…json`，无基础版本 JSON）能定位 JSON 且校验通过；缺基础版本 jar 报「基础版本 1.21.4 的客户端 jar」；Forge（`1.21.4-forge-54.1.0`）与 NeoForge（`neoforge-21.4.100`）校验通过；Modrinth profile 的 `profile.json` 不被当成版本 JSON（修复前报缺版本 JSON，修复后把版本文件放入当前游戏目录即通过）；Prism 共享根 `.minecraft` 校验通过；修复目录回退：profile 根无 versions 且当前游戏目录无版本 JSON → 保持 profile 根；当前游戏目录有基础版本 JSON 或 Fabric 加载器 JSON → 回退当前游戏目录；带 versions 的 Prism 共享根保持所属目录 |
+| 删除安全自检 | 新增 2 项：Modrinth App 共享 profile 目录禁用勾选并说明原因；`DeleteFiles` 拒绝删除且 `profile.json` 保留 |
+| 真实 UIA：Modrinth 导入 | `LCL_IMPORT_DIR=<ModrinthApp\profiles>`（含 3 个合法 profile + 1 个坏 JSON + 1 个无配置目录）：导入 3 条（原版配置 / 旧版配置 / 生存整合），坏 JSON 计入 1 个无法解析并跳过；GameDir 保持原值（未切换）；三条均 `VersionIsolation=false`、`Status=error`（需要修复）、ModCount 0/1/2、Path 指向各自 profile 根、Description 含来源 / 共享目录 / 修复提示；页面提示条与「错误的版本」分组正确，卡片显示「需要修复」与「修复」按钮 |
+| 真实 UIA：就绪检测 | 当前游戏目录预置 1.21.4 基础 JSON + 客户端 jar 及 `fabric-loader-0.16.14-1.21.4 加载器 JSON 后导入 profiles：原版配置与生存整合（Fabric）直接 Status=ready、Description 提示已检测到本地版本文件可直接启动；旧版配置（Forge 1.20.1）仍 Status=error（需要修复）；摘要「2 个已检测到本地版本文件，可直接启动；1 个请点『检查并修复』…」；游戏目录未切换；同时验证 Fabric 加载器版本 JSON 定位与就绪判定 |
+| 真实 UIA：删除保护 | 对 Modrinth profile 卡片点「删除」：勾选框 disabled，正文「无法勾选『删除游戏文件』：版本目录是 Modrinth App 的共享配置（profile）目录，不能由启动器自动删除；可只删除版本记录，或到 Modrinth App 中管理该配置」；取消后记录保留 |
+| 真实 UIA：重复导入 | 同一数据目录再次以同一 `LCL_IMPORT_DIR` 启动：提示「没有导入新版本：3 个 Modrinth App 配置已经在列表中（同名或同路径）」，实例仍为 3 条 |
+| 帮助 / 文档 | 帮助页安装卡片补充 Modrinth App profile 导入、首次使用需修复；数据与备份删除说明补充 Modrinth 共享 profile 保护；README / ARCHITECTURE / FEATURE-GAP 同步；导入按钮 Tooltip / 文件夹选择标题 / 空态提示更新 |
+| 已知限制 | Modrinth App 导入后**未真实执行**「检查并修复」（需联网下载版本文件）：已用纯逻辑验证修复后校验通过（含 Fabric / Quilt 修复目录回退）、并用真实导入验证字段 / 状态 / 就绪检测 / 保护 / 去重；加载器版本定位修复未实际启动游戏验证（启动前校验与修复校验共用 `FindInstanceVersionJson`，启动链路其余部分未改动）；Modrinth profile 首次使用必须修复补全版本文件，未实现自动安装；profile 识别依赖 `profile.json` 中含 `game_version`，极端情况下其他程序同名文件可能被误识别；共享 profile 目录禁止自动删除；`LCL_IMPORT_DIR` 仅 QA / 截图用 |
+## 1.0.0 Prism / MultiMC 实例导入（2026-12-15）
+
+| 项目 | 结果 |
+| --- | --- |
+| Release 构建 / 自检 / 冒烟 | 0 警告 0 错误；331/331 断言通过；28/28 页面通过 |
+| 实例识别自检 | 新增 13 项：识别 Prism / MultiMC（父目录 instance.cfg / mmc-pack.json）、读取带引号名称、GameRoot/InstanceRoot 映射、Launcher 标识、普通 `.minecraft` 不误判、仅 mmc-pack.json 回退目录名、只读 `[General]` 的 name、空名称回退、导入命名（实例名 / 冲突加版本名 / 再加 (2) / 普通导入原样）、IsPrismInstanceRoot |
+| 真实 UIA：Prism 导入 | 以 `LCL_IMPORT_DIR=Prism 测试实例` 启动版本页：产生 1 条记录，Name=`Prism 测试实例`、Version=1.21.4、Loader=原版、`Path=…\Prism 测试实例\.minecraft`、`VersionIsolation=False`、ModCount=1、Status=ready；Description 含来源 / 共享根 / 不复制 / 删除不自动删共享目录；主游戏目录切到实例 `.minecraft` 并加入 GameDirs；版本卡片显示「Prism 测试实例 / 1.21.4 · 原版 / 原版 · 1 个模组」；页面提示条含识别与共享说明 |
+| 真实 UIA：重复导入 | 同一数据目录再次以 `LCL_IMPORT_DIR` 启动：提示「没有导入新版本：1 个版本已经在列表中（同名或同路径）」，实例仍为 1 条，未重复登记 |
+| 真实 UIA：普通 .minecraft | 以 `LCL_IMPORT_DIR=Plain MC`（无实例标记的 `.minecraft`）启动：Name=`1.21.4`、`Path=…\.minecraft\versions\1.21.4`、`VersionIsolation=True`、Description 为空；游戏目录切到 Plain MC 的 `.minecraft`；原隔离导入行为保持不变 |
+| 文档 / 帮助 | 帮助页「安装版本与整合包」补充 Prism / MultiMC 导入、以共享目录方式运行（不启用版本隔离）与删除不自动删共享目录；导入按钮 Tooltip / 文件夹选择标题更新；README、ARCHITECTURE（外部启动器实例导入章节 + 服务清单）、FEATURE-GAP（导入对照 / 已补齐 / 剩余缺口）同步 |
+| 已知限制 | 同一 Prism / MultiMC 实例只登记 1 个版本（实例内其余版本不重复导入，摘要会提示）；共享根版本固定 `VersionIsolation=false`；当前界面未暴露单版本隔离开关（全局「版本隔离」只影响新建 / 扫描默认值），因此不存在误开隔离改 Path 的 UI 路径；若后续恢复单版本隔离开关，需要为共享根版本加保护；未实际启动导入后的 Prism 实例（仅验证导入字段 / 游戏目录切换 / 版本 JSON 与 jar 存在；启动仍依赖加载器版本解析与 Java）；共享根版本不可克隆；勾选「删除游戏文件」时会因目录是游戏根而被安全预检拒绝（只删记录）；`LCL_IMPORT_DIR` 仅 QA / 截图用，进程内只触发一次 |
+## 1.0.0 参考其它启动器：全项目清理与文案刷新（2026-12-15）
+
+| 项目 | 结果 |
+| --- | --- |
+| Release 构建 / 自检 / 冒烟 | 0 警告 0 错误；318/318 断言通过；28/28 页面通过 |
+| 死代码清理 | 删除未使用的 `AccountSkins` 旧本地导入 API（IsRemotePath / RemoteSkinUrl / CanImportLocalSkin / ImportLocalSkin / SkinValidationError / SkinImportResult / PngSignature / MaxSkinFileBytes）、`WheelScrollIsolation` 未用方法（IsRegistered / FindOpenPopupScrollTarget / HasOpenListPopup）、`WorldDatapackService.IsInsideDatapacks / KindText / Size`、`PageTransitions.PlayExit` 与 `ExitOffset`、`Store.SaveWithError`、`MojangClient.Component`、`LogShareService.SiteUrl / SiteName`、`DownloadTaskRegistry` 未绑定 `Tasks`、`InstanceDeletionService.CanDelete` 别名与 `InstanceDeletePlan.CanDeleteFiles` 别名、`Instance.LastCrash`、未使用的 XAML 样式 `RowActionPrimary` / `TaskMetaDot` / `MonospaceTextBox`；全仓 grep 确认无残余引用；构建 0 警告 |
+| 陈旧文案 / 注释 | 全局进度注释「左下角」→「右下角」；LauncherService 移除「多开」过时说明；HomeViewModel / AccountsViewModel / AccountPrompt / ModrinthClient / ResourcesViewModel / ResourceDetailView 等「状态栏」按语义改为「状态提示 / Hero / 侧栏」；帮助页 6 张 → 7 张（新增「资源与日志」）并补全下载任务、修复任务、返回上级、陶瓦房间码、备份恢复、删除可选删文件、世界存档、数据包、资源包/光影/数据包更新、第三方皮肤、日志分享等说明；设置页自定义信息提示改为仅标题栏；数据页「游戏日志 / 日志分享 / 清理缓存」三个入口 |
+| 帮助页 / 数据页 | UIA：帮助页显示 7 个主题（启动与 Java / 安装版本与整合包 / 账户与登录 / 崩溃与日志 / 联机 / 数据与备份 / 资源与日志）；搜索「数据包」→「找到 2 个相关主题」并命中「世界存档 / 数据包」段落；数据页点「日志分享」→ 展开分享面板（隐私说明 / 生成分享报告 / 上传到 mclo.gs… / 报告预览）；截图 `wpf-settings-help.png` 更新 |
+| 命令面板 | UIA：搜索「日志」命中「设置 · 数据」「日志分析 / 清理」「日志分享」；搜索「版本设置」命中「版本设置（当前活动版本的内容 / 导出 / 修复）」；新增「版本设置」「设置 · 下载」「日志分析 / 清理」「日志分享」，共 21 项；空查询仍只显示前 12 条，其余可搜索 |
+| 版本右键 | UIA：版本卡片右键菜单出现「复制版本目录」（位于打开版本目录下方）；点击后剪贴板为 `…\instances\fabric` 实际目录路径；菜单共 15 项顺序正常（启动游戏 / 打开版本设置 / 收藏 / 设为当前版本 / 打开版本目录 / 复制版本目录 / 打开 Mod 目录 / 检查并修复 / 备份当前版本 / 备份与恢复… / 克隆版本 / 导出整合包 / 导出启动脚本… / 删除版本…） |
+| 文档同步 | README 重写目录结构（Controls 4 项 / Services 43 个 / scripts / docs 归档标注 / 27 张截图）、移除过期长历史列表并指向 CHANGELOG、修正体积 2.2 MB / 内存 100–130 MB / 无默认账户 / 微软登录内置应用 ID 等说法；ARCHITECTURE 同步数据目录、帮助/命令面板/版本操作章节与体积；FEATURE-GAP 更新至 1.0.0 现状与真实剩余缺口（多语言、微软皮肤、整实例迁移、正式更新渠道、房间码托管、Mica）；共 318 项断言 |
+| 已知限制 | 帮助页/命令面板/复制目录均已 UIA 实测；未重新逐个打开全部 7 张帮助卡片的外链；README 中 0.89–0.99 历史长列表改为指向 CHANGELOG（完整历史仍在 CHANGELOG）；命令面板空查询仍限制前 12 条（可搜索其余）；本轮未改真实游戏 / 存档 / 账户数据 |
+## 1.0.0 删除版本可选同时删除游戏文件（2026-12-15）
+
+| 项目 | 结果 |
+| --- | --- |
+| Release 构建 / 自检 / 冒烟 | 0 警告 0 错误；321/321 断言通过；28/28 页面通过 |
+| 勾选删除文件 | UIA 实测测试数据「可删版本」（目录含 mods/a.jar、config、options.txt 与 2 个存档）：点卡片「删除」→ 模态显示存档数与警告 → 勾选框默认 Off、可勾选 → 勾选 On → 确认「删除」→ 版本记录移除、目录 `instances\deletable` 被递归删除、其它目录 / 游戏根保留；状态「已删除「可删版本」并删除游戏文件。」；模态截图见 `wpf-delete-version.png` |
+| 不勾选保留文件 | UIA：「保留版本」勾选框 Off 直接确认 → 记录移除、`instances\keep` 仍存在；状态保留原记录删除语义；游戏根目录仍存在 |
+| 不安全目录禁用 | UIA：「游戏根目录版本」（Path=游戏根）→ 勾选框 disabled，正文「无法勾选『删除游戏文件』：版本目录是游戏根目录或其上级目录…本次只会删除版本记录」；确认后记录移除、游戏根目录保留 |
+| 安全预检自检 | 覆盖：游戏 `versions` 下独立版本可删 + 存档数 2；游戏目录外独立自定义目录可删；游戏根目录拒绝；不存在目录拒绝；共用同一目录拒绝；父 / 子目录重叠拒绝；运行中拒绝（提示先关闭游戏）；桌面等系统特殊目录拒绝；批量含不可删目标整批禁用且只统计可删存档；批量全可删允许；拒绝删除游戏根且哨兵保留；运行中不删；只读文件可删；目标目录删除后外部哨兵与其它目录保留；自定义目录可删。共新增 18 项断言 |
+| 实现范围 | `InstanceDeletionService`（目录解析 / 安全预检 / 批量计划 / 实际删除 / 当前运行版本）；`MessageDialog.ConfirmWithOption`（内置模态 + 旧窗口回退、可选禁用与原因）；`InstancesViewModel.DeleteRows` 统一单删 / 批量 / Delete 键；右键菜单与 ToolTip 文案更新；`Delete()` 死方法清理 |
+| 已知限制 | 仅删除目标版本目录本身，不清理启动器 `backups` 中该版本的旧备份；目录已是链接 / 联接点或其某个上级目录为链接时按词法路径判定（目标自身与嵌套链接已覆盖，上级链接未解析真实路径）；共享根版本记录会禁用自身的文件删除，但不再阻止其下 `versions/<版本>` 删除；系统特殊目录仅拒绝自身及祖先，不拒绝其子孙（官方 `.minecraft` 由「包含 versions」兜底拒绝）；批量部分失败时保留失败版本记录，目录内可能已有部分文件被删，可再次勾选重试；未测试批量 Ctrl/Shift 多选的真实 UIA 路径（服务层批量计划与实际删除已覆盖，单删 / 禁用 / 保留 / 不安全路径已 UIA 实测） |
 ## 1.0.0 交互打磨：默认外观、账户 / 下载任务与联机（2026-12-15）
 
 | 项目 | 结果 |
@@ -26,7 +74,7 @@
 | 隐藏入口即时生效 | UIA 实测：展开「侧栏 / 游戏页入口」，关闭「隐藏下载入口」→ 侧栏「下载」立即消失（无需重启）、设置落盘 `hideNavDownload=true`，恢复后立即回来；`showHomeSaves=false` 启动时子菜单只剩 服务器列表 / 联机 且当前页回退服务器列表；`RefreshNav` 与 `ShowHome*` 共享同一过滤 / 通知路径 |
 | 陶瓦房间码（本地 mock） | 用 `LCL_TERRACOTTA_PORT` 指向本地 HTTP mock，未触碰真实 `%TEMP%\terracotta`：首次「生成房间码」→ `GET /state/scanning?room=U/FZNL-0MJP-YTA2-XQYH&player=ling23323`，界面显示该合法码；再次生成 → 先 `/state/ide` 再 `/state/scanning?room=U/FDPN-3FE3-DRK1-PJXP`，界面同步新码；「复制邀请」剪贴板含合法房间码、`1.21.4 · Fabric · 1 个模组` 与 PCL2 / HMCL / Lively Craft 加入步骤；「关闭房间」→ `/state/ide`，房间码消失回占位、状态「已关闭陶瓦房间，房间码已清空」 |
 | 陶瓦房间码逻辑 | 单测：官方示例 `U/YNZE-U61D-2206-HXRG` 合法且校验和 0；随机生成 300 个全部合法、格式 21 字符、无重复；拒绝非法前缀 / I/O 字符 / 错误校验位 / 错误长度；宽松规范化；邀请文案含房间码 / 版本 / PCL2 / HMCL / Lively Craft / 就绪状态 / 局域网备用地址；QA 端口覆盖与非法值；非法房间码不发请求 |
-| 第三方皮肤 / 披风 | 测试数据（LittleSkin 公开 profile + 真实缓存文件）：账户页显示「皮肤：第三方账户（已缓存）」「披风：第三方账户（已缓存）」「第三方披风缓存：…」；头像为第三方皮肤头颅；「导入本地皮肤」按钮隐藏；弹层隐藏「更换皮肤 / 更换披风」，显示「重新获取第三方皮肤与披风」；点击后真实请求 LittleSkin 公共会话接口并重写缓存（日志记录成功，皮肤 / 披风缓存哈希与返回 URL 一致）；离线账户仍保留本地按钮（单测 `CanImportLocalSkin`） |
+| 第三方皮肤 / 披风 | 测试数据（LittleSkin 公开 profile + 真实缓存文件）：账户页显示「皮肤：第三方账户（已缓存）」「披风：第三方账户（已缓存）」「第三方披风缓存：…」；头像为第三方皮肤头颅；「导入本地皮肤」按钮隐藏；弹层隐藏「更换皮肤 / 更换披风」，显示「重新获取第三方皮肤与披风」；点击后真实请求 LittleSkin 公共会话接口并重写缓存（日志记录成功，皮肤 / 披风缓存哈希与返回 URL 一致）；离线账户仍保留本地按钮（账户页不再提供「导入本地皮肤」入口） |
 | 第三方皮肤逻辑 | 单测：第三方缓存路径 → ThirdPartyCached；未缓存远程 URL → ThirdPartyPending；旧本地覆盖 → ThirdPartyLocal 且文案不含「本地」；披风地址文案不含「本地文件」；头像同源远程 URL / 旧远程头像跟随缓存；无关远程地址不同步；第三方禁止导入本地皮肤、离线 / 微软允许 |
 | 弹层滚轮隔离 | UIA + 真实滚轮实测主页版本下拉：弹层打开后 12 次向下、再 12 次向下（到底）、8 次向上，主页 `VerticalScrollPercent` 始终 0；收起弹层后页面滚轮 4 次，主页正常滚到 100%；`ComputeTargetOffset` / `ShouldIsolate` / `NormalizeWheelLines` 单测覆盖；资源页版本筛选、账户切换、其它 ComboBox / Popup 由同一类处理器覆盖（主页为端到端实测） |
 | 截图与文档 | 更新 `wpf-games.png`、`wpf-join.png`、`wpf-accounts.png`、`wpf-settings-appearance.png`；移除 `wpf-multi.png`、`wpf-screenshots.png`（26 张、README 引用 26）；README / CHANGELOG / FEATURE-GAP / VERIFICATION / ARCHITECTURE 同步 |
@@ -1084,7 +1132,7 @@ LCML 无许可证，仅黑盒对照）做四路只读审计后逐项修复，并
   `CombineInside` 拒绝越界、允许内部路径；实例名清洗不再返回 `..`、空名回退。
 - **配置损坏**：非法 JSON → 生成 `launcher.json.corrupt-*.bak`、`LoadWarning` 含备份路径、回落默认配置；
   再次加载不再告警（正常配置不受影响）。
-- **并发保存**：32 次并发 `Save()` 后 `launcher.json` 仍可解析且 20 个实例全部保留；`SaveWithError()` 成功返回空串。
+- **并发保存**：32 次并发 `Save()` 后 `launcher.json` 仍可解析且 20 个实例全部保留；保存成功。
 - **账户令牌**：DPAPI 写入后 `auth.json` 不含明文 access / refresh token 且不是 JSON 起始字节；
   读取往返一致；过期 / 未过期 / 离线账户判定正确。
 - **微软应用 ID**：空值与旧 Live SDK ID 均抛出可读中文提示；GUID 通过；真实请求设备码端点时

@@ -83,7 +83,6 @@ public sealed class VersionDownloads
 
 public sealed class JavaVersionInfo
 {
-    public string? Component { get; set; }
     public int? MajorVersion { get; set; }
 }
 

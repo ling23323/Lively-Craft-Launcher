@@ -888,7 +888,7 @@ public sealed class InstancesViewModel : PageVmBase
     public string EmptyHint => _sub switch
     {
         "favorite" => "在版本卡片上点星标「收藏」，就会出现在这里。",
-        _ => "点右上角「新建版本」下载第一个版本；已有 .minecraft 的话用「导入版本…」或「添加游戏目录…」扫描。",
+        _ => "点右上角「新建版本」下载第一个版本；已有 .minecraft、Prism / MultiMC 实例或 Modrinth App profile 的话用「导入版本…」或「添加游戏目录…」扫描。",
     };
 
     public string SelectedBestLabel => Selected?.Favorite == true ? "取消收藏" : "收藏";
@@ -982,10 +982,28 @@ public sealed class InstancesViewModel : PageVmBase
 
     public bool SelectedIsOptiFine => Selected?.IsOptiFine == true;
 
-    /// <summary>当前选中版本所属的游戏目录（多游戏目录时用于 OptiFine 等提示）。</summary>
-    private string OwnerDirFor(Instance? instance) => instance is null
-        ? GameDirPath
-        : Paths.OwnerGameDir(instance.Path, _store.Settings.GameDir);
+    /// <summary>
+    /// 当前选中版本所属的游戏目录（多游戏目录时用于修复校验 / OptiFine 提示）。
+    /// 普通隔离版本、Prism / MultiMC 共享根、已有 .minecraft 共用版本保持原语义（OwnerGameDir 结果带 versions）；
+    /// Modrinth App 等「共享 profile 根」版本：Instance.Path 指向 profile 目录（启动时作为 game_directory / mods 根），
+    /// 版本文件由「检查并修复」安装到当前游戏目录；当 OwnerGameDir 不是 versions 根（没有 versions 子目录）
+    /// 且当前游戏目录里已有该版本的版本 JSON 时，回退到当前游戏目录，保证修复后文件校验看的是真正安装位置。
+    /// </summary>
+    private string OwnerDirFor(Instance? instance)
+    {
+        if (instance is null) return GameDirPath;
+        var owner = Paths.OwnerGameDir(instance.Path, _store.Settings.GameDir);
+        try
+        {
+            var gameDir = CanonicalGameDir(_store.Settings.GameDir);
+            return LauncherService.ResolveVerificationGameDir(instance, owner, gameDir);
+        }
+        catch
+        {
+            /* 路径异常时退回 OwnerGameDir 的原有结果 */
+        }
+        return owner;
+    }
 
     public string OptiFineHint => $"OptiFine 需要手动安装。安装时请把目标目录选为：{OwnerDirFor(Selected?.Instance)}";
 
@@ -1539,55 +1557,233 @@ public sealed class InstancesViewModel : PageVmBase
         return ok;
     }
 
-    public void Delete()
-    {
-        var instance = Selected?.Instance;
-        if (instance is null) return;
-        if (!MessageDialog.Confirm(Application.Current?.MainWindow, "删除版本",
-                $"确定删除版本「{instance.Name}」吗？\n只删除版本记录，不会删除已下载的游戏文件。", "删除", "取消"))
-        {
-            return;
-        }
-
-        _store.Instances.Remove(instance);
-        if (_store.Data.ActiveInstanceId == instance.Id)
-        {
-            _store.Data.ActiveInstanceId = _store.Instances.FirstOrDefault()?.Id;
-        }
-        _store.Save();
-        StatusText = $"已删除「{instance.Name}」。";
-        Reload();
-    }
+    /// <summary>删除确认里「删除游戏文件」勾选项的文案（与 InstanceDeletionService 的默认值一致）。</summary>
+    private const string DeleteFilesOptionText = InstanceDeletionService.OptionText;
 
     /// <summary>
-    /// 删除单个版本记录（不删除游戏文件）。
-    /// 行内「删除」按钮与右键菜单共用：只处理这一行，避免多选状态下误删其它已选版本。
+    /// 删除单个版本：行内「删除」按钮、卡片「删除」与右键菜单共用；只处理这一行，避免多选状态下误删其它已选版本。
+    /// 与批量删除共用同一套安全预检 / 带勾选项确认框 / 执行逻辑（见 <see cref="DeleteRows"/>）。
     /// </summary>
     public void DeleteInstance(InstanceRow? row)
     {
         if (row is null) return;
+        DeleteRows(new[] { row }, fromBatchBar: false);
+    }
+
+    /// <summary>
+    /// 统一删除流程（单行 / 卡片 / 右键 / Delete 键 / 批量）：
+    /// 默认只删版本记录（保持原行为）；勾选「删除游戏文件」并确认后才删除该版本自己的目录。
+    /// 目标不可安全删除（运行中 / 游戏根或受保护目录 / 与其它版本目录重叠 / 不存在 / 链接）时禁用勾选项并说明原因，
+    /// 批量时任一目标不可删就整批禁用勾选；本次仍只删记录。
+    /// </summary>
+    private void DeleteRows(IReadOnlyList<InstanceRow> rows, bool fromBatchBar)
+    {
+        if (rows.Count == 0) return;
         if (IsBusy)
         {
             ErrorText = "正在执行其他任务，请稍后再删除版本。";
-            return;
-        }
-        if (!MessageDialog.Confirm(Application.Current?.MainWindow, "删除版本",
-                $"确定删除版本「{row.Name}」吗？\n只删除版本记录，不会删除已下载的游戏文件。", "删除", "取消"))
-        {
+            ShowNotice(ErrorText, warning: true);
             return;
         }
 
-        // 多选里残留的这一行一并移除，避免批量操作条继续引用已删除的版本。
-        SyncSelection(_multiSelected.Where(item => !ReferenceEquals(item, row)).ToList());
-        _store.Instances.Remove(row.Instance);
-        if (_store.Data.ActiveInstanceId == row.Instance.Id)
+        // 运行中的版本快照：模态确认框关闭前用户无法在启动器里启动游戏，预检与执行使用同一份快照。
+        var runningIds = InstanceDeletionService.CurrentRunningInstanceIds();
+        var plan = InstanceDeletionService.CheckMany(_store, rows.Select(row => row.Instance), runningIds);
+        var canDeleteFiles = plan.AllCanDeleteFiles;
+        var answer = MessageDialog.ConfirmWithOption(
+            Application.Current?.MainWindow,
+            "删除版本",
+            BuildDeleteMessage(rows, plan),
+            DeleteFilesOptionText,
+            "删除",
+            "取消",
+            optionDefault: false,
+            optionEnabled: canDeleteFiles,
+            optionHint: canDeleteFiles ? "" : BuildDeleteOptionHint(plan));
+
+        if (!answer.Confirmed)
+        {
+            if (fromBatchBar) StatusText = "已取消批量删除。";
+            return;
+        }
+
+        var outcome = ExecuteDeletion(rows, answer.OptionChecked, runningIds);
+        if (outcome.Removed == 0)
+        {
+            if (outcome.Failed.Count == 0)
+            {
+                // 选中的版本记录可能已在其它页面被删除：刷新列表，避免继续显示旧行。
+                SyncSelection(Array.Empty<InstanceRow>());
+                ErrorText = "选中的版本已不存在，列表已刷新。";
+                StatusText = ErrorText;
+                ShowNotice(ErrorText, warning: true);
+                Reload();
+                return;
+            }
+
+            // 勾选删除游戏文件但全部失败：所有版本记录都保留，不保存、不刷新，把原因说清楚。
+            var details = string.Join("；", outcome.Failed.Take(3).Select(item => $"「{item.Name}」：{item.Reason}"));
+            if (outcome.Failed.Count > 3) details += $"；另有 {outcome.Failed.Count - 3} 个";
+            ErrorText = rows.Count == 1
+                ? $"删除「{rows[0].Name}」的游戏文件失败：{outcome.Failed[0].Reason}。版本记录已保留。"
+                : $"删除游戏文件失败，未移除任何版本：{details}。";
+            StatusText = ErrorText;
+            ShowNotice(ErrorText, warning: true);
+            AppServices.Log(ErrorText);
+            return;
+        }
+
+        // 勾选删除但部分失败时：成功的版本移除记录，失败的版本保留记录（outcome.Failed）。
+        var activeId = _store.Data.ActiveInstanceId;
+        if (activeId is null || !_store.Instances.Any(instance => instance.Id == activeId))
         {
             _store.Data.ActiveInstanceId = _store.Instances.FirstOrDefault()?.Id;
         }
         _store.Save();
-        ErrorText = "";
-        StatusText = $"已删除「{row.Name}」。";
+
+        if (rows.Count == 1 && outcome.Failed.Count == 0)
+        {
+            var row = rows[0];
+            // 单行删除：只把这一行从多选里摘掉（与旧行为一致），其它已选版本保留。
+            SyncSelection(fromBatchBar
+                ? Array.Empty<InstanceRow>()
+                : _multiSelected.Where(item => !ReferenceEquals(item, row)
+                                               && !string.Equals(item.Id, row.Id, StringComparison.OrdinalIgnoreCase)).ToList());
+            ErrorText = "";
+            StatusText = answer.OptionChecked
+                ? $"已删除「{row.Name}」并删除游戏文件。"
+                : $"已删除「{row.Name}」。";
+            ShowNotice(StatusText);
+            Reload();
+            return;
+        }
+
+        SyncSelection(Array.Empty<InstanceRow>());
+        if (outcome.Failed.Count == 0)
+        {
+            ErrorText = "";
+            StatusText = answer.OptionChecked
+                ? $"已删除 {outcome.Removed} 个版本并删除游戏文件。"
+                : $"已删除 {outcome.Removed} 个版本（保留游戏文件）。";
+            ShowNotice(StatusText);
+        }
+        else
+        {
+            var details = string.Join("；", outcome.Failed.Take(3).Select(item => $"「{item.Name}」：{item.Reason}"));
+            if (outcome.Failed.Count > 3) details += $"；另有 {outcome.Failed.Count - 3} 个";
+            StatusText = $"已删除 {outcome.Removed} 个版本；{outcome.Failed.Count} 个版本的游戏文件删除失败，记录已保留。";
+            ErrorText = $"{StatusText}失败原因：{details}";
+            ShowNotice(ErrorText, warning: true);
+        }
         Reload();
+    }
+
+    /// <summary>
+    /// 删除确认正文：说明默认只删版本记录；可删时补充存档数量与删除范围（只删版本自己的目录），
+    /// 不可删时说明本次只删记录（原因在勾选项下方显示）。
+    /// </summary>
+    private static string BuildDeleteMessage(IReadOnlyList<InstanceRow> rows, InstanceDeletePlan plan)
+    {
+        if (rows.Count == 1)
+        {
+            var row = rows[0];
+            var item = plan.Items.Count > 0 ? plan.Items[0] : null;
+            var lines = new List<string> { $"确定删除版本「{row.Name}」吗？" };
+            if (item is { CanDeleteFiles: true })
+            {
+                lines.Add("不勾选下方选项时，只会删除版本记录，已下载的游戏文件会保留在磁盘上。");
+                lines.Add(item.SaveCount > 0
+                    ? $"该版本的 saves 目录下有 {item.SaveCount} 个存档；勾选「删除游戏文件」会连同 mods / 存档 / 配置一起永久删除，无法恢复。"
+                    : "勾选「删除游戏文件」会永久删除该版本自己的目录（含 mods / 存档 / 配置），无法恢复。");
+                lines.Add("删除游戏文件只会移除这个版本自己的目录，不影响游戏根目录、其它版本或启动器数据。");
+            }
+            else
+            {
+                lines.Add("本次只会删除版本记录，已下载的游戏文件会保留在磁盘上。");
+            }
+            return string.Join("\n", lines);
+        }
+
+        var batchLines = new List<string>
+        {
+            $"确定删除选中的 {rows.Count} 个版本吗？",
+            NameListText(rows.Select(row => row.Name)),
+            "",
+        };
+        if (plan.AllCanDeleteFiles)
+        {
+            batchLines.Add("不勾选下方选项时，只会删除版本记录，已下载的游戏文件会保留在磁盘上。");
+            batchLines.Add(plan.SaveCount > 0
+                ? $"选中的版本目录下共有 {plan.SaveCount} 个存档；勾选「删除游戏文件」会连同 mods / 存档 / 配置一起永久删除，无法恢复。"
+                : "勾选「删除游戏文件」会永久删除这些版本自己的目录（含 mods / 存档 / 配置），无法恢复。");
+            batchLines.Add("删除游戏文件只会移除这些版本自己的目录，不影响游戏根目录、其它版本或启动器数据。");
+        }
+        else
+        {
+            var blocked = plan.Blocked;
+            batchLines.Add("本次只会删除版本记录，已下载的游戏文件会保留在磁盘上。");
+            batchLines.Add("");
+            batchLines.Add($"以下 {blocked.Count} 个版本无法删除游戏文件：");
+            foreach (var item in blocked)
+            {
+                batchLines.Add($"「{item.Instance.Name}」：{item.Reason}");
+            }
+        }
+        return string.Join("\n", batchLines);
+    }
+
+    /// <summary>
+    /// 勾选项不可用时的原因说明：单个目标直接给原因；批量逐项列出版本与原因（最多 3 项，其余折叠）。
+    /// </summary>
+    private static string BuildDeleteOptionHint(InstanceDeletePlan plan)
+    {
+        var blocked = plan.Blocked;
+        if (blocked.Count == 0) return "";
+        if (blocked.Count == 1)
+        {
+            return $"无法勾选「删除游戏文件」：{blocked[0].Reason}。本次只会删除版本记录，已下载的游戏文件会保留。";
+        }
+
+        const int maxDetails = 3;
+        var details = string.Join("；", blocked.Take(maxDetails).Select(item => $"「{item.Instance.Name}」：{item.Reason}"));
+        if (blocked.Count > maxDetails) details += $"；另有 {blocked.Count - maxDetails} 个版本（原因见上方正文）";
+        return $"无法勾选「删除游戏文件」：{details}。请先处理上述问题；本次只会删除版本记录，已下载的游戏文件会保留。";
+    }
+
+    /// <summary>
+    /// 执行删除：未勾选时只移除版本记录（保持原行为）；勾选时先删除每个版本自己的目录，
+    /// 目录删除成功的版本移除记录，失败的保留记录并带回原因；不触碰任何其它目录。
+    /// </summary>
+    private (int Removed, List<(string Name, string Reason)> Failed) ExecuteDeletion(
+        IReadOnlyList<InstanceRow> rows, bool deleteFiles, IReadOnlyCollection<string> runningIds)
+    {
+        var failed = new List<(string Name, string Reason)>();
+        var toRemove = new List<Instance>();
+        foreach (var row in rows)
+        {
+            var instance = row.Instance;
+            if (deleteFiles)
+            {
+                // 删除前重新做一次安全预检：确认框打开期间目录被换成链接 / 版本开始运行都会被重新拦下。
+                var result = InstanceDeletionService.DeleteFiles(_store, instance, runningIds);
+                if (!result.Ok)
+                {
+                    var reason = string.IsNullOrWhiteSpace(result.Error) ? "删除失败" : result.Error;
+                    failed.Add((row.Name, reason));
+                    AppServices.Log($"删除版本「{row.Name}」的游戏文件失败：{reason}");
+                    continue;
+                }
+                AppServices.Log($"已删除版本「{row.Name}」的游戏文件。");
+            }
+            toRemove.Add(instance);
+        }
+
+        var removed = 0;
+        foreach (var instance in toRemove)
+        {
+            if (_store.Instances.Remove(instance)) removed++;
+        }
+        return (removed, failed);
     }
 
     public void OpenFolder()
@@ -1952,12 +2148,16 @@ public sealed class InstancesViewModel : PageVmBase
             : $"批量启动完成：成功 {succeeded} 个，失败 {failed.Count} 个（{NameListText(failed)}）。";
     }
 
-    /// <summary>批量删除：确认后删除所有选中的版本记录（不删除磁盘文件）。</summary>
+    /// <summary>
+    /// 批量删除（批量操作条「删除」与 Delete 键共用）：走统一确认框；默认只删版本记录，
+    /// 勾选「删除游戏文件」且全部目标可安全删除时才删除各自目录；失败的目标保留记录并汇总提示。
+    /// </summary>
     public void DeleteSelected()
     {
         if (IsBusy)
         {
             ErrorText = "正在执行其他任务，请稍后再删除版本。";
+            ShowNotice(ErrorText, warning: true);
             return;
         }
 
@@ -1968,36 +2168,7 @@ public sealed class InstancesViewModel : PageVmBase
             return;
         }
 
-        var message = rows.Count == 1
-            ? $"确定删除版本「{rows[0].Name}」吗？\n只删除版本记录，不会删除已下载的游戏文件。"
-            : $"确定删除选中的 {rows.Count} 个版本吗？\n{NameListText(rows.Select(row => row.Name))}\n\n只删除版本记录，不会删除已下载的游戏文件。";
-        if (!MessageDialog.Confirm(Application.Current?.MainWindow, "删除版本", message, "删除", "取消"))
-        {
-            StatusText = "已取消批量删除。";
-            return;
-        }
-
-        var ids = rows.Select(row => row.Id).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        var removed = _store.Instances.RemoveAll(instance => ids.Contains(instance.Id));
-        if (removed == 0)
-        {
-            // 选中的版本可能已在其它页面被删除：刷新列表，避免继续显示旧行。
-            SyncSelection(Array.Empty<InstanceRow>());
-            ErrorText = "选中的版本已不存在，列表已刷新。";
-            Reload();
-            return;
-        }
-
-        if (_store.Data.ActiveInstanceId is null
-            || !_store.Instances.Any(instance => instance.Id == _store.Data.ActiveInstanceId))
-        {
-            _store.Data.ActiveInstanceId = _store.Instances.FirstOrDefault()?.Id;
-        }
-        _store.Save();
-        SyncSelection(Array.Empty<InstanceRow>());
-        ErrorText = "";
-        StatusText = $"已删除 {removed} 个版本。";
-        Reload();
+        DeleteRows(rows, fromBatchBar: true);
     }
 
     /// <summary>批量收藏 / 取消收藏：全部已收藏时统一取消，否则统一收藏。</summary>
@@ -2127,14 +2298,19 @@ public sealed class InstancesViewModel : PageVmBase
         Reload();
     }
 
-    /* ---------------- 导入已有版本（.minecraft / versions 目录） ---------------- */
+    /* ---------------- 导入已有版本（.minecraft / versions / Prism / MultiMC 实例 / Modrinth App profile） ---------------- */
 
     /// <summary>导入来源：versions 目录 + 它所属的游戏根目录（.minecraft）。</summary>
     private readonly record struct ImportSource(string VersionsDir, string GameRoot);
 
     /// <summary>
-    /// 「导入版本…」：选择已有的 .minecraft 目录（或其中的 versions 目录），
-    /// 把里面每个带 &lt;目录名&gt;.json 的版本目录登记成一个版本（不复制文件）。
+    /// 「导入版本…」：选择已有的 .minecraft 目录（或其中的 versions 目录、Prism / MultiMC 实例目录、
+    /// Modrinth App profile / profiles 目录），把已有的版本 / 配置登记到版本列表（不复制文件）。
+    /// Modrinth App profile 优先在 ResolveImportSource 之前识别：profile 目录通常没有 versions，
+    /// 按「共享 profile 目录」导入（Path = profile 根目录、关闭版本隔离、保留当前游戏目录），
+    /// mods / config / saves / options.txt 等沿用 profile 目录，首次使用需「检查并修复」补全版本文件。
+    /// Prism / MultiMC 实例按「共享根」导入：Path = 实例的 .minecraft 根目录、关闭版本隔离，
+    /// mods / config / saves / options.txt 等沿用实例目录；同一实例只登记第一个有效版本。
     /// 成功 / 部分失败都用页面顶部内联提示反馈，不弹阻塞对话框。
     /// </summary>
     public void ImportVersions(string folder)
@@ -2143,23 +2319,70 @@ public sealed class InstancesViewModel : PageVmBase
         StatusText = "";
         try
         {
+            // Modrinth App profile 必须在 ResolveImportSource 之前识别：profile 目录通常没有 versions 目录，
+            // 先走 versions 解析会落到「没有找到 versions」；有可识别 profile 时走共享 profile 导入分支。
+            // （profile.json 损坏 / 缺 game_version 的配置会在 DetectModrinthProfiles 内跳过并计数。）
+            var modrinthProfiles = ExternalInstanceImportService.DetectModrinthProfiles(folder, out var modrinthUnreadable);
+            if (modrinthProfiles.Count > 0)
+            {
+                ImportModrinthProfiles(modrinthProfiles, modrinthUnreadable);
+                return;
+            }
+
             var resolved = ResolveImportSource(folder);
             if (resolved is null)
             {
-                ErrorText = "所选文件夹里没有找到 versions 目录，请选择 .minecraft 目录或其中的 versions 目录。";
-                ShowNotice(ErrorText, warning: true);
+                // 只找到 Modrinth App 配置候选（profile.json）且全部无法解析时给明确原因，不要误报「没有 versions」；
+                // 目录里同时有可导入的 versions 时仍走普通 / Prism 分支（保持原有行为）。
+                if (modrinthUnreadable > 0)
+                {
+                    ErrorText = $"发现了 {modrinthUnreadable} 个 Modrinth App 配置，但 profile.json 无法解析或缺少 game_version，未导入任何版本。";
+                    ShowNotice(ErrorText, warning: true);
+                    AppServices.Log("导入版本：" + ErrorText);
+                }
+                else
+                {
+                    ErrorText = "所选文件夹里没有找到 versions 目录，请选择 .minecraft 目录、其中的 versions 目录，或 Prism / MultiMC 实例目录。";
+                    ShowNotice(ErrorText, warning: true);
+                }
                 return;
             }
 
             var source = resolved.Value;
             var versionsDir = source.VersionsDir;
             var gameRoot = source.GameRoot;
+
+            // Prism / MultiMC 实例：instance.cfg / mmc-pack.json 位于 .minecraft 的父目录（或自身）。
+            // 这类实例的 mods / config / saves / options.txt 在 .minecraft 根目录，必须按共享根导入；
+            // 普通 .minecraft 识别为 null，保持原来的隔离导入逻辑不变。
+            var prism = ExternalInstanceImportService.DetectPrismInstance(gameRoot);
+            var sharedRoot = prism is not null;
+            if (prism is not null)
+            {
+                var sharedGameRoot = CanonicalGameDir(prism.GameRoot);
+                var sharedVersionsDir = Path.Combine(sharedGameRoot, "versions");
+                if (Directory.Exists(sharedVersionsDir))
+                {
+                    gameRoot = sharedGameRoot;
+                    versionsDir = sharedVersionsDir;
+                }
+                else
+                {
+                    // 实例标记在、但版本仍位于 ResolveImportSource 找到的位置时，保留原路径（Path 仍用 gameRoot）。
+                    gameRoot = CanonicalGameDir(source.GameRoot);
+                    versionsDir = source.VersionsDir;
+                }
+            }
+
             var addedInstances = new List<Instance>();
             var addedNames = new List<string>();
             var skippedNames = new List<string>();
             var failedDetails = new List<string>();
             var unrecognized = 0;
             var needsRepair = 0;
+            // 共享根：实例下所有版本共用同一个 .minecraft；只登记首个有效版本，其余只计数、不重复建记录。
+            var sharedExtraVersions = 0;
+            var sharedPath = sharedRoot ? gameRoot : "";
 
             foreach (var dir in Directory.EnumerateDirectories(versionsDir)
                          .OrderBy(path => path, StringComparer.OrdinalIgnoreCase))
@@ -2172,6 +2395,14 @@ public sealed class InstancesViewModel : PageVmBase
                 if (!File.Exists(jsonPath))
                 {
                     unrecognized++;
+                    continue;
+                }
+
+                // Prism / MultiMC 共享根只导入首个有效版本：后续版本与它共用同一个 .minecraft，
+                // 再建一条同 Path 的记录只会重复显示，也不能分别拥有独立的 mods / 存档。
+                if (sharedRoot && addedInstances.Count > 0)
+                {
+                    sharedExtraVersions++;
                     continue;
                 }
 
@@ -2196,17 +2427,30 @@ public sealed class InstancesViewModel : PageVmBase
                     var loader = DetectImportLoader(raw, dirName, inheritsFrom);
                     var displayName = jsonId.Length > 0 ? jsonId : dirName;
 
-                    // 排除已存在的同路径 / 同名版本（同路径用实例目录比较，兼容 Path 为空的老记录）。
-                    var target = SafeFullPath(dir);
+                    // 共享根（Prism / MultiMC）：最终 Path 是实例的 .minecraft 根目录；
+                    // 普通导入仍是 versions/<版本目录>（版本隔离）。
+                    var targetPath = sharedRoot ? sharedPath : Path.Combine(versionsDir, dirName);
+                    var targetKey = SafeComparePath(targetPath);
+
+                    // 共享根优先用实例名；与现有版本名冲突时退回「实例名 · 版本名」等可读唯一名。
+                    // 普通导入保持版本显示名不变。
+                    var importName = sharedRoot
+                        ? ExternalInstanceImportService.PickImportName(
+                            prism, displayName, _store.Instances.Select(existing => existing.Name ?? ""))
+                        : displayName;
+
+                    // 排除已存在的同路径 / 同名版本（同路径用最终实例目录比较，兼容 Path 为空的老记录）。
+                    // 共享根按最终 Path（gameRoot）与最终 Name 去重；普通导入保持原行为（同时比对目录名）。
                     var samePath = _store.Instances.FirstOrDefault(existing =>
-                        string.Equals(SafeFullPath(PageUi.InstanceDir(_store, existing)), target,
+                        string.Equals(SafeComparePath(PageUi.InstanceDir(_store, existing)), targetKey,
                             StringComparison.OrdinalIgnoreCase));
                     var sameName = _store.Instances.FirstOrDefault(existing =>
-                        string.Equals((existing.Name ?? "").Trim(), displayName, StringComparison.OrdinalIgnoreCase)
-                        || string.Equals((existing.Name ?? "").Trim(), dirName, StringComparison.OrdinalIgnoreCase));
+                        string.Equals((existing.Name ?? "").Trim(), importName, StringComparison.OrdinalIgnoreCase)
+                        || (!sharedRoot
+                            && string.Equals((existing.Name ?? "").Trim(), dirName, StringComparison.OrdinalIgnoreCase)));
                     if (samePath is not null || sameName is not null)
                     {
-                        skippedNames.Add(displayName);
+                        skippedNames.Add(sharedRoot ? (prism?.Name ?? importName) : displayName);
                         continue;
                     }
 
@@ -2216,27 +2460,41 @@ public sealed class InstancesViewModel : PageVmBase
                         ParseImportedVersionInfo(dirName, jsonId, inheritsFrom, loader);
                     var ready = IsVersionReady(
                         new ScannedVersion(dirName, "", loader, dir, inheritsFrom), versionsDir);
+
+                    // Prism / MultiMC：mods / config / saves / options.txt / resourcepacks / shaderpacks
+                    // 都在 .minecraft 根目录，所以 ModCount 从 gameRoot/mods 统计，而不是版本目录。
                     var instance = new Instance
                     {
-                        Name = displayName,
+                        Name = importName,
                         Version = gameVersion,
                         Loader = loader,
                         LoaderVersion = loaderVersion,
-                        Path = Path.Combine(versionsDir, dirName),
-                        VersionIsolation = true,
+                        Path = targetPath,
+                        VersionIsolation = !sharedRoot,
                         Status = ready ? "ready" : "error",
-                        ModCount = CountModFiles(dir),
+                        ModCount = CountModFiles(sharedRoot ? gameRoot : dir),
                         CreatedAt = DateTimeOffset.Now.ToUnixTimeMilliseconds(),
                     };
+                    if (sharedRoot && prism is not null)
+                    {
+                        // 让用户在版本设置里也能看出这是来自 Prism / MultiMC 的共享根版本：
+                        // 删除记录不会动实例文件（删除预检也会因目标是游戏根目录而拒绝删除游戏文件）。
+                        instance.Description = $"来源：{prism.Launcher} 实例「{prism.Name}」；共享游戏根目录：{gameRoot}"
+                                               + "（mods / config / saves / options.txt / resourcepacks / shaderpacks 沿用实例 .minecraft，不复制文件）。"
+                                               + "删除该版本时不会自动删除游戏文件。";
+                    }
                     if (!ready)
                     {
                         needsRepair++;
-                        instance.Description = "导入时未找到客户端 jar，可点「修复」补全版本文件。";
+                        const string repairNote = "导入时未找到客户端 jar，可点「修复」补全版本文件。";
+                        instance.Description = string.IsNullOrWhiteSpace(instance.Description)
+                            ? repairNote
+                            : repairNote + Environment.NewLine + instance.Description;
                     }
 
                     _store.Instances.Add(instance);
                     addedInstances.Add(instance);
-                    addedNames.Add(displayName);
+                    addedNames.Add(importName);
                 }
                 catch (Exception ex)
                 {
@@ -2270,7 +2528,7 @@ public sealed class InstancesViewModel : PageVmBase
                 return;
             }
 
-            // 导入的版本属于所选 .minecraft：把它加入游戏目录列表并设为当前，
+            // 导入的版本属于所选 .minecraft / 实例：把它加入游戏目录列表并设为当前，
             // 启动时 versions / assets / libraries 都从同一目录读取，导入的版本才能真正直接启动。
             var root = CanonicalGameDir(gameRoot);
             var switched = !string.Equals(CanonicalGameDir(_store.Settings.GameDir), root,
@@ -2285,9 +2543,17 @@ public sealed class InstancesViewModel : PageVmBase
             Selected = Instances.FirstOrDefault(row => row.Id == addedInstances[0].Id) ?? Selected;
 
             var summary = $"已导入 {addedInstances.Count} 个版本：{NoticeNameList(addedNames)}";
+            if (sharedRoot && sharedExtraVersions > 0)
+            {
+                summary += $"；其余 {sharedExtraVersions} 个版本共享同一实例目录，未重复导入";
+            }
             if (skippedNames.Count > 0) summary += $"；{skippedNames.Count} 个已有版本已跳过";
             if (failedDetails.Count > 0) summary += $"；{failedDetails.Count} 个版本目录无法导入（{NoticeNameList(failedDetails)}）";
             if (needsRepair > 0) summary += $"；其中 {needsRepair} 个缺少客户端 jar，已标记为需要修复";
+            if (sharedRoot && prism is not null)
+            {
+                summary += $"；已识别为 {prism.Launcher} 实例「{prism.Name}」：mods / 配置 / 存档沿用实例 .minecraft（{PageUi.ShortPath(root, 60)}），不复制文件；删除该版本时不会自动删除游戏文件";
+            }
             if (switched) summary += $"。已把游戏目录切换为：{PageUi.ShortPath(root, 60)}，导入的版本可以直接启动";
             summary += "。";
 
@@ -2305,8 +2571,162 @@ public sealed class InstancesViewModel : PageVmBase
     }
 
     /// <summary>
+    /// 导入 Modrinth App profile（共享 profile 目录）：
+    /// 每个配置生成一条版本记录，Path = profile 根目录、关闭版本隔离、保留当前游戏目录（不调用 ApplyGameDir）；
+    /// profile 源目录没有 versions，版本文件需由「检查并修复」安装到当前游戏目录，因此 Status 先标记为 error。
+    /// 同 Path（共享 profile 目录）或同最终 Name 的配置跳过；mods / 配置 / 存档沿用 profile 目录，不复制文件。
+    /// </summary>
+    private void ImportModrinthProfiles(IReadOnlyList<ModrinthProfileInfo> profiles, int unreadable)
+    {
+        var addedInstances = new List<Instance>();
+        var addedNames = new List<string>();
+        var skippedNames = new List<string>();
+        var failedProfiles = new List<string>();
+
+        foreach (var profile in profiles)
+        {
+            try
+            {
+                var profileRoot = CanonicalGameDir(profile.ProfileRoot);
+                if (profileRoot.Length == 0)
+                {
+                    failedProfiles.Add($"{profile.Name}（配置目录为空）");
+                    continue;
+                }
+                var targetKey = SafeComparePath(profileRoot);
+
+                // 同 Path（共享 profile 目录）已登记：跳过，避免同一 profile 重复建记录（同 Path 无法分别使用）。
+                var samePath = _store.Instances.FirstOrDefault(existing =>
+                    string.Equals(SafeComparePath(PageUi.InstanceDir(_store, existing)), targetKey,
+                        StringComparison.OrdinalIgnoreCase));
+
+                // 名称以「现有版本 + 本次已导入」为冲突集合：配置名 → 配置名 · 游戏版本 → (2)…
+                var importName = ExternalInstanceImportService.PickModrinthImportName(
+                    profile, _store.Instances.Select(existing => existing.Name ?? "").Concat(addedNames));
+
+                // 同最终 Name 兜底跳过（PickModrinthImportName 已避开现有名称；这里防止名称比较口径变化时重复登记）。
+                var sameName = _store.Instances.FirstOrDefault(existing =>
+                    string.Equals((existing.Name ?? "").Trim(), importName, StringComparison.OrdinalIgnoreCase));
+
+                if (samePath is not null || sameName is not null)
+                {
+                    skippedNames.Add(string.IsNullOrWhiteSpace(profile.Name) ? profileRoot : profile.Name);
+                    continue;
+                }
+
+                var instance = new Instance
+                {
+                    Name = importName,
+                    Version = profile.GameVersion,
+                    Loader = profile.Loader,
+                    LoaderVersion = profile.LoaderVersion,
+                    Path = profileRoot,
+                    VersionIsolation = false,
+                    // profile 根目录没有 versions：默认标记为需要修复；若当前游戏目录已有完整版本文件
+                    // （例如之前用本启动器装过同版本），则直接标记就绪，避免用户做一次多余的修复。
+                    Status = "error",
+                    ModCount = CountModFiles(profileRoot),
+                    CreatedAt = DateTimeOffset.Now.ToUnixTimeMilliseconds(),
+                };
+                var locallyReady = false;
+                try
+                {
+                    var currentGameDir = Paths.GameDir(_store.Settings.GameDir);
+                    locallyReady = LauncherService.VerifyInstanceFiles(instance, currentGameDir).Count == 0;
+                }
+                catch
+                {
+                    /* 校验异常时按需要修复处理，让用户可手动修复 */
+                }
+                instance.Status = locallyReady ? "ready" : "error";
+                instance.Description =
+                    $"来源：{profile.Launcher} 配置「{profile.Name}」；共享 profile 目录：{profileRoot}"
+                    + "（mods / config / saves / options.txt / resourcepacks / shaderpacks 沿用，不复制文件）。"
+                    + (locallyReady
+                        ? "已检测到当前游戏目录中的版本文件，可直接启动；若启动失败请点「检查并修复」。"
+                        : "首次使用请点「检查并修复」补全版本文件。")
+                    + "删除版本时不会自动删除游戏文件。";
+
+                _store.Instances.Add(instance);
+                addedInstances.Add(instance);
+                addedNames.Add(importName);
+            }
+            catch (Exception ex)
+            {
+                AppServices.Log($"导入 Modrinth App 配置失败 {profile.ProfileRoot}：{ex.Message}");
+                failedProfiles.Add($"{profile.Name}（{ex.Message}）");
+            }
+        }
+
+        if (addedInstances.Count == 0)
+        {
+            // 全部跳过：按约定文案提示「没有导入新版本：N 个 Modrinth App 配置已经在列表中（同名或同路径）。」，
+            // ErrorText 保持为空（与 Prism 分支一致，只有存在无法导入的配置时才写错误）。
+            // 约定文案保持稳定：只要可识别的配置都已存在就原样提示（prompt / 文档 / 自动化可按此断言）；
+            // 无法解析的 profile.json 已在识别阶段跳过，不混入这条去重提示。
+            string message;
+            if (skippedNames.Count > 0 && failedProfiles.Count == 0)
+            {
+                message = $"没有导入新版本：{skippedNames.Count} 个 Modrinth App 配置已经在列表中（同名或同路径）。";
+            }
+            else
+            {
+                var reasons = new List<string>();
+                if (skippedNames.Count > 0)
+                {
+                    reasons.Add($"{skippedNames.Count} 个 Modrinth App 配置已经在列表中（同名或同路径）");
+                }
+                if (failedProfiles.Count > 0)
+                {
+                    reasons.Add($"{failedProfiles.Count} 个配置无法导入（{NoticeNameList(failedProfiles)}）");
+                }
+                if (unreadable > 0)
+                {
+                    reasons.Add($"{unreadable} 个 profile.json 无法解析（已跳过）");
+                }
+                message = reasons.Count > 0
+                    ? "没有导入新版本：" + string.Join("；", reasons) + "。"
+                    : "没有导入 Modrinth App 配置。";
+            }
+
+            ErrorText = skippedNames.Count == 0 && failedProfiles.Count > 0 ? message : "";
+            StatusText = message;
+            ShowNotice(message, warning: true);
+            AppServices.Log("导入版本：" + message);
+            return;
+        }
+
+        // 不调用 ApplyGameDir：保留当前游戏目录（修复时版本文件装到当前游戏目录，启动时 game_directory 用 profile 目录）。
+        if (string.IsNullOrWhiteSpace(_store.Data.ActiveInstanceId))
+        {
+            _store.Data.ActiveInstanceId = addedInstances[0].Id;
+        }
+        _store.Save();
+        Reload();
+        Selected = Instances.FirstOrDefault(row => row.Id == addedInstances[0].Id) ?? Selected;
+
+        var readyCount = addedInstances.Count(item => string.Equals(item.Status, "ready", StringComparison.OrdinalIgnoreCase));
+        var repairCount = addedInstances.Count - readyCount;
+        var summary = $"已导入 {addedInstances.Count} 个 Modrinth App 配置：{NoticeNameList(addedNames)}";
+        if (skippedNames.Count > 0) summary += $"；{skippedNames.Count} 个已在列表中，已跳过";
+        if (failedProfiles.Count > 0) summary += $"；{failedProfiles.Count} 个配置无法导入（{NoticeNameList(failedProfiles)}）";
+        if (unreadable > 0) summary += $"；{unreadable} 个 profile.json 无法解析（已跳过）";
+        summary += "。未切换当前游戏目录；";
+        if (readyCount > 0) summary += $"{readyCount} 个已检测到本地版本文件，可直接启动；";
+        if (repairCount > 0) summary += $"{repairCount} 个请点「检查并修复」补全版本文件；";
+        summary += "共享 profile 目录不复制文件（mods / config / saves / options.txt / resourcepacks / shaderpacks 沿用）；"
+                   + "删除版本时不会自动删除游戏文件。";
+
+        ErrorText = "";
+        StatusText = summary;
+        ShowNotice(summary, warning: failedProfiles.Count > 0 || unreadable > 0);
+        AppServices.Log($"导入版本：{summary}");
+    }
+
+    /// <summary>
     /// 把用户选择的目录解析成「versions 目录 + 游戏根目录」：
-    /// 支持 .minecraft 目录、其中的 versions 目录，以及直接装着版本目录的文件夹。
+    /// 支持 .minecraft 目录、其中的 versions 目录、Prism / MultiMC 实例目录（含 minecraft/ 旧布局），
+    /// 以及直接装着版本目录的文件夹。
     /// </summary>
     private static ImportSource? ResolveImportSource(string folder)
     {
@@ -2322,7 +2742,7 @@ public sealed class InstancesViewModel : PageVmBase
             return string.IsNullOrWhiteSpace(parent) ? null : new ImportSource(full, parent);
         }
 
-        // 2. 选了 .minecraft：最多向下钻 4 层找它（兼容启动器把 .minecraft 放在子目录里）。
+        // 2. 选了 .minecraft / Prism / MultiMC 实例目录：最多向下钻 4 层找游戏根目录（兼容启动器把 .minecraft 放在子目录里）。
         var current = full;
         for (var depth = 0; depth < 4; depth++)
         {
@@ -2330,7 +2750,14 @@ public sealed class InstancesViewModel : PageVmBase
             if (Directory.Exists(candidate)) return new ImportSource(candidate, current);
 
             var nested = Path.Combine(current, ".minecraft");
-            if (!Directory.Exists(nested)) break;
+            if (!Directory.Exists(nested))
+            {
+                // Prism / MultiMC 实例允许游戏目录不叫 .minecraft（旧 MultiMC 布局用 minecraft/）：
+                // 当前目录带实例标记（instance.cfg / mmc-pack.json）时再尝试进入 minecraft 子目录。
+                var alternate = Path.Combine(current, "minecraft");
+                if (!ExternalInstanceImportService.IsPrismInstanceRoot(current) || !Directory.Exists(alternate)) break;
+                nested = alternate;
+            }
             current = nested;
         }
 
@@ -2829,6 +3256,10 @@ public sealed class InstancesViewModel : PageVmBase
             return path ?? "";
         }
     }
+
+    /// <summary>比较用的规范化绝对路径：去掉末尾目录分隔符，避免 C:\a 与 C:\a\ 被当成两个目录。</summary>
+    private static string SafeComparePath(string? path)
+        => SafeFullPath(path ?? "").TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
 
     /// <summary>
     /// 把用户选择的文件夹解析成游戏根目录：本身就是游戏目录（有 versions / assets）时直接用它，

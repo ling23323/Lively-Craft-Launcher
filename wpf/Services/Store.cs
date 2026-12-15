@@ -164,21 +164,6 @@ public sealed class Store
         }
     }
 
-    /// <summary>保存配置并返回错误信息（空串表示成功），供需要回滚的调用方判断。</summary>
-    public string SaveWithError()
-    {
-        try
-        {
-            SaveCore();
-            return "";
-        }
-        catch (Exception ex)
-        {
-            AppServices.Log("保存配置失败：" + ex);
-            return ex.Message;
-        }
-    }
-
     /// <summary>
     /// 串行 + 原子写入：先写唯一临时文件，再整体替换；临时文件在 finally 清理。
     /// 这样并发保存不会互相踩临时文件，写到一半失败也不会留下半截 launcher.json。

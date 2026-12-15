@@ -6,11 +6,62 @@
              PreviewKeyDown="View_PreviewKeyDown">
     <UserControl.Resources>
         <Style TargetType="ScrollBar" BasedOn="{StaticResource ThinScrollBar}" />
+
+        <!-- 可选操作勾选框（例如删除游戏文件）：自绘外观适配浅色 / 深色主题，选项文字支持换行 -->
+        <Style x:Key="OptionCheckBox" TargetType="CheckBox">
+            <Setter Property="Foreground" Value="{DynamicResource TextBrush}" />
+            <Setter Property="FontSize" Value="12.5" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="CheckBox">
+                        <Grid Background="Transparent">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <Border x:Name="box" Width="18" Height="18" CornerRadius="5" VerticalAlignment="Top" Margin="0,1,0,0"
+                                    Background="{DynamicResource SurfaceBrush}"
+                                    BorderBrush="{DynamicResource LineStrongBrush}" BorderThickness="1">
+                                <Path x:Name="check" Data="M 4,9 L 7.5,12.5 L 14,5.5" Stroke="White"
+                                      StrokeThickness="2" StrokeStartLineCap="Round" StrokeEndLineCap="Round"
+                                      StrokeLineJoin="Round" Visibility="Collapsed" />
+                            </Border>
+                            <ContentPresenter x:Name="content" Grid.Column="1" Margin="8,0,0,0" VerticalAlignment="Top" />
+                        </Grid>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="box" Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
+                            </Trigger>
+                            <Trigger Property="IsKeyboardFocused" Value="True">
+                                <Setter TargetName="box" Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
+                            </Trigger>
+                            <Trigger Property="IsChecked" Value="True">
+                                <Setter TargetName="box" Property="Background" Value="{DynamicResource AccentBrush}" />
+                                <Setter TargetName="box" Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
+                                <Setter TargetName="check" Property="Visibility" Value="Visible" />
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter TargetName="box" Property="Opacity" Value="0.45" />
+                                <Setter TargetName="content" Property="Opacity" Value="0.6" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+            <Style.Triggers>
+                <Trigger Property="IsEnabled" Value="False">
+                    <Setter Property="Cursor" Value="Arrow" />
+                </Trigger>
+            </Style.Triggers>
+        </Style>
     </UserControl.Resources>
 
-    <!-- 标题由模态卡片的卡片头显示（MainWindow.ShowModal 的 title 参数），这里只放正文与按钮 -->
+    <!-- 标题由模态卡片的卡片头显示（MainWindow.ShowModal 的 title 参数），这里只放正文、可选项与按钮 -->
     <Grid>
         <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
@@ -24,7 +75,24 @@
             </ScrollViewer>
         </Border>
 
-        <Grid Grid.Row="1" Margin="0,16,0,0">
+        <!-- 可选勾选项（仅 ConfirmWithOption 使用；默认隐藏）：浅色提示块 + 禁用原因 -->
+        <Border x:Name="OptionPanel" Grid.Row="1" Margin="0,10,0,0" CornerRadius="12" Padding="12,10"
+                Background="{DynamicResource AccentSoftBrush}"
+                BorderBrush="{DynamicResource LineBrush}" BorderThickness="1"
+                Visibility="Collapsed">
+            <StackPanel>
+                <CheckBox x:Name="OptionCheckBox" Style="{StaticResource OptionCheckBox}"
+                          AutomationProperties.AutomationId="OptionCheckBox">
+                    <TextBlock x:Name="OptionTextBlock" TextWrapping="Wrap" LineHeight="19"
+                               Foreground="{DynamicResource TextBrush}" />
+                </CheckBox>
+                <TextBlock x:Name="OptionHintText" FontSize="11.5" Margin="26,6,0,0"
+                           Foreground="{DynamicResource MutedBrush}" TextWrapping="Wrap" LineHeight="17"
+                           Visibility="Collapsed" />
+            </StackPanel>
+        </Border>
+
+        <Grid Grid.Row="2" Margin="0,16,0,0">
             <TextBlock Text="Enter 确定 · Esc 关闭" Style="{StaticResource CaptionText}"
                        VerticalAlignment="Center" />
             <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">

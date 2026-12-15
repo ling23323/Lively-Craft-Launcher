@@ -1,5 +1,39 @@
 # 变更记录
 
+## 1.0.0 — 参考其它启动器：Modrinth App profile 导入 + 加载器版本修复校验（2026-12-15）
+**1.0.0 后续更新（版本号保持不变）**
+- 新增 Modrinth App（Theseus）profile 导入：`ExternalInstanceImportService` 解析 `profile.json`，兼容新版扁平字段与旧版 `metadata` 嵌套、`loader_version` 字符串或 `{id}` 对象、BOM、未知加载器回退原版；`DetectModrinthProfiles` 支持单 profile 目录、`profiles` 目录与 Modrinth App 数据根，并按目录名排序、统计无法解析的 profile。
+- 「导入版本…」优先识别 Modrinth App：每个 profile 登记为共享根实例（`Path=profile`、`VersionIsolation=false`、`ModCount` 统计 profile 根 mods、默认标记为需要修复（当前游戏目录已有版本文件时直接就绪）并注明来源 / 共享目录 / 修复提示）；不复制文件、不切换当前游戏目录；同路径 / 同名跳过；名称冲突使用 `配置名 · 游戏版本` / `(2)`…；摘要与全跳过提示区分成功 / 跳过 / 无法解析。
+- Modrinth App 共享 profile 目录加入删除安全保护：删除版本时不能勾选「删除游戏文件」（提示到 Modrinth App 管理配置），默认只删记录。
+- 修复加载器版本文件校验：新增 `LauncherService.FindInstanceVersionJson`，按 `versions/<Version>` → 加载器命名（Fabric / Quilt / Forge / NeoForge / OptiFine）→ `versions` 目录扫描 → 实例目录顶层 JSON（排除 `profile.json`）查找版本 JSON；启动前校验与 `VerifyInstanceFiles` 共用。Fabric / Quilt / Forge / NeoForge 实例（`Version` 为基础游戏版本，加载器 JSON 在 `fabric-loader-…` / `…-forge-…` / `neoforge-…` 下）修复后不再误报「缺少版本 JSON」；基础版本客户端 jar 缺失时仍给出明确提示。
+- `OwnerDirFor` 回退：Modrinth profile 根没有 `versions` 而当前游戏目录已有版本文件时，修复后校验 / OptiFine 检测改用当前游戏目录；普通隔离、Prism / MultiMC 与 `.minecraft` 共用版本语义不变。
+- Modrinth profile 导入就绪检测：导入时若当前游戏目录已存在完整版本文件（基础版本或加载器版本 JSON + 客户端 jar），直接标记 `ready` 并提示可直接启动，不再强制修复；否则保持 `error` 并提示「检查并修复」；摘要分别统计已就绪 / 需修复数量。
+- 新增 `LauncherService.ResolveVerificationGameDir`：修复校验 / OptiFine 检测在所属目录没有 `versions` 但当前游戏目录已有该实例版本 JSON（含 Fabric / Quilt 加载器 JSON）时回退到当前游戏目录；`InstancesViewModel.OwnerDirFor` 改用它，修复 Modrinth profile 的 Fabric / Quilt 实例验证会误报缺版本 JSON 的问题。
+- 帮助页「安装版本与整合包」补充 Modrinth App profile 导入与修复说明；「数据与备份」删除说明补充 Modrinth 共享 profile 保护；导入按钮 Tooltip / 文件夹选择标题 / 空态提示更新；README、ARCHITECTURE、FEATURE-GAP 同步。
+- 验证：构建 0 警告 0 错误；自检 357 项通过（新增 Modrinth 识别 / 命名 12 项、加载器版本定位与修复校验 8 项、修复目录回退 4 项、Modrinth profile 删除保护 2 项，并修正旧校验需基础版本 JSON 的隐含假设）；冒烟 28/28；真实 UIA 验证 Modrinth profile / profiles 导入、本地版本文件就绪检测（2 个 ready / 1 个需修复）、只删记录保护与重复导入跳过。
+## 1.0.0 — 参考其它启动器：Prism / MultiMC 实例导入（2026-12-15）
+**1.0.0 后续更新（版本号保持不变）**
+- 新增 `ExternalInstanceImportService`：当所选来源的 `.minecraft` 父目录或自身存在 `instance.cfg` / `mmc-pack.json` 时识别为 Prism / MultiMC 实例，读取 `instance.cfg` 的 `name=`（支持引号 / 空白 / 空值回退目录名），返回实例根与共享 `.minecraft`；普通 `.minecraft` 不误判。
+- 「导入版本…」升级：普通 `.minecraft` / `versions`（PCL2、HMCL 等）仍按隔离版本导入（`Path=versions/<id>`、`VersionIsolation=true`）；Prism / MultiMC 实例改为共享根导入（`Path=.minecraft`、`VersionIsolation=false`、mods / config / saves / options 沿用实例目录，`ModCount` 统计根 `mods`），只登记首个有效版本，`Description` 明确来源与共享目录；同名冲突依次使用 `实例名 · 版本名`、`(2)`、`(3)`，同路径 / 同名跳过；保留游戏目录切换与导入摘要，摘要注明识别为实例、未重复导入其余版本、删除不会自动删除共享目录。
+- 导入按钮提示与文件夹选择标题更新为支持 `.minecraft` / `versions` / Prism / MultiMC 实例目录；新增 QA 辅助环境变量 `LCL_IMPORT_DIR`（页面加载时自动导入一次，仅用于自动化验证）。
+- 帮助页「安装版本与整合包」补充 Prism / MultiMC 导入说明（以共享目录方式运行、不启用版本隔离；删除不自动删共享目录）；README / ARCHITECTURE / FEATURE-GAP 同步；剩余缺口更新为 Modrinth App 独立 profile 与多实例合并迁移。
+- 自检新增实例识别、名称解析、命名去重等断言，共 331 项通过；构建 0 警告 0 错误；冒烟 28/28；真实 UIA 验证 Prism 实例导入（共享根字段 / 游戏目录切换 / 重复导入跳过）与普通 `.minecraft` 隔离导入保持不变。
+## 1.0.0 — 参考其它启动器：全项目清理与文案刷新（2026-12-15）
+**1.0.0 后续更新（版本号保持不变）**
+- **死代码清理**：删除 `AccountSkins` 旧本地皮肤导入 API（`IsRemotePath` / `RemoteSkinUrl` / `CanImportLocalSkin` / `ImportLocalSkin` / `SkinValidationError` / `SkinImportResult` / `PngSignature` / `MaxSkinFileBytes`）、`WheelScrollIsolation` 未用方法（`IsRegistered` / `FindOpenPopupScrollTarget` / `HasOpenListPopup`）、`WorldDatapackService.IsInsideDatapacks / KindText / Size`、`PageTransitions.PlayExit` 与 `ExitOffset`、`Store.SaveWithError`、`MojangClient.Component`、`LogShareService.SiteUrl / SiteName`、未绑定的 `DownloadTaskRegistry.Tasks`、`InstanceDeletionService.CanDelete` 别名与 `InstanceDeletePlan.CanDeleteFiles` 别名、`Instance.LastCrash`、未使用 XAML 样式 `RowActionPrimary` / `TaskMetaDot` / `MonospaceTextBox`；自检移除 3 条旧导入 API 断言（321 → 318 项）。
+- **帮助页刷新**：由 6 张扩为 7 张说明卡（新增「资源与日志」），补齐下载任务 / 修复任务 / 返回上级、陶瓦房间码开房与关闭、备份恢复、删除版本可选删游戏文件、世界存档、世界数据包、资源包 / 光影 / 数据包更新与光影前置、第三方皮肤、日志分享等说明；帮助搜索与常用问题同步扩充（搜索「数据包」命中 2 个主题）。
+- **文案与可达性**：数据页新增「日志分享」按钮（此前只能从命令面板或旧路由进入）；数据页卡片、设置页「自定义信息」提示（仅标题栏）、帮助页描述、命令面板 hint 同步；清理全局进度「左下角」→「右下角」、过时「多开 / 状态栏」注释及重复 summary。
+- **命令面板**：新增「版本设置」（当前活动版本；无版本时提示）、「设置 · 下载」、「日志分析 / 清理」、「日志分享」，共 21 项；更新游戏版本 / 下载 / 联机 / 帮助 / 新建版本 hint。
+- **版本右键**：新增「复制版本目录」（复制 `PageUi.InstanceDir` 到剪贴板并 toast 提示），菜单位于「打开版本目录」下方；同步卡片右键提示。
+- **文档**：README 目录结构按实际文件重写（Controls 4 项、Services 43 个、scripts、docs 归档标注、27 张截图），移除过期历史长列表并指向 CHANGELOG，修正体积 2.2 MB / 内存 100–130 MB / 无默认账户 / 微软登录内置应用 ID；ARCHITECTURE 同步数据目录、帮助页 / 命令面板 / 版本操作章节与体积；FEATURE-GAP 更新到 1.0.0 现状与真实剩余缺口。
+- 验证：构建 0 警告 0 错误；自检 318 项通过；冒烟 28/28；帮助页搜索、数据页日志分享、命令面板搜索、右键复制版本目录均 UIA 实测；截图 `wpf-settings-help.png` 更新（共 27 张）；README 引用 27 张一致。
+## 1.0.0 — 删除版本可选同时删除游戏文件（2026-12-15）
+**1.0.0 后续更新（版本号保持不变）**
+- 版本删除确认新增勾选项「删除游戏文件（不可恢复，含 mods / 存档 / 配置）」：默认不勾选，仅删除版本记录并保留磁盘文件；勾选并确认后递归删除该版本自己的目录（含 mods / saves / config / options.txt 等），状态提示「已删除「X」并删除游戏文件。」。单行 / 卡片 / 右键 / Delete 键 / 批量删除共用同一确认流程；右键菜单「删除（不删文件）」改为「删除版本…」，相关 ToolTip 同步。
+- 安全预检 `InstanceDeletionService`：运行中版本（提示先关游戏）、目录不存在、磁盘根 / 数据目录 / 启动器目录 / 系统特殊目录及其祖先、游戏根目录本身 / 其祖先 / 游戏根内非 `versions` 目录、与其它版本目录相同 / 相互包含 / 位于其它版本目录内、链接或联接点，一律禁用勾选并给出原因；指向游戏根目录的共享根版本记录不计入「其它版本目录」重叠，避免屏蔽正常 `<root>/versions/<版本>` 的删除；可删除时统计 `<dir>/saves` 下的存档数并在确认正文提示。批量删除只有在全部目标可删除时才启用勾选，否则禁用并列出不可删版本及原因；只勾选可删目标不会被误删。
+- 删除结果：单删勾选后文件删除失败会保留版本记录并提示原因；批量时成功者移除记录、失败者保留并汇总失败原因（最多前 3 条），全部失败不移除记录；未勾选时保持原行为（仅移除记录）；删除后统一回退 ActiveInstanceId、清理多选、刷新列表。
+- `MessageDialog.ConfirmWithOption` 新增带可选勾选项的确认 API（内置模态卡片与旧窗口回退都支持；默认未勾选、Enter 确认 / Esc 取消、焦点在确定、选项禁用时显示原因）；原有 `Confirm` / `Show` 签名与行为不变；删除版本死方法 `InstancesViewModel.Delete()` 清理。
+- 自检新增版本删除安全预检 / 批量计划 / 真实删除 / 只读文件 / 运行中 / 根目录 / 共享目录 / 系统目录 / 哨兵保留等断言，共 321 项通过；构建 0 警告 0 错误；冒烟 28/28；新增 `wpf-delete-version.png`（共 27 张截图）；README、FEATURE-GAP、ARCHITECTURE、VERIFICATION 同步。
 ## 1.0.0 — 交互打磨：默认外观、账户 / 下载任务与联机（2026-12-15）
 **1.0.0 后续更新（版本号保持不变）**
 - **删除底部状态栏**：移除主窗口底部 Java / 当前版本 / 账户 / 版本号一排（含 30px 行高与状态栏 XAML），覆盖层 RowSpan 改为两行，内容区占满窗口；窗口标题保留 `CustomInfo` 逻辑，不再做状态栏 Java 主动检测（主页 Java 检测保留）；顺带修正背景压暗层只覆盖侧栏的列跨度问题。

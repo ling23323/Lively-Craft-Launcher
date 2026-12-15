@@ -1169,7 +1169,7 @@ public sealed class ModDependencyInstallReport
     public string CountSummary =>
         $"已安装前置 {Installed.Count} 个 / 已存在 {AlreadyInstalled.Count} 个 / 不兼容 {Incompatible.Count} 个 / 失败 {Failed.Count} 个";
 
-    /// <summary>状态栏一行文案。</summary>
+    /// <summary>状态提示一行文案。</summary>
     public string BuildStatusLine() => "前置依赖：" + CountSummary;
 
     public IEnumerable<DependencyInstallItem> AllItems()
